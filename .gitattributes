@@ -1,0 +1,12 @@
+* text=auto
+# Windows scripts must keep Windows line endings or they misbehave
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+*.fbx binary
+*.png binary
+*.jpg binary
+*.hdr binary
+*.wav binary
+*.ttf binary
+*.uasset binary
+*.umap binary

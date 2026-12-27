@@ -1,0 +1,509 @@
+#include "BWSetup.h"
+#include "Engine/Texture2D.h"
+#include "Engine/TextureCube.h"
+#include "MaterialDomain.h"
+#include "MaterialEditingLibrary.h"
+#include "MaterialShared.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialExpressionCameraVectorWS.h"
+#include "Materials/MaterialExpressionComponentMask.h"
+#include "Materials/MaterialExpressionCustom.h"
+#include "Materials/MaterialExpressionDepthFade.h"
+#include "Materials/MaterialExpressionMultiply.h"
+#include "Materials/MaterialExpressionScalarParameter.h"
+#include "Materials/MaterialExpressionTextureCoordinate.h"
+#include "Materials/MaterialExpressionTextureSampleParameter2D.h"
+#include "Materials/MaterialExpressionTextureSampleParameterCube.h"
+#include "Materials/MaterialExpressionTime.h"
+#include "Materials/MaterialExpressionTransform.h"
+#include "Materials/MaterialExpressionTruncateLWC.h"
+#include "Materials/MaterialExpressionVectorParameter.h"
+#include "Materials/MaterialExpressionVertexColor.h"
+#include "Materials/MaterialExpressionVertexNormalWS.h"
+#include "Materials/MaterialExpressionWorldPosition.h"
+#include "Materials/MaterialInstanceConstant.h"
+#include "RHIShaderPlatform.h"
+#include "ShaderCompiler.h"
+
+namespace
+{
+	/** An output of a material node. */
+	struct FPin
+	{
+		UMaterialExpression* Node = nullptr;
+		int32 Output = 0;
+	};
+
+	struct FInput
+	{
+		const TCHAR* Name;
+		FPin Pin;
+	};
+
+	/** Just enough of a graph editor to write materials as code. */
+	class FGraph
+	{
+	public:
+		UMaterial* M;
+		int32 Count = 0;
+
+		explicit FGraph(UMaterial* InMaterial) : M(InMaterial) {}
+
+		template <typename T> T* Node()
+		{
+			++Count;
+			return CastChecked<T>(UMaterialEditingLibrary::CreateMaterialExpression(M, T::StaticClass(), -350 - 260 * (Count % 6), 130 * (Count / 2)));
+		}
+
+		FPin Uv(float Tile = 1.f) { auto* N = Node<UMaterialExpressionTextureCoordinate>(); N->UTiling = N->VTiling = Tile; return { N }; }
+		FPin Colours(int32 Output = 0) { return { Node<UMaterialExpressionVertexColor>(), Output }; }
+		FPin Up() { return { Node<UMaterialExpressionVertexNormalWS>() }; }
+		FPin Seconds() { return { Node<UMaterialExpressionTime>() }; }
+		FPin ToCamera() { return { Node<UMaterialExpressionCameraVectorWS>() }; }
+
+		FPin Position()
+		{
+			auto* World = Node<UMaterialExpressionWorldPosition>();
+			auto* Short = Node<UMaterialExpressionTruncateLWC>();		// the yard is 60 m wide, plain floats are plenty
+			Short->Input.Connect(0, World);
+			return { Short };
+		}
+
+		FPin Number(const TCHAR* Name, float Value) { auto* N = Node<UMaterialExpressionScalarParameter>(); N->ParameterName = Name; N->DefaultValue = Value; return { N }; }
+		FPin Colour(const TCHAR* Name, const FLinearColor& Value) { auto* N = Node<UMaterialExpressionVectorParameter>(); N->ParameterName = Name; N->DefaultValue = Value; return { N }; }
+		FPin Times(FPin A, FPin B) { auto* N = Node<UMaterialExpressionMultiply>(); N->A.Connect(A.Output, A.Node); N->B.Connect(B.Output, B.Node); return { N }; }
+
+		FPin Image(const TCHAR* Name, UTexture* Texture, FPin At, bool bClamp = false)
+		{
+			auto* N = Node<UMaterialExpressionTextureSampleParameter2D>();
+			N->ParameterName = Name;
+			N->Texture = Texture;
+			N->AutoSetSampleType();
+			N->SamplerSource = bClamp ? SSM_Clamp_WorldGroupSettings : SSM_Wrap_WorldGroupSettings;
+			N->Coordinates.Connect(At.Output, At.Node);
+			return { N };
+		}
+
+		FPin Code(const TCHAR* Label, ECustomMaterialOutputType Type, const TCHAR* Text, std::initializer_list<FInput> Inputs)
+		{
+			auto* N = Node<UMaterialExpressionCustom>();
+			N->Description = Label;
+			N->OutputType = Type;
+			N->Code = Text;
+			N->Inputs.Reset();
+			for (const FInput& In : Inputs)
+			{
+				FCustomInput& Slot = N->Inputs.AddDefaulted_GetRef();
+				Slot.InputName = In.Name;
+				Slot.Input.Connect(In.Pin.Output, In.Pin.Node);
+			}
+			return { N };
+		}
+
+		FPin Rgb(FPin From) { return Mask(From, true, true, true, false); }
+		FPin A(FPin From) { return Mask(From, false, false, false, true); }
+
+		FPin Mask(FPin From, bool R, bool G, bool B, bool Alpha)
+		{
+			auto* N = Node<UMaterialExpressionComponentMask>();
+			N->R = R; N->G = G; N->B = B; N->A = Alpha;
+			N->Input.Connect(From.Output, From.Node);
+			return { N };
+		}
+
+		UMaterialEditorOnlyData* Out() { return M->GetEditorOnlyData(); }
+		template <typename TInput> static void Set(TInput& Input, FPin From) { Input.Connect(From.Output, From.Node); }
+	};
+
+	// The same formulas the art preview uses, so the yard looks the way it was designed.
+
+	const TCHAR* GrungeUv = TEXT("return float2(P.x + P.z * 0.15, P.y + P.z * 0.22) / 310.0;");
+
+	const TCHAR* RustMask = TEXT(
+		"float k = VC.g * 1.25 * Rust + Gr.g * 0.9 - 0.62 + (Gr.b - 0.5) * 0.35;\n"
+		"return float2(smoothstep(0.42, 0.56, k), smoothstep(0.26, 0.46, k));");
+
+	const TCHAR* SurfaceColour = TEXT(
+		"float dirt = saturate(VC.b * smoothstep(0.2, 0.8, Gr.r) * 0.75 * Grime);\n"
+		"float wet = smoothstep(0.6, 0.95, Up.z) * Wet;\n"
+		"float3 c = BC * Tint;\n"
+		"c = lerp(c, float3(0.16, 0.075, 0.032), RM.y * 0.45);\n"
+		"c = lerp(c, RB, RM.x);\n"
+		"c = lerp(c, float3(0.052, 0.044, 0.035), dirt);\n"
+		"c *= lerp(1.0, 0.55, wet);\n"
+		"float r = lerp(saturate(ORM.g * Rough), RO.g, RM.x);\n"
+		"r = saturate(r + dirt * 0.12) * (1.0 - wet * 0.75);\n"
+		"return float4(c, max(r, 0.04));");
+
+	const TCHAR* SurfaceColourClean = TEXT(
+		"float dirt = saturate(VC.b * smoothstep(0.2, 0.8, Gr.r) * 0.75 * Grime);\n"
+		"float wet = smoothstep(0.6, 0.95, Up.z) * Wet;\n"
+		"float3 c = lerp(BC * Tint, float3(0.052, 0.044, 0.035), dirt) * lerp(1.0, 0.55, wet);\n"
+		"float r = saturate(saturate(ORM.g * Rough) + dirt * 0.12) * (1.0 - wet * 0.75);\n"
+		"return float4(c, max(r, 0.04));");
+
+	const TCHAR* GroundMask = TEXT(
+		"float h = A.r * 0.72 + B.g * 0.28;\n"
+		"float2 q = abs(fmod(P.xy + 60000.0, 600.0) - 300.0);\n"
+		"float2 e = smoothstep(297.6, 299.0, q);\n"
+		"return float3(smoothstep(0.565, 0.615, h), smoothstep(0.40, 0.60, h), max(e.x, e.y));");
+
+	const TCHAR* GroundColour = TEXT(
+		"float3 c = BC * Tint * lerp(float3(0.52, 0.505, 0.475), float3(0.76, 0.73, 0.68), A.g * 0.35);\n"
+		"c = lerp(c, float3(0.02, 0.019, 0.017), K.z * 0.85);\n"
+		"c *= lerp(float3(1.0, 1.0, 1.0), float3(0.46, 0.45, 0.44), K.y);\n"
+		"c = lerp(c, float3(0.018, 0.018, 0.017), K.x * 0.6);\n"
+		"float r = lerp(ORM.g * (1.0 - K.y * 0.55), 0.03, K.x);\n"
+		"return float4(c, r);");
+
+	const TCHAR* LensCode = TEXT(
+		"// a collimated dot: it stays on the bore line however the eye moves behind the glass\n"
+		"float3 look = -normalize(V);\n"
+		"float c = dot(look, normalize(Bore));\n"
+		"float angle = degrees(acos(clamp(c, -1.0, 1.0)));\n"
+		"const float soft = 0.018;\n"
+		"float dot0 = 1.0 - smoothstep(Dot - soft, Dot + soft, angle);\n"
+		"float ring = 1.0 - smoothstep(0.035 - soft, 0.035 + soft, abs(angle - Ring));\n"
+		"ring *= step(0.01, Ring);\n"
+		"float glow = exp(-angle * angle * 14.0) * 0.05;\n"
+		"return saturate(dot0 + ring * 0.8) + glow;");
+
+	const TCHAR* AtlasUv = TEXT("return (saturate(UV) + float2(fmod(Frame + 0.1, 2.0) >= 1.0 ? 1.0 : 0.0, Frame + 0.1 >= 2.0 ? 1.0 : 0.0)) * 0.5;");
+}
+
+UTexture* FBWSetup::Texture(const FString& Name) const
+{
+	UTexture* T = Find<UTexture>(TEXT("Textures"), Name);
+	if (!T)
+	{
+		++MissingTextures;
+		UE_LOG(LogBWSetup, Error, TEXT("Texture %s is missing."), *Name);
+		T = LoadObject<UTexture>(nullptr, TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture"));
+	}
+	return T;
+}
+
+UMaterialInterface* FBWSetup::Material(const FString& Name) const
+{
+	return Find<UMaterialInterface>(TEXT("Materials"), Name);
+}
+
+UMaterialInstanceConstant* FBWSetup::Instance(const FString& Name, const FString& Parent, const TMap<FString, float>& Scalars, const TMap<FString, FLinearColor>& Colours, const TMap<FString, FString>& Textures)
+{
+	UMaterialInstanceConstant* I = Create<UMaterialInstanceConstant>(TEXT("Materials"), Name);
+	I->SetParentEditorOnly(Material(Parent));
+	for (const auto& S : Scalars) { I->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(*S.Key), S.Value); }
+	for (const auto& C : Colours) { I->SetVectorParameterValueEditorOnly(FMaterialParameterInfo(*C.Key), C.Value); }
+	for (const auto& T : Textures) { I->SetTextureParameterValueEditorOnly(FMaterialParameterInfo(*T.Key), Texture(T.Value)); }
+	I->PostEditChange();
+	Save(I);
+	return I;
+}
+
+void FBWSetup::BuildMaterials()
+{
+	Head(TEXT("Materials"));
+
+	auto Begin = [this](const TCHAR* Name)
+	{
+		UMaterial* M = Create<UMaterial>(TEXT("Materials"), Name);
+		Masters.Add(M);
+		return M;
+	};
+	auto Finish = [this](UMaterial* M)
+	{
+		M->PreEditChange(nullptr);
+		M->PostEditChange();
+		Save(M);
+	};
+
+	// Weathered surfaces. Two versions, because the rust layer costs three extra texture reads.
+	for (const bool bRust : { true, false })
+	{
+		UMaterial* M = Begin(bRust ? TEXT("M_Surface") : TEXT("M_SurfaceClean"));
+		UMaterialEditingLibrary::SetBaseMaterialUsage(M, MATUSAGE_InstancedStaticMeshes);
+		FGraph G(M);
+		const FPin Uv = G.Times(G.Uv(), G.Number(TEXT("Tile"), 0.5f));
+		const FPin P = G.Position();
+		const FPin GrUv = G.Code(TEXT("Grunge position"), CMOT_Float2, GrungeUv, { { TEXT("P"), P } });
+		const FPin Gr = G.Image(TEXT("Grunge"), Texture(TEXT("T_Grunge")), GrUv);
+		const FPin BC = G.Image(TEXT("Colour"), Texture(TEXT("T_Paint_BC")), Uv);
+		const FPin ORM = G.Image(TEXT("ORM"), Texture(TEXT("T_Paint_ORM")), Uv);
+		const FPin N = G.Image(TEXT("Normal"), Texture(TEXT("T_Paint_N")), Uv);
+		const FPin VC = G.Colours();
+		const FPin Up = G.Up();
+		const FPin Tint = G.Colour(TEXT("Tint"), FLinearColor::White);
+		const FPin Rough = G.Number(TEXT("Roughness"), 1.f);
+		const FPin Grime = G.Number(TEXT("Grime"), 1.f);
+		const FPin Wet = G.Number(TEXT("Wet"), 0.35f);
+		if (bRust)
+		{
+			const FPin RM = G.Code(TEXT("Rust"), CMOT_Float2, RustMask, { { TEXT("VC"), VC }, { TEXT("Gr"), Gr }, { TEXT("Rust"), G.Number(TEXT("Rust"), 1.f) } });
+			const FPin RB = G.Image(TEXT("RustColour"), Texture(TEXT("T_Rust_BC")), Uv);
+			const FPin RO = G.Image(TEXT("RustORM"), Texture(TEXT("T_Rust_ORM")), Uv);
+			const FPin RN = G.Image(TEXT("RustNormal"), Texture(TEXT("T_Rust_N")), Uv);
+			const FPin C = G.Code(TEXT("Colour and roughness"), CMOT_Float4, SurfaceColour, { { TEXT("BC"), BC }, { TEXT("ORM"), ORM }, { TEXT("RB"), RB }, { TEXT("RO"), RO }, { TEXT("RM"), RM }, { TEXT("Gr"), Gr }, { TEXT("VC"), VC }, { TEXT("Up"), Up }, { TEXT("Tint"), Tint }, { TEXT("Rough"), Rough }, { TEXT("Grime"), Grime }, { TEXT("Wet"), Wet } });
+			FGraph::Set(G.Out()->BaseColor, G.Rgb(C));
+			FGraph::Set(G.Out()->Roughness, G.A(C));
+			FGraph::Set(G.Out()->Metallic, G.Code(TEXT("Metal"), CMOT_Float1, TEXT("return ORM.b * (1.0 - RM.x);"), { { TEXT("ORM"), ORM }, { TEXT("RM"), RM } }));
+			FGraph::Set(G.Out()->Normal, G.Code(TEXT("Normal"), CMOT_Float3, TEXT("return normalize(lerp(N, RN, RM.x));"), { { TEXT("N"), N }, { TEXT("RN"), RN }, { TEXT("RM"), RM } }));
+		}
+		else
+		{
+			const FPin C = G.Code(TEXT("Colour and roughness"), CMOT_Float4, SurfaceColourClean, { { TEXT("BC"), BC }, { TEXT("ORM"), ORM }, { TEXT("Gr"), Gr }, { TEXT("VC"), VC }, { TEXT("Up"), Up }, { TEXT("Tint"), Tint }, { TEXT("Rough"), Rough }, { TEXT("Grime"), Grime }, { TEXT("Wet"), Wet } });
+			FGraph::Set(G.Out()->BaseColor, G.Rgb(C));
+			FGraph::Set(G.Out()->Roughness, G.A(C));
+			FGraph::Set(G.Out()->Metallic, { ORM.Node, 3 });
+			FGraph::Set(G.Out()->Normal, N);
+		}
+		FGraph::Set(G.Out()->AmbientOcclusion, G.Code(TEXT("Occlusion"), CMOT_Float1, TEXT("return ORM.r * VC.r;"), { { TEXT("ORM"), ORM }, { TEXT("VC"), VC } }));
+		Finish(M);
+	}
+
+	// Concrete yard with slab joints, damp patches and standing water that mirrors the containers.
+	{
+		UMaterial* M = Begin(TEXT("M_Ground"));
+		FGraph G(M);
+		const FPin P = G.Position();
+		const FPin Uv = G.Code(TEXT("Slab position"), CMOT_Float2, TEXT("return P.xy / Size;"), { { TEXT("P"), P }, { TEXT("Size"), G.Number(TEXT("Size"), 420.f) } });
+		const FPin BC = G.Image(TEXT("Colour"), Texture(TEXT("T_Concrete_BC")), Uv);
+		const FPin ORM = G.Image(TEXT("ORM"), Texture(TEXT("T_Concrete_ORM")), Uv);
+		const FPin N = G.Image(TEXT("Normal"), Texture(TEXT("T_Concrete_N")), Uv);
+		const FPin A = G.Image(TEXT("GrungeLarge"), Texture(TEXT("T_Grunge")), G.Code(TEXT("Large"), CMOT_Float2, TEXT("return P.xy / 2300.0;"), { { TEXT("P"), P } }));
+		const FPin B = G.Image(TEXT("GrungeSmall"), Texture(TEXT("T_Grunge")), G.Code(TEXT("Small"), CMOT_Float2, TEXT("return P.xy / 560.0;"), { { TEXT("P"), P } }));
+		const FPin K = G.Code(TEXT("Puddles, damp, joints"), CMOT_Float3, GroundMask, { { TEXT("P"), P }, { TEXT("A"), A }, { TEXT("B"), B } });
+		const FPin C = G.Code(TEXT("Colour and roughness"), CMOT_Float4, GroundColour, { { TEXT("BC"), BC }, { TEXT("ORM"), ORM }, { TEXT("A"), A }, { TEXT("K"), K }, { TEXT("Tint"), G.Colour(TEXT("Tint"), FLinearColor::White) } });
+		FGraph::Set(G.Out()->BaseColor, G.Rgb(C));
+		FGraph::Set(G.Out()->Roughness, G.A(C));
+		FGraph::Set(G.Out()->Normal, G.Code(TEXT("Normal"), CMOT_Float3, TEXT("return normalize(lerp(N, float3(0.0, 0.0, 1.0), K.x));"), { { TEXT("N"), N }, { TEXT("K"), K } }));
+		FGraph::Set(G.Out()->AmbientOcclusion, { ORM.Node, 1 });
+		Finish(M);
+	}
+
+	// Soldiers and guns: everything is baked into the textures.
+	{
+		UMaterial* M = Begin(TEXT("M_Object"));
+		UMaterialEditingLibrary::SetBaseMaterialUsage(M, MATUSAGE_SkeletalMesh);
+		FGraph G(M);
+		const FPin Uv = G.Uv();
+		const FPin BC = G.Image(TEXT("Colour"), Texture(TEXT("T_Carbine_BC")), Uv);
+		const FPin ORM = G.Image(TEXT("ORM"), Texture(TEXT("T_Carbine_ORM")), Uv);
+		const FPin N = G.Image(TEXT("Normal"), Texture(TEXT("T_Carbine_N")), Uv);
+		FGraph::Set(G.Out()->BaseColor, G.Times(BC, G.Colour(TEXT("Tint"), FLinearColor::White)));
+		FGraph::Set(G.Out()->AmbientOcclusion, { ORM.Node, 1 });
+		FGraph::Set(G.Out()->Roughness, { ORM.Node, 2 });
+		FGraph::Set(G.Out()->Metallic, { ORM.Node, 3 });
+		FGraph::Set(G.Out()->Normal, N);
+		Finish(M);
+	}
+
+	// One flat colour: ship glass, lamps, brass.
+	{
+		UMaterial* M = Begin(TEXT("M_Flat"));
+		FGraph G(M);
+		FGraph::Set(G.Out()->BaseColor, G.Colour(TEXT("Tint"), FLinearColor(0.2f, 0.2f, 0.2f)));
+		FGraph::Set(G.Out()->Roughness, G.Number(TEXT("Roughness"), 0.4f));
+		FGraph::Set(G.Out()->Metallic, G.Number(TEXT("Metal"), 0.f));
+		FGraph::Set(G.Out()->EmissiveColor, G.Colour(TEXT("Glow"), FLinearColor::Black));
+		Finish(M);
+	}
+
+	// Chain link.
+	{
+		UMaterial* M = Begin(TEXT("M_Fence"));
+		M->BlendMode = BLEND_Masked;
+		M->TwoSided = true;
+		M->OpacityMaskClipValue = 0.4f;
+		FGraph G(M);
+		const FPin Uv = G.Uv(1.7f);
+		FGraph::Set(G.Out()->BaseColor, G.Colour(TEXT("Tint"), FLinearColor(0.38f, 0.38f, 0.37f)));
+		FGraph::Set(G.Out()->Roughness, G.Number(TEXT("Roughness"), 0.45f));
+		FGraph::Set(G.Out()->Metallic, G.Number(TEXT("Metal"), 0.9f));
+		FGraph::Set(G.Out()->OpacityMask, { G.Image(TEXT("Mask"), Texture(TEXT("T_FenceMask")), Uv).Node, 1 });
+		FGraph::Set(G.Out()->Normal, G.Image(TEXT("Normal"), Texture(TEXT("T_Fence_N")), Uv));
+		Finish(M);
+	}
+
+	// Harbour water.
+	{
+		UMaterial* M = Begin(TEXT("M_Water"));
+		FGraph G(M);
+		const FPin P = G.Position();
+		const FPin T = G.Seconds();
+		const FPin A = G.Image(TEXT("Swell"), Texture(TEXT("T_WaterN")), G.Code(TEXT("Swell"), CMOT_Float2, TEXT("return P.xy / 900.0 + T * float2(0.012, 0.007);"), { { TEXT("P"), P }, { TEXT("T"), T } }));
+		const FPin B = G.Image(TEXT("Chop"), Texture(TEXT("T_WaterN")), G.Code(TEXT("Chop"), CMOT_Float2, TEXT("return P.yx / 370.0 + T * float2(-0.010, 0.013);"), { { TEXT("P"), P }, { TEXT("T"), T } }));
+		FGraph::Set(G.Out()->BaseColor, G.Colour(TEXT("Tint"), FLinearColor(0.008f, 0.016f, 0.018f)));
+		FGraph::Set(G.Out()->Roughness, G.Number(TEXT("Roughness"), 0.06f));
+		FGraph::Set(G.Out()->Specular, G.Number(TEXT("Specular"), 0.26f));
+		FGraph::Set(G.Out()->Normal, G.Code(TEXT("Normal"), CMOT_Float3, TEXT("return normalize(float3((A.xy + B.xy) * 0.45, 1.0));"), { { TEXT("A"), A }, { TEXT("B"), B } }));
+		Finish(M);
+	}
+
+	// Sky photograph.
+	{
+		UMaterial* M = Begin(TEXT("M_Sky"));
+		M->SetShadingModel(MSM_Unlit);
+		M->bIsSky = true;
+		M->TwoSided = true;
+		FGraph G(M);
+		auto* Cube = G.Node<UMaterialExpressionTextureSampleParameterCube>();
+		Cube->ParameterName = TEXT("Sky");
+		Cube->Texture = Texture(TEXT("T_Sky"));
+		Cube->AutoSetSampleType();
+		const FPin Way = G.Code(TEXT("View direction"), CMOT_Float3, TEXT("return -V;"), { { TEXT("V"), G.ToCamera() } });
+		Cube->Coordinates.Connect(Way.Output, Way.Node);
+		FGraph::Set(G.Out()->EmissiveColor, G.Times({ Cube }, G.Number(TEXT("Brightness"), 0.9f)));
+		Finish(M);
+	}
+
+	// Optic glass with the reticle.
+	{
+		UMaterial* M = Begin(TEXT("M_Lens"));
+		M->BlendMode = BLEND_AlphaComposite;
+		M->SetShadingModel(MSM_Unlit);
+		M->TwoSided = true;
+		FGraph G(M);
+		auto* Bore = G.Node<UMaterialExpressionTransform>();
+		Bore->TransformSourceType = TRANSFORMSOURCE_Local;
+		Bore->TransformType = TRANSFORM_World;
+		const FPin Forward = G.Code(TEXT("Bore"), CMOT_Float3, TEXT("return float3(1.0, 0.0, 0.0);"), {});
+		Bore->Input.Connect(Forward.Output, Forward.Node);
+		const FPin Shape = G.Code(TEXT("Reticle"), CMOT_Float1, LensCode, { { TEXT("V"), G.ToCamera() }, { TEXT("Bore"), { Bore } }, { TEXT("Dot"), G.Number(TEXT("Dot"), 0.10f) }, { TEXT("Ring"), G.Number(TEXT("Ring"), 0.f) } });
+		FGraph::Set(G.Out()->EmissiveColor, G.Code(TEXT("Glow"), CMOT_Float3, TEXT("return S * Tint * 14.0 + float3(0.004, 0.006, 0.008);"), { { TEXT("S"), Shape }, { TEXT("Tint"), G.Colour(TEXT("Tint"), FLinearColor(1.f, 0.05f, 0.03f)) } }));
+		FGraph::Set(G.Out()->Opacity, G.Code(TEXT("Glass"), CMOT_Float1, TEXT("return saturate(0.05 + S * 0.8);"), { { TEXT("S"), Shape } }));
+		Finish(M);
+	}
+
+	// Muzzle flash and smoke sprites.
+	for (const bool bFlash : { true, false })
+	{
+		UMaterial* M = Begin(bFlash ? TEXT("M_FxFlash") : TEXT("M_FxSmoke"));
+		M->BlendMode = bFlash ? BLEND_Additive : BLEND_Translucent;
+		M->SetShadingModel(MSM_Unlit);
+		M->TwoSided = true;
+		FGraph G(M);
+		const FPin At = G.Code(TEXT("Atlas"), CMOT_Float2, AtlasUv, { { TEXT("UV"), G.Uv() }, { TEXT("Frame"), G.Number(TEXT("Frame"), 0.f) } });
+		const FPin T = { G.Image(TEXT("Sprite"), Texture(bFlash ? TEXT("T_FxFlash") : TEXT("T_FxSmoke")), At, true).Node, 1 };
+		const FPin Colour = G.Colour(TEXT("Colour"), FLinearColor::White);
+		const FPin Opacity = G.Number(TEXT("Opacity"), 1.f);
+		if (bFlash) { FGraph::Set(G.Out()->EmissiveColor, G.Code(TEXT("Flash"), CMOT_Float3, TEXT("return Colour * (T * T * Opacity);"), { { TEXT("Colour"), Colour }, { TEXT("T"), T }, { TEXT("Opacity"), Opacity } })); }
+		else
+		{
+			FGraph::Set(G.Out()->EmissiveColor, G.Code(TEXT("Smoke"), CMOT_Float3, TEXT("return Colour * lerp(0.7, 1.15, T);"), { { TEXT("Colour"), Colour }, { TEXT("T"), T } }));
+			auto* Soft = G.Node<UMaterialExpressionDepthFade>();
+			Soft->FadeDistanceDefault = 24.f;
+			FGraph::Set(Soft->InOpacity, G.Times(T, Opacity));
+			FGraph::Set(G.Out()->Opacity, { Soft });
+		}
+		Finish(M);
+	}
+	{
+		UMaterial* M = Begin(TEXT("M_FxTracer"));
+		M->BlendMode = BLEND_Additive;
+		M->SetShadingModel(MSM_Unlit);
+		FGraph G(M);
+		FGraph::Set(G.Out()->EmissiveColor, G.Times(G.Colour(TEXT("Colour"), FLinearColor(1.f, 0.62f, 0.25f)), G.Number(TEXT("Glow"), 16.f)));
+		Finish(M);
+	}
+
+	// Decals.
+	{
+		UMaterial* M = Begin(TEXT("M_BulletHole"));
+		M->MaterialDomain = MD_DeferredDecal;
+		M->BlendMode = BLEND_Translucent;
+		FGraph G(M);
+		const FPin Uv = G.Uv();
+		const FPin C = G.Image(TEXT("Colour"), Texture(TEXT("T_BulletHole_BC")), Uv, true);
+		FGraph::Set(G.Out()->BaseColor, C);
+		FGraph::Set(G.Out()->Opacity, { C.Node, 4 });
+		FGraph::Set(G.Out()->Normal, G.Image(TEXT("Normal"), Texture(TEXT("T_BulletHole_N")), Uv, true));
+		FGraph::Set(G.Out()->Roughness, G.Number(TEXT("Roughness"), 0.8f));
+		Finish(M);
+	}
+	{
+		UMaterial* M = Begin(TEXT("M_Stencil"));
+		M->MaterialDomain = MD_DeferredDecal;
+		M->BlendMode = BLEND_Translucent;
+		FGraph G(M);
+		const FPin T = G.Image(TEXT("Shape"), Texture(TEXT("D_Keep")), G.Uv(), true);
+		const FPin Gr = G.Image(TEXT("Grunge"), Texture(TEXT("T_Grunge")), G.Code(TEXT("Wear position"), CMOT_Float2, TEXT("return float2(P.x + P.z, P.y - P.z * 0.6) / 210.0;"), { { TEXT("P"), G.Position() } }));
+		FGraph::Set(G.Out()->BaseColor, G.Colour(TEXT("Tint"), FLinearColor(0.7f, 0.7f, 0.68f)));
+		FGraph::Set(G.Out()->Roughness, G.Number(TEXT("Roughness"), 0.6f));
+		FGraph::Set(G.Out()->Opacity, G.Code(TEXT("Worn paint"), CMOT_Float1, TEXT("float w = smoothstep(0.5, 0.8, Gr.b * 0.6 + Gr.g * 0.5);\nreturn T * (1.0 - w * 0.7) * 0.9;"), { { TEXT("T"), { T.Node, 1 } }, { TEXT("Gr"), Gr } }));
+		Finish(M);
+	}
+
+	// Variations --------------------------------------------------------------------------------------------
+
+	auto Grey = [](float V) { return FLinearColor(V, V, V); };
+	auto Set = [](const TCHAR* Base) { const FString T = FString(TEXT("T_")) + Base; return TMap<FString, FString>{ { TEXT("Colour"), T + TEXT("_BC") }, { TEXT("ORM"), T + TEXT("_ORM") }, { TEXT("Normal"), T + TEXT("_N") } }; };
+	auto Scan = [this](const TCHAR* Base, const FLinearColor& C) { const float* Gain = ScanGain.Find(Base); const float K = Gain ? *Gain : 1.f; return FLinearColor(C.R * K, C.G * K, C.B * K); };
+
+	Instance(TEXT("MI_Wood"), TEXT("M_SurfaceClean"), { { TEXT("Tile"), 0.7f }, { TEXT("Wet"), 0.5f } }, { { TEXT("Tint"), Scan(TEXT("Wood"), FLinearColor::White) } }, Set(TEXT("Wood")));
+	Instance(TEXT("MI_Concrete"), TEXT("M_SurfaceClean"), { { TEXT("Tile"), 0.5f }, { TEXT("Grime"), 1.1f } }, { { TEXT("Tint"), Scan(TEXT("Concrete"), Grey(1.05f)) } }, Set(TEXT("Concrete")));
+	Instance(TEXT("MI_Steel"), TEXT("M_Surface"), { { TEXT("Tile"), 0.8f }, { TEXT("Rust"), 0.55f } }, {}, Set(TEXT("Steel")));
+	Instance(TEXT("MI_Rubber"), TEXT("M_SurfaceClean"), { { TEXT("Tile"), 1.f }, { TEXT("Roughness"), 1.5f }, { TEXT("Grime"), 0.8f } }, { { TEXT("Tint"), FLinearColor(0.022f, 0.022f, 0.023f) } }, Set(TEXT("Paint")));
+	Instance(TEXT("MI_Cladding"), TEXT("M_Surface"), { { TEXT("Tile"), 0.4f }, { TEXT("Rust"), 0.7f } }, { { TEXT("Tint"), FLinearColor(0.30f, 0.34f, 0.36f) } }, Set(TEXT("Paint")));
+	Instance(TEXT("MI_Fabric"), TEXT("M_SurfaceClean"), { { TEXT("Tile"), 2.f }, { TEXT("Roughness"), 1.7f } }, { { TEXT("Tint"), FLinearColor(0.36f, 0.34f, 0.29f) } }, Set(TEXT("Paint")));
+	Instance(TEXT("MI_Plastic"), TEXT("M_SurfaceClean"), { { TEXT("Tile"), 1.f }, { TEXT("Grime"), 0.6f } }, { { TEXT("Tint"), FLinearColor(0.62f, 0.13f, 0.02f) } }, Set(TEXT("Paint")));
+	Instance(TEXT("MI_Dark"), TEXT("M_Surface"), { { TEXT("Tile"), 0.6f }, { TEXT("Rust"), 0.35f } }, { { TEXT("Tint"), FLinearColor(0.035f, 0.037f, 0.04f) } }, Set(TEXT("Paint")));
+	Instance(TEXT("MI_Hull"), TEXT("M_Surface"), { { TEXT("Tile"), 0.3f }, { TEXT("Rust"), 0.6f } }, { { TEXT("Tint"), FLinearColor(0.035f, 0.05f, 0.09f) } }, Set(TEXT("Paint")));
+	Instance(TEXT("MI_Ground"), TEXT("M_Ground"), {}, { { TEXT("Tint"), Scan(TEXT("Concrete"), FLinearColor::White) } }, Set(TEXT("Concrete")));
+	Instance(TEXT("MI_Fence"), TEXT("M_Fence"), {}, {}, {});
+	Instance(TEXT("MI_Glass"), TEXT("M_Flat"), { { TEXT("Roughness"), 0.08f } }, { { TEXT("Tint"), FLinearColor(0.01f, 0.012f, 0.014f) } }, {});
+	Instance(TEXT("MI_Lamp"), TEXT("M_Flat"), { { TEXT("Roughness"), 0.3f } }, { { TEXT("Tint"), FLinearColor(0.9f, 0.9f, 0.85f) }, { TEXT("Glow"), FLinearColor(6.f, 5.2f, 4.f) } }, {});
+	Instance(TEXT("MI_Brass"), TEXT("M_Flat"), { { TEXT("Roughness"), 0.28f }, { TEXT("Metal"), 1.f } }, { { TEXT("Tint"), FLinearColor(0.72f, 0.46f, 0.18f) } }, {});
+
+	const TArray<TSharedPtr<FJsonValue>>& Tints = Manifest->GetObjectField(TEXT("level"))->GetArrayField(TEXT("tints"));
+	for (int32 i = 0; i <= Tints.Num(); ++i)
+	{
+		FLinearColor C(0.30f, 0.32f, 0.33f);
+		if (i < Tints.Num()) { const TArray<TSharedPtr<FJsonValue>>& V = Tints[i]->AsArray(); C = FLinearColor(V[0]->AsNumber(), V[1]->AsNumber(), V[2]->AsNumber()); }
+		const FString Tail = i < Tints.Num() ? FString::Printf(TEXT("_%d"), i) : FString();
+		Instance(TEXT("MI_Paint") + Tail, TEXT("M_Surface"), { { TEXT("Tile"), 0.5f } }, { { TEXT("Tint"), C } }, Set(TEXT("Paint")));
+		TMap<FString, FString> Far = Set(TEXT("Paint"));
+		Far[TEXT("Normal")] = TEXT("T_Corrugated_N");
+		Instance(TEXT("MI_PaintFar") + Tail, TEXT("M_SurfaceClean"), { { TEXT("Tile"), 0.9f }, { TEXT("Grime"), 1.3f } }, { { TEXT("Tint"), C } }, Far);
+	}
+	for (const TCHAR* W : { TEXT("Carbine"), TEXT("SMG"), TEXT("DMR") })
+	{
+		Instance(FString(TEXT("MI_")) + W, TEXT("M_Object"), {}, {}, Set(W));
+	}
+	Instance(TEXT("MI_LensCarbine"), TEXT("M_Lens"), { { TEXT("Dot"), 0.10f } }, {}, {});
+	Instance(TEXT("MI_LensSMG"), TEXT("M_Lens"), { { TEXT("Dot"), 0.08f }, { TEXT("Ring"), 0.95f } }, {}, {});
+	Instance(TEXT("MI_LensDMR"), TEXT("M_Lens"), { { TEXT("Dot"), 0.055f }, { TEXT("Ring"), 0.5f } }, {}, {});
+	for (const TCHAR* Who : { TEXT("SoldierA"), TEXT("SoldierB"), TEXT("SoldierC") })
+	{
+		for (const TCHAR* Part : { TEXT("Body"), TEXT("Head"), TEXT("Helmet"), TEXT("Equipment") })
+		{
+			const FString Name = FString::Printf(TEXT("%s_%s"), Who, Part);
+			Instance(TEXT("MI_") + Name, TEXT("M_Object"), {}, {}, Set(*Name));
+		}
+	}
+	Instance(TEXT("MI_Arms_Body"), TEXT("M_Object"), {}, {}, Set(TEXT("SoldierB_Body")));
+
+	Check(MissingTextures == 0, FString::Printf(TEXT("Materials found all their textures (%d missing)"), MissingTextures));
+	Flush();
+}
+
+void FBWSetup::CheckShaders()
+{
+	Head(TEXT("Shaders"));
+	if (!GShaderCompilingManager || !FApp::CanEverRender())
+	{
+		Note(TEXT("Rendering is off in this run, so shaders will compile the first time the game starts."));
+		return;
+	}
+	GShaderCompilingManager->FinishAllCompilation();
+	for (const TWeakObjectPtr<UMaterial>& Weak : Masters)
+	{
+		UMaterial* M = Weak.Get();
+		if (!M) { continue; }
+		const FMaterialResource* Resource = M->GetMaterialResource(GMaxRHIShaderPlatform);
+		TArray<FString> Errors;
+		if (Resource) { Errors = Resource->GetCompileErrors(); }
+		Check(Resource && Errors.Num() == 0, FString::Printf(TEXT("%s compiles"), *M->GetName()));
+		for (int32 i = 0; i < FMath::Min(Errors.Num(), 4); ++i) { Note(TEXT("      ") + Errors[i]); }
+	}
+	Flush();
+}

@@ -1,0 +1,22 @@
+Binaries/
+Build/
+DerivedDataCache/
+Intermediate/
+Saved/
+Packaged/
+.vs/
+*.sln
+*.slnx
+*Log.txt
+SetupReport.txt
+# made by 2_BuildContent.bat
+Content/Weapons/
+Content/Animation/
+Content/Characters/
+Content/Audio/
+Content/Effects/
+Content/Materials/
+Content/Textures/
+Content/Environment/
+Content/Maps/
+SourceArt/Scans/

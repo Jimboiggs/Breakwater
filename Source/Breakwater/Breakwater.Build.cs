@@ -1,0 +1,16 @@
+using UnrealBuildTool;
+
+public class Breakwater : ModuleRules
+{
+	public Breakwater(ReadOnlyTargetRules Target) : base(Target)
+	{
+		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+
+		PublicDependencyModuleNames.AddRange(new string[] {
+			"Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "AIModule", "PhysicsCore",
+			"Slate", "SlateCore", "RenderCore", "RHI", "Json"
+		});
+
+		PublicIncludePaths.Add(ModuleDirectory);
+	}
+}

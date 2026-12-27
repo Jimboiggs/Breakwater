@@ -1,0 +1,338 @@
+#include "BWMenu.h"
+#include "BWAssets.h"
+#include "BWDraw.h"
+#include "BWGameMode.h"
+#include "BWHud.h"
+#include "BWPlayerController.h"
+#include "BWSettings.h"
+#include "Engine/World.h"
+#include "Kismet/KismetSystemLibrary.h"
+
+using namespace BWColour;
+
+static constexpr float ListLeft = 120.f;
+static constexpr float ListWidth = 620.f;
+
+void SBWMenu::Construct(const FArguments& InArgs)
+{
+	Owner = InArgs._Owner;
+	SetVisibility(EVisibility::Collapsed);
+	SetCanTick(false);
+	ForceVolatile(true);
+}
+
+void SBWMenu::Open(EBWMenuPage InPage)
+{
+	Parent = InPage;
+	SetVisibility(EVisibility::Visible);
+	Go(InPage);
+}
+
+void SBWMenu::Close()
+{
+	SetVisibility(EVisibility::Collapsed);
+	if (UBWSettings* Settings = UBWSettings::Get()) { Settings->SaveSettings(); }
+}
+
+void SBWMenu::Go(EBWMenuPage InPage)
+{
+	Page = InPage;
+	Selected = 0;
+	OpenedAt = FPlatformTime::Seconds();
+	Build();
+}
+
+void SBWMenu::Back()
+{
+	if (Page == Parent)
+	{
+		if (Page == EBWMenuPage::Pause && Owner.IsValid()) { Owner->Resume(); }
+		return;
+	}
+	if (UBWSettings* Settings = UBWSettings::Get()) { Settings->SaveSettings(); }
+	Go(Parent);
+	Click(false);
+}
+
+void SBWMenu::Build()
+{
+	Items.Reset();
+	UBWSettings* S = UBWSettings::Get();
+	ABWPlayerController* Player = Owner.Get();
+	if (!S || !Player) { return; }
+
+	auto Button = [this](const TCHAR* Label, const TCHAR* Hint, TFunction<void()> Do) { Items.Add({ Label, Hint, nullptr, MoveTemp(Do), nullptr }); };
+	auto Option = [this](const TCHAR* Label, const TCHAR* Hint, TFunction<FString()> Value, TFunction<void(int32)> Change) { Items.Add({ Label, Hint, MoveTemp(Value), nullptr, MoveTemp(Change) }); };
+	auto Toggle = [&Option](const TCHAR* Label, const TCHAR* Hint, bool* Flag) { Option(Label, Hint, [Flag] { return FString(*Flag ? TEXT("ON") : TEXT("OFF")); }, [Flag](int32) { *Flag = !*Flag; }); };
+	auto Slider = [&Option](const TCHAR* Label, const TCHAR* Hint, float* Number, float Min, float Max, float Step, const TCHAR* Format)
+	{
+		const FString Pattern = Format;
+		Option(Label, Hint, [Number, Pattern] { return Pattern == TEXT("%") ? FString::Printf(TEXT("%.0f%%"), *Number * 100.f) : Pattern == TEXT("d") ? FString::Printf(TEXT("%.0f"), *Number) : FString::Printf(TEXT("%.2f"), *Number); },
+			[Number, Min, Max, Step](int32 Way) { *Number = FMath::Clamp(FMath::RoundToFloat((*Number + Way * Step) / Step) * Step, Min, Max); });
+	};
+
+	switch (Page)
+	{
+	case EBWMenuPage::Main:
+	case EBWMenuPage::Match:
+		Button(TEXT("DEPLOY"), TEXT("Free-for-all in the container yard. Everyone is an enemy, and most eliminations wins."), [Player] { Player->StartMatch(); });
+		Option(TEXT("Weapon"), TEXT("What you spawn with. You can swap at any time in a match."), [S] { return FString(FBWData::Weapon(S->Loadout).DisplayName); }, [S](int32 Way) { S->Loadout = (EBWWeapon)(((int32)S->Loadout + Way + (int32)EBWWeapon::Count) % (int32)EBWWeapon::Count); });
+		Option(TEXT("Bot skill"), TEXT("Changes how fast they react, how well they aim and how hard they hit."), [S] { return FString(FBWData::Skill(S->Difficulty).Name); }, [S](int32 Way) { S->Difficulty = (EBWDifficulty)(((int32)S->Difficulty + Way + (int32)EBWDifficulty::Count) % (int32)EBWDifficulty::Count); });
+		Option(TEXT("Opponents"), TEXT("Bots in the match. Fewer is easier on a laptop."), [S] { return FString::FromInt(S->BotCount); }, [S](int32 Way) { S->BotCount = FMath::Clamp(S->BotCount + Way, 1, 11); });
+		Option(TEXT("Score to win"), TEXT("The match also ends after ten minutes."), [S] { return FString::FromInt(S->ScoreLimit); }, [S](int32 Way) { S->ScoreLimit = FMath::Clamp(S->ScoreLimit + Way * 5, 5, 100); });
+		Button(TEXT("Settings"), TEXT("Graphics, sensitivity, sound."), [this] { Go(EBWMenuPage::Settings); });
+		Button(TEXT("Controls"), TEXT("Every button, for keyboard and controller."), [this] { Go(EBWMenuPage::Controls); });
+		Button(TEXT("Quit"), TEXT("Back to the desktop."), [Player] { UKismetSystemLibrary::QuitGame(Player, Player, EQuitPreference::Quit, false); });
+		break;
+
+	case EBWMenuPage::Settings:
+	{
+		auto Look = [S] { S->ApplyLook(); };
+		Option(TEXT("Ray tracing"), TEXT("Balanced traces reflections, bounce light and sun shadows, and is tuned for a 4 GB laptop RTX card. High needs a stronger card."),
+			[S] { static const TCHAR* Names[] = { TEXT("OFF"), TEXT("BALANCED"), TEXT("HIGH") }; return FString(Names[FMath::Clamp((int32)S->RayTracing, 0, 2)]); },
+			[S, Look](int32 Way) { S->RayTracing = (EBWRayTracing)(((int32)S->RayTracing + Way + (int32)EBWRayTracing::Count) % (int32)EBWRayTracing::Count); Look(); });
+		Option(TEXT("Render resolution"), TEXT("Lower is faster. The picture is rebuilt to full size from previous frames."), [S] { return FString::Printf(TEXT("%d%%"), S->ResolutionScale); }, [S, Look](int32 Way) { S->ResolutionScale = FMath::Clamp(S->ResolutionScale + Way * 4, 42, 100); Look(); });
+		Option(TEXT("Brightness"), TEXT(""), [S] { return FString::Printf(TEXT("%.0f%%"), S->Brightness * 100.f); }, [S, Look](int32 Way) { S->Brightness = FMath::Clamp(S->Brightness + Way * 0.05f, 0.7f, 1.3f); Look(); });
+		Slider(TEXT("Field of view"), TEXT("Measured across the screen."), &S->FieldOfView, 70.f, 115.f, 1.f, TEXT("d"));
+		Slider(TEXT("Mouse sensitivity"), TEXT(""), &S->MouseSensitivity, 0.1f, 5.f, 0.05f, TEXT("f"));
+		Slider(TEXT("Controller sensitivity"), TEXT(""), &S->PadSensitivity, 0.3f, 3.f, 0.05f, TEXT("f"));
+		Slider(TEXT("Aiming sensitivity"), TEXT("Applied on top while aiming down sights."), &S->AimSensitivity, 0.3f, 2.f, 0.05f, TEXT("f"));
+		Toggle(TEXT("Invert look"), TEXT("Push up to look down."), &S->bInvertLook);
+		Toggle(TEXT("Aim assist"), TEXT("Controller only: slows the view slightly over an enemy."), &S->bAimAssist);
+		Toggle(TEXT("Vibration"), TEXT("Controller only."), &S->bVibration);
+		Toggle(TEXT("Toggle aim"), TEXT("Keyboard and mouse: click once to aim instead of holding."), &S->bToggleAim);
+		Option(TEXT("Volume"), TEXT(""), [S] { return FString::Printf(TEXT("%.0f%%"), S->MasterVolume * 100.f); }, [S, Player](int32 Way) { S->MasterVolume = FMath::Clamp(S->MasterVolume + Way * 0.05f, 0.f, 1.f); S->ApplyVolume(Player); });
+		Toggle(TEXT("Show frame rate"), TEXT(""), &S->bShowFps);
+		Button(TEXT("Back"), TEXT(""), [this] { Back(); });
+		break;
+	}
+
+	case EBWMenuPage::Controls:
+		Button(TEXT("Back"), TEXT(""), [this] { Back(); });
+		break;
+
+	case EBWMenuPage::Pause:
+		Button(TEXT("Resume"), TEXT(""), [Player] { Player->Resume(); });
+		Button(TEXT("Settings"), TEXT("Graphics, sensitivity, sound."), [this] { Go(EBWMenuPage::Settings); });
+		Button(TEXT("Controls"), TEXT("Every button, for keyboard and controller."), [this] { Go(EBWMenuPage::Controls); });
+		Button(TEXT("Restart match"), TEXT("Scores go back to zero."), [Player] { Player->StartMatch(); });
+		Button(TEXT("Leave match"), TEXT("Back to the main menu."), [Player] { Player->QuitToMenu(); });
+		break;
+
+	case EBWMenuPage::Results:
+		Button(TEXT("Play again"), TEXT(""), [Player] { Player->StartMatch(); });
+		Button(TEXT("Main menu"), TEXT(""), [Player] { Player->QuitToMenu(); });
+		break;
+	}
+}
+
+void SBWMenu::Click(bool bSelect) const
+{
+	const UBWAssets* Assets = UBWAssets::Get(Owner.Get());
+	if (Assets) { Assets->Play2D(Owner.Get(), bSelect ? Assets->MenuSelect : Assets->MenuMove, 0.5f); }
+}
+
+void SBWMenu::Move(int32 Direction)
+{
+	if (Items.Num())
+	{
+		Selected = (Selected + Direction + Items.Num()) % Items.Num();
+		Click(false);
+	}
+}
+
+void SBWMenu::Activate()
+{
+	if (!Items.IsValidIndex(Selected)) { return; }
+	Click(true);
+	if (Items[Selected].Activate)
+	{
+		// Copied first: the action may rebuild the list it came from.
+		const TFunction<void()> Do = Items[Selected].Activate;
+		Do();
+	}
+	else { Adjust(1); }
+}
+
+void SBWMenu::Adjust(int32 Direction)
+{
+	if (Items.IsValidIndex(Selected) && Items[Selected].Adjust)
+	{
+		Items[Selected].Adjust(Direction);
+		Click(false);
+	}
+}
+
+FReply SBWMenu::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+{
+	const FKey Key = InKeyEvent.GetKey();
+	bGamepad = Key.IsGamepadKey();
+	// The button that ended the last match shouldn't also press something here.
+	if (FPlatformTime::Seconds() - OpenedAt < (Page == EBWMenuPage::Results ? 0.8 : 0.12)) { return FReply::Handled(); }
+
+	if (Key == EKeys::Up || Key == EKeys::W || Key == EKeys::Gamepad_DPad_Up) { Move(-1); }
+	else if (Key == EKeys::Down || Key == EKeys::S || Key == EKeys::Gamepad_DPad_Down) { Move(1); }
+	else if (Key == EKeys::Left || Key == EKeys::A || Key == EKeys::Gamepad_DPad_Left) { Adjust(-1); }
+	else if (Key == EKeys::Right || Key == EKeys::D || Key == EKeys::Gamepad_DPad_Right) { Adjust(1); }
+	else if (!InKeyEvent.IsRepeat() && (Key == EKeys::Enter || Key == EKeys::SpaceBar || Key == EKeys::Gamepad_FaceButton_Bottom)) { Activate(); }
+	else if (!InKeyEvent.IsRepeat() && (Key == EKeys::Escape || Key == EKeys::BackSpace || Key == EKeys::Gamepad_FaceButton_Right || (Key == EKeys::Gamepad_Special_Right && Page == EBWMenuPage::Pause))) { Back(); }
+	return FReply::Handled();
+}
+
+FReply SBWMenu::OnAnalogValueChanged(const FGeometry& MyGeometry, const FAnalogInputEvent& InAnalogInputEvent)
+{
+	const FKey Key = InAnalogInputEvent.GetKey();
+	const float Value = InAnalogInputEvent.GetAnalogValue();
+	const bool bVertical = Key == EKeys::Gamepad_LeftY;
+	const bool bHorizontal = Key == EKeys::Gamepad_LeftX;
+	const double Now = FPlatformTime::Seconds();
+	if ((bVertical || bHorizontal) && FMath::Abs(Value) > 0.6f && Now > StickRepeat)
+	{
+		bGamepad = true;
+		StickRepeat = Now + 0.2;
+		if (bVertical) { Move(Value > 0.f ? -1 : 1); }
+		else { Adjust(Value > 0.f ? 1 : -1); }
+	}
+	return FReply::Handled();
+}
+
+int32 SBWMenu::ItemAt(const FGeometry& Geometry, const FVector2D& ScreenPosition) const
+{
+	const float Scale = FMath::Max(0.01f, (float)Geometry.GetLocalSize().Y / 1080.f);
+	const FVector2D Local = FVector2D(Geometry.AbsoluteToLocal(ScreenPosition)) / Scale;
+	if (Local.X < ListLeft - 20.f || Local.X > ListLeft + ListWidth) { return INDEX_NONE; }
+	const int32 Row = FMath::FloorToInt((Local.Y - ListTop()) / RowHeight());
+	return Items.IsValidIndex(Row) ? Row : INDEX_NONE;
+}
+
+FReply SBWMenu::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	if (MouseEvent.GetCursorDelta().IsNearlyZero()) { return FReply::Handled(); }
+	bGamepad = false;
+	const int32 Row = ItemAt(MyGeometry, MouseEvent.GetScreenSpacePosition());
+	if (Row != INDEX_NONE && Row != Selected)
+	{
+		Selected = Row;
+		Click(false);
+	}
+	return FReply::Handled();
+}
+
+FReply SBWMenu::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	bGamepad = false;
+	if (FPlatformTime::Seconds() - OpenedAt < (Page == EBWMenuPage::Results ? 0.8 : 0.12)) { return FReply::Handled(); }
+	const int32 Row = ItemAt(MyGeometry, MouseEvent.GetScreenSpacePosition());
+	if (Row != INDEX_NONE)
+	{
+		Selected = Row;
+		if (Items[Row].Adjust) { Adjust(MouseEvent.GetEffectingButton() == EKeys::RightMouseButton ? -1 : 1); }
+		else if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton) { Activate(); }
+	}
+	return FReply::Handled().SetUserFocus(AsShared(), EFocusCause::Mouse);
+}
+
+FReply SBWMenu::OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	Adjust(MouseEvent.GetWheelDelta() > 0.f ? 1 : -1);
+	return FReply::Handled();
+}
+
+void SBWMenu::PaintControls(FBWDraw& D) const
+{
+	static const TCHAR* Rows[][3] = {
+		{ TEXT("Move"), TEXT("W A S D"), TEXT("Left stick") },
+		{ TEXT("Look"), TEXT("Mouse"), TEXT("Right stick") },
+		{ TEXT("Fire"), TEXT("Left mouse"), TEXT("RT") },
+		{ TEXT("Aim"), TEXT("Right mouse"), TEXT("LT") },
+		{ TEXT("Reload"), TEXT("R"), TEXT("X") },
+		{ TEXT("Swap weapon"), TEXT("Q, wheel, 1 2 3"), TEXT("Y") },
+		{ TEXT("Sprint"), TEXT("Left Shift (hold)"), TEXT("Click left stick") },
+		{ TEXT("Crouch, or slide from a sprint"), TEXT("C or Left Ctrl"), TEXT("B") },
+		{ TEXT("Jump"), TEXT("Space"), TEXT("A") },
+		{ TEXT("Scoreboard"), TEXT("Tab (hold)"), TEXT("View (hold)") },
+		{ TEXT("Pause"), TEXT("Esc or P"), TEXT("Menu") },
+	};
+	const float X = 660.f;
+	float Y = 300.f;
+	D.Text(TEXT("KEYBOARD AND MOUSE"), X + 480.f, Y - 40.f, 18.f, Dim, 0.f, false);
+	D.Text(TEXT("CONTROLLER"), X + 800.f, Y - 40.f, 18.f, Dim, 0.f, false);
+	for (const TCHAR* const (&Row)[3] : Rows)
+	{
+		D.Rect(X, Y, 1080.f, 42.f, FLinearColor(0.012f, 0.014f, 0.016f, 0.72f));
+		D.Text(Row[0], X + 18.f, Y + 7.f, 24.f, White, 0.f, false);
+		D.Text(Row[1], X + 480.f, Y + 7.f, 24.f, White);
+		D.Text(Row[2], X + 800.f, Y + 7.f, 24.f, White);
+		Y += 46.f;
+	}
+}
+
+int32 SBWMenu::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
+{
+	const ABWPlayerController* Player = Owner.Get();
+	if (!Player) { return LayerId; }
+	FBWDraw D(AllottedGeometry, OutDrawElements, LayerId);
+	const float In = FMath::Clamp((float)(FPlatformTime::Seconds() - OpenedAt) / 0.22f, 0.f, 1.f);
+
+	const bool bFront = Parent == EBWMenuPage::Main;
+	if (!bFront) { D.Rect(0.f, 0.f, D.Width, 1080.f, FLinearColor(0.f, 0.f, 0.f, 0.5f)); }
+	D.Gradient(0.f, 0.f, 1080.f, 1080.f, FLinearColor(0.f, 0.f, 0.f, 0.86f), FLinearColor(0.f, 0.f, 0.f, 0.f), true);
+	++LayerId;
+	D.Alpha = In;
+
+	// Title
+	if (Page == EBWMenuPage::Results)
+	{
+		const ABWGameMode* Mode = Player->GetWorld()->GetAuthGameMode<ABWGameMode>();
+		const TArray<ABWPlayerState*> Table = Mode ? Mode->GetStandings() : TArray<ABWPlayerState*>();
+		const bool bWon = Table.Num() && Table[0] == Player->GetPlayerState<ABWPlayerState>();
+		D.Text(bWon ? TEXT("VICTORY") : TEXT("DEFEAT"), ListLeft, 96.f, 96.f, bWon ? Accent : White);
+		D.Text(bWon ? FString(TEXT("You own the yard.")) : Table.Num() ? FString::Printf(TEXT("%s took it with %d eliminations."), *Table[0]->GetPlayerName(), Table[0]->Kills) : FString(), ListLeft + 4.f, 212.f, 27.f, Dim, 0.f, false);
+		SBWHud::PaintStandings(D, *Player, ListLeft, 276.f, 860.f);
+	}
+	else if (Page == EBWMenuPage::Settings || Page == EBWMenuPage::Controls)
+	{
+		D.Text(Page == EBWMenuPage::Settings ? TEXT("SETTINGS") : TEXT("CONTROLS"), ListLeft, 110.f, 66.f, White);
+	}
+	else
+	{
+		D.Text(TEXT("BREAKWATER"), ListLeft - 4.f, 150.f, 118.f, White);
+		D.Rect(ListLeft, 296.f, 92.f, 5.f, Accent);
+		D.Text(Page == EBWMenuPage::Pause ? TEXT("PAUSED") : TEXT("FREE-FOR-ALL  /  CONTAINER TERMINAL 4"), ListLeft, 312.f, 23.f, Dim, 0.f, false);
+	}
+
+	// Rows
+	const float Row = RowHeight();
+	const float TextSize = Row < 50.f ? 27.f : 34.f;
+	for (int32 i = 0; i < Items.Num(); ++i)
+	{
+		const FItem& Item = Items[i];
+		const float Y = ListTop() + i * Row;
+		const bool bHere = i == Selected;
+		const float Slide = bHere ? 12.f : 0.f;
+		if (bHere)
+		{
+			D.Gradient(ListLeft - 20.f, Y, ListWidth, Row - 6.f, FLinearColor(Accent.R, Accent.G, Accent.B, 0.34f), FLinearColor(Accent.R, Accent.G, Accent.B, 0.f), true);
+			D.Rect(ListLeft - 20.f, Y, 4.f, Row - 6.f, Accent);
+		}
+		D.Text(Item.Label, ListLeft + Slide, Y + (Row - 6.f - TextSize * 1.25f) * 0.5f, TextSize, bHere ? White : FLinearColor(0.70f, 0.72f, 0.72f, 1.f), 0.f, bHere || !Item.Value);
+		if (Item.Value)
+		{
+			const FString Value = Item.Value();
+			D.Text(bHere ? FString::Printf(TEXT("<  %s  >"), *Value) : Value, ListLeft + ListWidth - 40.f, Y + (Row - 6.f - TextSize * 1.15f) * 0.5f, TextSize * 0.9f, bHere ? White : Dim, 1.f, bHere);
+		}
+	}
+
+	if (Page == EBWMenuPage::Controls) { PaintControls(D); }
+
+	// What the highlighted row does. The weapon row describes the gun instead.
+	if (Items.IsValidIndex(Selected))
+	{
+		FString Hint = Items[Selected].Hint;
+		const UBWSettings* S = UBWSettings::Get();
+		if (S && Items[Selected].Label == TEXT("Weapon")) { Hint = FBWData::Weapon(S->Loadout).Description; }
+		D.Text(Hint, ListLeft, 958.f, 23.f, Dim, 0.f, false);
+	}
+	D.Text(bGamepad || Player->IsUsingGamepad() ? TEXT("A  Select      B  Back      D-pad  Change") : TEXT("Enter  Select      Esc  Back      Left / Right  Change"), ListLeft, 1006.f, 19.f, FLinearColor(0.42f, 0.44f, 0.44f, 1.f), 0.f, false);
+	return LayerId + 1;
+}

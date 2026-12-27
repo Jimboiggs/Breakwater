@@ -1,0 +1,323 @@
+#include "BWPlayerCharacter.h"
+#include "Animation/AnimSequence.h"
+#include "BWAssets.h"
+#include "BWPlayerController.h"
+#include "BWSettings.h"
+#include "Camera/CameraComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "GameFramework/CharacterMovementComponent.h"
+
+ABWPlayerCharacter::ABWPlayerCharacter(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	Camera = CreateDefaultSubobject<UCameraComponent>(TEXT("Camera"));
+	Camera->SetupAttachment(GetCapsuleComponent());
+	Camera->SetRelativeLocation(FVector(0.f, 0.f, BaseEyeHeight));
+	Camera->bUsePawnControlRotation = true;
+	Camera->SetFieldOfView(90.f);
+	Camera->bEnableFirstPersonFieldOfView = true;
+	Camera->bEnableFirstPersonScale = true;
+	Camera->FirstPersonFieldOfView = 70.f;
+	Camera->FirstPersonScale = 0.5f;			// shrinks the gun towards the eye so it never pokes through walls
+
+	Arms = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("Arms"));
+	Arms->SetupAttachment(Camera);
+	Arms->SetOnlyOwnerSee(true);
+	Arms->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Arms->FirstPersonPrimitiveType = EFirstPersonPrimitiveType::FirstPerson;
+	Arms->bReceivesDecals = false;
+	Arms->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+	Arms->SetAnimationMode(EAnimationMode::AnimationSingleNode);
+
+	auto MakePart = [this](const TCHAR* Name, const TCHAR* Bone)
+	{
+		UStaticMeshComponent* Part = CreateDefaultSubobject<UStaticMeshComponent>(Name);
+		Part->SetupAttachment(Arms, Bone);
+		Part->SetOnlyOwnerSee(true);
+		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Part->FirstPersonPrimitiveType = EFirstPersonPrimitiveType::FirstPerson;
+		Part->bReceivesDecals = false;
+		return Part;
+	};
+	ViewGun = MakePart(TEXT("ViewGun"), TEXT("weapon"));
+	ViewMag = MakePart(TEXT("ViewMag"), TEXT("mag"));
+	ViewLens = MakePart(TEXT("ViewLens"), TEXT("weapon"));
+
+	// The full body is hidden from your own eyes but still casts your shadow and shows up in puddles.
+	for (UPrimitiveComponent* Part : TArray<UPrimitiveComponent*>{ GetMesh(), GunMesh, MagMesh })
+	{
+		Part->SetOwnerNoSee(true);
+		Part->FirstPersonPrimitiveType = EFirstPersonPrimitiveType::WorldSpaceRepresentation;
+	}
+}
+
+void ABWPlayerCharacter::BeginPlay()
+{
+	if (const UBWAssets* Content = UBWAssets::Get(this)) { Arms->SetSkeletalMesh(Content->Arms); }
+	Super::BeginPlay();
+	EyeHeight = BaseEyeHeight;
+	EquipAlpha = 0.f;
+}
+
+float ABWPlayerCharacter::GetCurrentFOV() const
+{
+	const UBWSettings* Settings = UBWSettings::Get();
+	const float Base = Settings ? Settings->FieldOfView : 90.f;
+	// Weapon zoom is authored for a 90 degree view; keep the same magnification at other settings.
+	const float Zoomed = 2.f * FMath::RadiansToDegrees(FMath::Atan(FMath::Tan(FMath::DegreesToRadians(GetSpec().AimFOV * 0.5f)) * FMath::Tan(FMath::DegreesToRadians(Base * 0.5f))));
+	return FMath::Lerp(Base + SprintAlpha * 3.f + SlideAlpha * 4.f, Zoomed, AimAlpha);
+}
+
+void ABWPlayerCharacter::AddLook(float Yaw, float Pitch)
+{
+	LookDelta += FVector2D(Yaw, Pitch);
+	// Pulling down against the climb pays the recoil off, so the view doesn't also drop afterwards.
+	if (Pitch < 0.f) { RecoilDebt = FMath::Max(0.f, RecoilDebt + Pitch); }
+}
+
+void ABWPlayerCharacter::GetShotView(FVector& OutOrigin, FRotator& OutRotation) const
+{
+	OutOrigin = Camera->GetComponentLocation();
+	OutRotation = GetController() ? GetController()->GetControlRotation() : GetActorRotation();
+}
+
+FTransform ABWPlayerCharacter::GetMuzzleTransform() const
+{
+	const FVector Local = Assets ? Assets->Weapon(Weapon).Muzzle : FVector(60.f, 0.f, 6.f);
+	return FTransform(Local) * ViewGun->GetComponentTransform();
+}
+
+FTransform ABWPlayerCharacter::GetEjectTransform() const
+{
+	const FVector Local = Assets ? Assets->Weapon(Weapon).Eject : FVector(11.f, 2.f, 6.f);
+	return FTransform(Local) * ViewGun->GetComponentTransform();
+}
+
+void ABWPlayerCharacter::OnWeaponChanged()
+{
+	if (!Assets) { return; }
+	const FBWWeaponAssets& W = Assets->Weapon(Weapon);
+	ViewGun->SetStaticMesh(W.Body);
+	ViewMag->SetStaticMesh(W.Magazine);
+	ViewLens->SetStaticMesh(W.Lens);
+	if (W.ArmsIdle) { Arms->PlayAnimation(W.ArmsIdle, true); }
+	bArmsReloading = false;
+	EquipAlpha = 0.f;
+	AimAlpha = 0.f;
+	RecoilDebt = 0.f;
+}
+
+void ABWPlayerCharacter::OnReloadStarted(bool bEmpty)
+{
+	if (!Assets) { return; }
+	const FBWWeaponAssets& W = Assets->Weapon(Weapon);
+	UAnimSequence* Clip = bEmpty ? W.ArmsReloadEmpty : W.ArmsReload;
+	if (Clip)
+	{
+		Arms->PlayAnimation(Clip, false);
+		Arms->SetPlayRate(Clip->GetPlayLength() / FMath::Max(ReloadEndTime - ReloadStartTime, 0.1f));
+		ReloadArmsUntil = ReloadEndTime;
+		bArmsReloading = true;
+	}
+}
+
+void ABWPlayerCharacter::OnShotFired()
+{
+	const FBWWeaponSpec& Spec = GetSpec();
+	ShotsInString = SecondsSinceShot() < 0.001f && RecoilDebt > 0.01f ? ShotsInString + 1 : 1;
+
+	// The first few shots climb, then the gun starts to wander. Aiming and crouching both help.
+	const float Steady = (IsAiming() ? 1.f : 1.2f) * (IsCrouched() ? 0.82f : 1.f);
+	const float Climb = Spec.RecoilPitch * Steady * FMath::GetMappedRangeValueClamped(FVector2D(1.f, 10.f), FVector2D(1.15f, 0.72f), (float)ShotsInString) * FMath::FRandRange(0.88f, 1.12f);
+	const float Wander = Spec.RecoilYaw * Steady * (FMath::Sin(ShotsInString * 0.62f) * 0.8f + FMath::FRandRange(-0.6f, 0.6f));
+	if (AController* C = GetController())
+	{
+		FRotator View = C->GetControlRotation();
+		View.Pitch += Climb;
+		View.Yaw += Wander;
+		C->SetControlRotation(View);
+	}
+	RecoilDebt += Climb;
+
+	const float Aim = FMath::Lerp(1.f, 0.55f, AimAlpha);
+	KickVelocity += FVector(Spec.KickBack * 26.f, 46.f * Spec.RecoilPitch * Aim, FMath::FRandRange(-34.f, 34.f) * Aim);
+	ViewPunch.Pitch += 0.16f * Spec.KickBack * Aim;
+	ViewPunch.Roll += FMath::FRandRange(-0.28f, 0.28f) * Spec.KickBack * 0.5f;
+
+	if (ABWPlayerController* Player = Cast<ABWPlayerController>(GetController())) { Player->Rumble(0.12f + Spec.KickBack * 0.09f, 0.07f); }
+}
+
+void ABWPlayerCharacter::OnHealthChanged(float Delta, const FVector& From)
+{
+	if (Delta >= 0.f) { return; }
+	DamageFlash = 1.f;
+	ViewPunch += FRotator(FMath::FRandRange(-1.f, 1.6f), FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-2.2f, 2.2f));
+	if (ABWPlayerController* Player = Cast<ABWPlayerController>(GetController()))
+	{
+		Player->OnHurt(From);
+		Player->Rumble(0.55f, 0.16f);
+	}
+	if (Assets) { Assets->Play2D(this, Assets->Hurt, 0.7f, FMath::FRandRange(0.94f, 1.06f)); }
+}
+
+void ABWPlayerCharacter::OnDied(ABWCharacter* Killer)
+{
+	Arms->SetVisibility(false, true);
+	// Your own body becomes visible to the death camera.
+	for (UPrimitiveComponent* Part : TArray<UPrimitiveComponent*>{ GetMesh(), GunMesh, MagMesh })
+	{
+		Part->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::None);
+		Part->SetOwnerNoSee(false);
+	}
+}
+
+void ABWPlayerCharacter::Landed(const FHitResult& Hit)
+{
+	LandVelocity -= FMath::GetMappedRangeValueClamped(FVector2D(150.f, 900.f), FVector2D(20.f, 130.f), FMath::Abs(GetCharacterMovement()->Velocity.Z));
+	Super::Landed(Hit);
+}
+
+void ABWPlayerCharacter::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (!IsAlive()) { return; }
+
+	const FBWWeaponSpec& Spec = GetSpec();
+	const float AimStep = DeltaSeconds / Spec.AimTime;
+	AimAlpha = FMath::Clamp(AimAlpha + (IsAiming() ? AimStep : -AimStep * 1.15f), 0.f, 1.f);
+	SprintAlpha = FMath::FInterpConstantTo(SprintAlpha, IsSprinting() ? 1.f : 0.f, DeltaSeconds, 1.f / FMath::Max(Spec.SprintToFireTime * 1.15f, 0.05f));
+	SlideAlpha = FMath::FInterpConstantTo(SlideAlpha, IsSliding() ? 1.f : 0.f, DeltaSeconds, 6.f);
+	EquipAlpha = FMath::FInterpConstantTo(EquipAlpha, 1.f, DeltaSeconds, 2.4f);
+	DamageFlash = FMath::FInterpTo(DamageFlash, 0.f, DeltaSeconds, 3.f);
+
+	if (bArmsReloading && GetWorld()->GetTimeSeconds() >= ReloadArmsUntil)
+	{
+		bArmsReloading = false;
+		if (Assets && Assets->Weapon(Weapon).ArmsIdle)
+		{
+			Arms->PlayAnimation(Assets->Weapon(Weapon).ArmsIdle, true);
+			Arms->SetPlayRate(1.f);
+		}
+	}
+
+	// Let some of the climb settle once you stop shooting.
+	if (RecoilDebt > 0.f && SecondsSinceShot() > 0.11f)
+	{
+		const float Settle = FMath::Min(RecoilDebt, (RecoilDebt * 5.f + 0.6f) * DeltaSeconds);
+		RecoilDebt -= Settle;
+		if (AController* C = GetController())
+		{
+			FRotator View = C->GetControlRotation();
+			View.Pitch -= Settle * 0.62f;
+			C->SetControlRotation(View);
+		}
+	}
+
+	UpdateCamera(DeltaSeconds);
+	UpdateViewmodel(DeltaSeconds);
+	LookDelta = FVector2D::ZeroVector;
+}
+
+void ABWPlayerCharacter::UpdateCamera(float DeltaSeconds)
+{
+	// Measured from the feet, so crouching glides instead of snapping with the capsule.
+	const float HalfHeight = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	const float FeetToEye = IsSliding() ? 78.f : IsCrouched() ? 104.f : 164.f;
+	EyeHeight = FMath::FInterpTo(EyeHeight, FeetToEye, DeltaSeconds, 13.f);
+
+	LandVelocity += (-LandDip * 170.f - LandVelocity * 17.f) * DeltaSeconds;
+	LandDip += LandVelocity * DeltaSeconds;
+
+	const float Speed = GetVelocity().Size2D();
+	const bool bGrounded = GetCharacterMovement()->IsMovingOnGround() && !IsSliding();
+	BobAmount = FMath::FInterpTo(BobAmount, bGrounded ? FMath::Clamp(Speed / WalkSpeed, 0.f, 1.35f) : 0.f, DeltaSeconds, 8.f);
+	BobPhase += DeltaSeconds * FMath::Lerp(7.5f, 10.8f, SprintAlpha) * FMath::Clamp(Speed / WalkSpeed, 0.4f, 1.2f);
+	const float CameraBob = BobAmount * FMath::Lerp(1.f, 0.25f, AimAlpha) * FMath::Lerp(0.45f, 1.1f, SprintAlpha);
+	const FVector Bob(0.f, FMath::Cos(BobPhase) * 0.8f * CameraBob, FMath::Sin(BobPhase * 2.f) * 1.05f * CameraBob);
+
+	Camera->SetRelativeLocation(FVector(0.f, 0.f, EyeHeight - HalfHeight + LandDip * 0.5f) + Bob);
+	Camera->SetFieldOfView(GetCurrentFOV());
+	Camera->SetFirstPersonFieldOfView(FMath::Lerp(70.f, GetSpec().AimViewmodelFOV, AimAlpha));
+
+	ViewPunch = FMath::RInterpTo(ViewPunch, FRotator::ZeroRotator, DeltaSeconds, 11.f);
+}
+
+void ABWPlayerCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
+{
+	Super::CalcCamera(DeltaTime, OutResult);
+	// Shakes are visual only. Bullets still follow the control rotation.
+	const float Strafe = GetVelocity().Dot(GetActorRightVector()) / WalkSpeed;
+	const float Steady = FMath::Lerp(1.f, 0.3f, AimAlpha);
+	FRotator Extra(ViewPunch.Pitch * 0.35f * Steady + FMath::Sin(BobPhase * 2.f) * 0.12f * BobAmount * SprintAlpha, 0.f, ViewPunch.Roll * Steady + Strafe * 0.7f * Steady + SlideAlpha * -3.2f + FMath::Cos(BobPhase) * 0.35f * BobAmount * SprintAlpha);
+	OutResult.Rotation = (OutResult.Rotation.Quaternion() * Extra.Quaternion()).Rotator();
+}
+
+void ABWPlayerCharacter::UpdateViewmodel(float DeltaSeconds)
+{
+	const FBWWeaponSpec& Spec = GetSpec();
+	const float Aim = FMath::InterpEaseInOut(0.f, 1.f, AimAlpha, 2.f);
+	const float Loose = 1.f - Aim;
+	const float Run = FMath::InterpEaseInOut(0.f, 1.f, SprintAlpha, 2.f);
+	const float Now = GetWorld()->GetTimeSeconds();
+
+	// The arms are animated around the aimed pose, where the optic sits exactly on the camera axis.
+	// Everything here is an offset from that, so aiming is simply the offset going to zero.
+	FVector Offset = Spec.HipOffset * Loose;
+	FRotator Turn(-0.8f * Loose, 1.4f * Loose, 0.f);
+
+	// Sway: the gun lags a touch behind the view.
+	const FVector2D Target = FVector2D(FMath::Clamp(LookDelta.X / FMath::Max(DeltaSeconds, 0.001f) * -0.011f, -4.f, 4.f), FMath::Clamp(LookDelta.Y / FMath::Max(DeltaSeconds, 0.001f) * -0.011f, -3.2f, 3.2f));
+	Sway = FMath::Vector2DInterpTo(Sway, Target, DeltaSeconds, 9.f);
+	const float SwayScale = FMath::Lerp(1.f, 0.16f, Aim);
+	Turn += FRotator(Sway.Y, Sway.X, Sway.X * 0.7f) * SwayScale;
+	Offset += FVector(0.f, Sway.X * 0.16f, Sway.Y * 0.14f) * SwayScale;
+
+	// Bob and breathing.
+	const float BobScale = BobAmount * FMath::Lerp(1.f, 0.12f, Aim);
+	Offset += FVector(0.f, FMath::Cos(BobPhase) * 0.55f, -FMath::Abs(FMath::Sin(BobPhase)) * 0.6f + 0.3f) * BobScale * (1.f + Run * 1.7f);
+	Turn += FRotator(FMath::Sin(BobPhase * 2.f) * 0.3f, FMath::Cos(BobPhase) * 0.5f, FMath::Cos(BobPhase) * 0.9f) * BobScale * (1.f + Run);
+	Turn += FRotator(FMath::Sin(Now * 1.1f) * 0.12f, FMath::Sin(Now * 0.73f) * 0.10f, 0.f) * FMath::Lerp(1.f, 0.35f, Aim);
+
+	// Strafing leans the gun, airborne it floats up.
+	const float Strafe = GetVelocity().Dot(GetActorRightVector()) / WalkSpeed;
+	Turn.Roll += Strafe * 2.6f * Loose;
+	Offset.Z += FMath::Clamp(-GetCharacterMovement()->Velocity.Z * 0.0035f, -1.6f, 1.8f) * (GetCharacterMovement()->IsFalling() ? 1.f : 0.f) * FMath::Lerp(1.f, 0.3f, Aim) + LandDip * 0.22f;
+
+	// Sprint carries it low and across the body; sliding cants it.
+	Offset += FVector(-3.f, -3.5f, -4.6f) * Run;
+	Turn += FRotator(-13.f, -34.f, -14.f) * Run;
+	Offset += FVector(-1.5f, -1.f, -1.2f) * SlideAlpha * Loose;
+	Turn.Roll += -16.f * SlideAlpha * Loose;
+
+	// Raising a freshly drawn weapon.
+	const float Raise = 1.f - FMath::InterpEaseOut(0.f, 1.f, EquipAlpha, 3.f);
+	Offset += FVector(-4.f, 2.f, -26.f) * Raise;
+	Turn += FRotator(-32.f, 8.f, 12.f) * Raise;
+
+	// Recoil spring: fast shove, quick settle. Sub-stepped so it behaves at low frame rates.
+	float Remaining = FMath::Min(DeltaSeconds, 0.1f);
+	while (Remaining > 0.f)
+	{
+		const float Step = FMath::Min(Remaining, 1.f / 120.f);
+		KickVelocity += (-Kick * 420.f - KickVelocity * 30.f) * Step;
+		Kick += KickVelocity * Step;
+		Remaining -= Step;
+	}
+	const float KickScale = FMath::Lerp(1.f, 0.62f, Aim);
+	Offset += FVector(-Kick.X * KickScale, 0.f, Kick.Y * 0.05f * Loose);
+	// Pivot near the shoulder so the muzzle rises while the stock stays put.
+	const FRotator KickTurn(Kick.Y * KickScale * FMath::Lerp(1.f, 0.35f, Aim), 0.f, Kick.Z * KickScale * 0.5f);
+
+	const FVector Pivot(-4.f, 4.f, -14.f);
+	const FQuat Rotation = (Turn + KickTurn).Quaternion();
+	Arms->SetRelativeLocationAndRotation(Pivot + Rotation.RotateVector(-Pivot) + Offset, Rotation);
+
+	// A real scope fills your eye, so the gun gets out of the way and the HUD draws the glass.
+	const bool bShow = !IsScopedIn();
+	if (Arms->IsVisible() != bShow) { Arms->SetVisibility(bShow, true); }
+}

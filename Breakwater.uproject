@@ -1,0 +1,13 @@
+{
+	"FileVersion": 3,
+	"EngineAssociation": "5.9",
+	"Category": "",
+	"Description": "Free-for-all first person shooter in a container terminal.",
+	"Modules": [
+		{ "Name": "Breakwater", "Type": "Runtime", "LoadingPhase": "Default" },
+		{ "Name": "BreakwaterSetup", "Type": "Editor", "LoadingPhase": "Default" }
+	],
+	"Plugins": [
+		{ "Name": "EnhancedInput", "Enabled": true }
+	]
+}

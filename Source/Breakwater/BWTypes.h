@@ -1,0 +1,113 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "BWTypes.generated.h"
+
+UENUM(BlueprintType)
+enum class EBWWeapon : uint8
+{
+	Carbine,
+	SMG,
+	Marksman,
+	Count UMETA(Hidden)
+};
+
+UENUM(BlueprintType)
+enum class EBWDifficulty : uint8
+{
+	Recruit,
+	Regular,
+	Hardened,
+	Veteran,
+	Count UMETA(Hidden)
+};
+
+UENUM(BlueprintType)
+enum class EBWMatchPhase : uint8
+{
+	Menu,
+	Countdown,
+	Playing,
+	Finished
+};
+
+/** Everything that makes one gun feel different from another. Edit the table in BWTypes.cpp to rebalance. */
+struct BREAKWATER_API FBWWeaponSpec
+{
+	const TCHAR* AssetName = TEXT("Carbine");
+	const TCHAR* DisplayName = TEXT("");
+	const TCHAR* Description = TEXT("");
+	bool bAutomatic = true;
+	bool bSuppressed = false;
+	bool bScoped = false;
+
+	float RoundsPerMinute = 800.f;
+	int32 MagazineSize = 30;
+	int32 ReserveAmmo = 180;
+
+	float DamageNear = 28.f;
+	float DamageFar = 21.f;
+	float RangeNear = 2200.f;		// cm: full damage up to here
+	float RangeFar = 4500.f;		// cm: DamageFar from here on
+	float HeadMultiplier = 1.5f;
+	float LimbMultiplier = 0.9f;
+
+	float ReloadTime = 2.1f;
+	float ReloadEmptyTime = 2.6f;
+	float AimTime = 0.24f;
+	float SprintToFireTime = 0.2f;
+
+	float AimFOV = 58.f;
+	float AimViewmodelFOV = 48.f;
+	float HipSpread = 2.6f;			// degrees, half angle
+	float AimSpread = 0.05f;
+	float SpreadPerShot = 0.35f;
+	float MoveSpread = 1.6f;
+
+	float RecoilPitch = 0.42f;		// degrees per shot
+	float RecoilYaw = 0.20f;
+	float KickBack = 2.2f;			// viewmodel, cm
+	float MoveSpeedScale = 1.f;
+
+	FVector HipOffset = FVector(2.f, 6.8f, -5.6f);
+
+	float SecondsPerShot() const { return 60.f / RoundsPerMinute; }
+	float DamageAt(float Distance) const
+	{
+		return FMath::GetMappedRangeValueClamped(FVector2D(RangeNear, RangeFar), FVector2D(DamageNear, DamageFar), Distance);
+	}
+};
+
+/** How sharp the bots are. */
+struct BREAKWATER_API FBWBotSkill
+{
+	const TCHAR* Name = TEXT("");
+	float ReactionTime = 0.35f;		// seconds before a seen enemy is acted on
+	float AimError = 4.f;			// degrees of error when first acquiring a target
+	float AimSettleTime = 0.8f;		// seconds to walk the error down
+	float AimFloor = 0.7f;			// degrees of error that never goes away
+	float TurnRate = 300.f;			// degrees per second
+	float DamageScale = 0.7f;
+	float ViewDistance = 6000.f;
+	float Aggression = 0.5f;		// 0 keeps to cover, 1 pushes
+};
+
+struct BREAKWATER_API FBWData
+{
+	static const FBWWeaponSpec& Weapon(EBWWeapon Weapon);
+	static const FBWBotSkill& Skill(EBWDifficulty Difficulty);
+	static const TArray<FString>& Callsigns();
+};
+
+/** Match options picked in the menu. */
+USTRUCT()
+struct BREAKWATER_API FBWMatchOptions
+{
+	GENERATED_BODY()
+
+	UPROPERTY() int32 BotCount = 7;
+	UPROPERTY() int32 ScoreLimit = 30;
+	UPROPERTY() float TimeLimit = 600.f;
+	UPROPERTY() float RespawnDelay = 3.f;
+	UPROPERTY() EBWDifficulty Difficulty = EBWDifficulty::Regular;
+};

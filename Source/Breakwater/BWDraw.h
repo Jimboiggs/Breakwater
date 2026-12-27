@@ -1,0 +1,111 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Fonts/CompositeFont.h"
+#include "Fonts/FontMeasure.h"
+#include "Fonts/SlateFontInfo.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Misc/Paths.h"
+#include "Rendering/DrawElements.h"
+#include "Rendering/RenderingCommon.h"
+#include "Styling/CoreStyle.h"
+
+/** Small painter shared by the HUD and the menus. Coordinates are on a 1080-high canvas whatever the screen size. */
+struct FBWDraw
+{
+	const FGeometry& Geometry;
+	FSlateWindowElementList& Out;
+	int32& Layer;
+	float Scale;
+	float Width;
+	float Alpha = 1.f;
+
+	FBWDraw(const FGeometry& InGeometry, FSlateWindowElementList& InOut, int32& InLayer)
+		: Geometry(InGeometry), Out(InOut), Layer(InLayer)
+		, Scale((float)InGeometry.GetLocalSize().Y / 1080.f)
+		, Width(Scale > 0.f ? (float)InGeometry.GetLocalSize().X / Scale : 1920.f)
+	{
+	}
+
+	static FSlateFontInfo Font(bool bBold, float Size)
+	{
+		auto Load = [](const TCHAR* File) -> TSharedPtr<const FCompositeFont>
+		{
+			const FString Path = FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir() / TEXT("UI") / File);
+			return FPaths::FileExists(Path) ? MakeShared<FStandaloneCompositeFont>(FName(File), Path, EFontHinting::Default, EFontLoadingPolicy::LazyLoad) : TSharedPtr<FStandaloneCompositeFont>();
+		};
+		static const TSharedPtr<const FCompositeFont> Bold = Load(TEXT("BarlowCondensed-SemiBold.ttf"));
+		static const TSharedPtr<const FCompositeFont> Regular = Load(TEXT("BarlowCondensed-Medium.ttf"));
+		const TSharedPtr<const FCompositeFont>& Face = bBold ? Bold : Regular;
+		const float Points = FMath::Max(1.f, Size);
+		return Face ? FSlateFontInfo(Face, Points) : FCoreStyle::GetDefaultFontStyle(bBold ? "Bold" : "Regular", Points);
+	}
+
+	FLinearColor Tint(FLinearColor C) const
+	{
+		C.A *= Alpha;
+		return C;
+	}
+	FPaintGeometry Box(float X, float Y, float W, float H) const
+	{
+		return Geometry.ToPaintGeometry(FVector2f(W * Scale, H * Scale), FSlateLayoutTransform(FVector2f(X * Scale, Y * Scale)));
+	}
+	void Rect(float X, float Y, float W, float H, const FLinearColor& C)
+	{
+		FSlateDrawElement::MakeBox(Out, Layer, Box(X, Y, W, H), FCoreStyle::Get().GetBrush("WhiteBrush"), ESlateDrawEffect::None, Tint(C));
+	}
+	void Gradient(float X, float Y, float W, float H, const FLinearColor& A, const FLinearColor& B, bool bHorizontal)
+	{
+		TArray<FSlateGradientStop> Stops;
+		Stops.Add(FSlateGradientStop(FVector2f::ZeroVector, Tint(A)));
+		Stops.Add(FSlateGradientStop(FVector2f(W * Scale, H * Scale), Tint(B)));
+		// Slate names the axis the stripes run along, not the axis the colour changes along.
+		FSlateDrawElement::MakeGradient(Out, Layer, Box(X, Y, W, H), Stops, bHorizontal ? Orient_Vertical : Orient_Horizontal);
+	}
+	void Line(const FVector2D& A, const FVector2D& B, const FLinearColor& C, float Thickness = 2.f)
+	{
+		TArray<FVector2f> Points = { FVector2f(A * Scale), FVector2f(B * Scale) };
+		FSlateDrawElement::MakeLines(Out, Layer, Geometry.ToPaintGeometry(), Points, ESlateDrawEffect::None, Tint(C), true, FMath::Max(1.f, Thickness * Scale));
+	}
+	FVector2D Measure(const FString& Text, float Size, bool bBold = true) const
+	{
+		const TSharedRef<FSlateFontMeasure> Service = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+		return FVector2D(Service->Measure(Text, Font(bBold, Size * Scale))) / FMath::Max(Scale, 0.01f);
+	}
+	/** Align: 0 left, 0.5 centre, 1 right. */
+	void Text(const FString& Text, float X, float Y, float Size, const FLinearColor& C, float Align = 0.f, bool bBold = true, bool bShadow = true)
+	{
+		if (Text.IsEmpty()) { return; }
+		const FSlateFontInfo Info = Font(bBold, Size * Scale);
+		const float W = Align > 0.f ? (float)Measure(Text, Size, bBold).X : 0.f;
+		const float Left = X - W * Align;
+		if (bShadow) { FSlateDrawElement::MakeText(Out, Layer, Box(Left + 1.5f, Y + 1.5f, 2000.f, Size * 2.f), Text, Info, ESlateDrawEffect::None, Tint(FLinearColor(0.f, 0.f, 0.f, C.A * 0.6f))); }
+		FSlateDrawElement::MakeText(Out, Layer, Box(Left, Y, 2000.f, Size * 2.f), Text, Info, ESlateDrawEffect::None, Tint(C));
+	}
+	/** Raw triangles, for shapes boxes can't make. Points are in canvas units, three per triangle. */
+	void Triangles(const TArray<FVector2D>& Points, const TArray<FLinearColor>& Colours)
+	{
+		TArray<FSlateVertex> Vertices;
+		TArray<SlateIndex> Indices;
+		Vertices.Reserve(Points.Num());
+		const FSlateRenderTransform& Transform = Geometry.GetAccumulatedRenderTransform();
+		for (int32 i = 0; i < Points.Num(); ++i)
+		{
+			const FColor Colour = Tint(Colours.Num() == 1 ? Colours[0] : Colours[i]).ToFColor(true);
+			Vertices.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Transform, FVector2f(Points[i] * Scale), FVector2f::ZeroVector, Colour));
+			Indices.Add((SlateIndex)i);
+		}
+		const FSlateResourceHandle Handle = FSlateApplication::Get().GetRenderer()->GetResourceHandle(*FCoreStyle::Get().GetBrush("WhiteBrush"));
+		FSlateDrawElement::MakeCustomVerts(Out, Layer, Handle, Vertices, Indices, nullptr, 0, 0);
+	}
+};
+
+namespace BWColour
+{
+	inline const FLinearColor White(0.92f, 0.93f, 0.92f, 1.f);
+	inline const FLinearColor Dim(0.55f, 0.57f, 0.57f, 1.f);
+	inline const FLinearColor Panel(0.008f, 0.010f, 0.012f, 0.62f);
+	inline const FLinearColor Accent(0.95f, 0.46f, 0.07f, 1.f);		// safety orange, like the lashing gear
+	inline const FLinearColor Friendly(0.42f, 0.80f, 0.95f, 1.f);
+	inline const FLinearColor Danger(0.90f, 0.10f, 0.06f, 1.f);
+}

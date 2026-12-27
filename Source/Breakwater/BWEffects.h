@@ -1,0 +1,106 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "BWEffects.generated.h"
+
+class UBWAssets;
+class UDecalComponent;
+class UMaterialInstanceDynamic;
+class UPointLightComponent;
+class UStaticMeshComponent;
+
+UENUM()
+enum class EBWSurface : uint8
+{
+	Metal,
+	Concrete,
+	Flesh
+};
+
+/** One pooled camera-facing sprite. */
+USTRUCT()
+struct FBWSprite
+{
+	GENERATED_BODY()
+
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> Mesh;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> Material;
+	FVector Location = FVector::ZeroVector;
+	FVector Velocity = FVector::ZeroVector;
+	float Drag = 3.f;
+	float Gravity = 0.f;
+	float Age = 0.f;
+	float Life = 0.f;
+	float SizeStart = 10.f;
+	float SizeEnd = 40.f;
+	float Opacity = 1.f;
+	float Roll = 0.f;
+	float RollSpeed = 0.f;
+};
+
+USTRUCT()
+struct FBWTracer
+{
+	GENERATED_BODY()
+
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> Mesh;
+	FVector Start = FVector::ZeroVector;
+	FVector End = FVector::ZeroVector;
+	float Travelled = 0.f;
+	float Length = 0.f;
+	bool bActive = false;
+};
+
+USTRUCT()
+struct FBWCasing
+{
+	GENERATED_BODY()
+
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> Mesh;
+	FVector Velocity = FVector::ZeroVector;
+	FRotator Spin = FRotator::ZeroRotator;
+	float FloorZ = 0.f;
+	float Life = 0.f;
+	int32 Bounces = 0;
+};
+
+/** Pools every short-lived visual: muzzle flashes, smoke, sparks, tracers, brass and bullet holes. Nothing is spawned mid-fight. */
+UCLASS(NotPlaceable, Transient)
+class BREAKWATER_API ABWEffects : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	ABWEffects();
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+
+	static ABWEffects* Get(const UObject* WorldContext);
+
+	void MuzzleFlash(const FTransform& Muzzle, float Scale, bool bSuppressed);
+	void Tracer(const FVector& From, const FVector& To);
+	void Impact(const FHitResult& Hit, const FVector& ShotDirection, EBWSurface Surface);
+	void EjectCasing(const FTransform& Port, const FVector& InheritedVelocity);
+	void Dust(const FVector& Location, float Scale);
+	void ClearDecals();
+
+private:
+	FBWSprite& NextSprite(bool bAdditive);
+	void Launch(FBWSprite& Sprite, const FVector& Location, const FVector& Velocity, float Life, float SizeStart, float SizeEnd, float Opacity, const FLinearColor& Colour);
+
+	UPROPERTY() TArray<FBWSprite> Glows;
+	UPROPERTY() TArray<FBWSprite> Smokes;
+	UPROPERTY() TArray<FBWTracer> Tracers;
+	UPROPERTY() TArray<FBWCasing> Casings;
+	UPROPERTY() TArray<TObjectPtr<UDecalComponent>> Holes;
+	UPROPERTY() TArray<TObjectPtr<UPointLightComponent>> Lights;
+	TArray<float> LightAge;
+
+	int32 GlowIndex = 0;
+	int32 SmokeIndex = 0;
+	int32 TracerIndex = 0;
+	int32 CasingIndex = 0;
+	int32 HoleIndex = 0;
+	int32 LightIndex = 0;
+};

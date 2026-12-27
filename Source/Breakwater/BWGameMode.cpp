@@ -1,0 +1,306 @@
+#include "BWGameMode.h"
+#include "BWAssets.h"
+#include "BWBotController.h"
+#include "BWEffects.h"
+#include "BWPlayerCharacter.h"
+#include "BWPlayerController.h"
+#include "BWYard.h"
+#include "Breakwater.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "GameFramework/WorldSettings.h"
+
+ABWGameMode::ABWGameMode()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	DefaultPawnClass = nullptr;
+	PlayerControllerClass = ABWPlayerController::StaticClass();
+	PlayerStateClass = ABWPlayerState::StaticClass();
+	HUDClass = nullptr;
+}
+
+void ABWGameMode::BeginPlay()
+{
+	Super::BeginPlay();
+	Yard = ABWYard::Get(this);
+	if (Yard)
+	{
+		SpawnLastUsed.Init(-100.f, Yard->Spawns.Num());
+		GetWorld()->GetSubsystem<UBWNavGrid>()->Build(Yard->HalfExtent);
+	}
+	else
+	{
+		UE_LOG(LogBreakwater, Error, TEXT("This level has no BWYard actor, so there is nowhere to spawn. Open the Breakwater map or run 2_BuildContent.bat."));
+	}
+	ABWEffects::Get(this);
+}
+
+void ABWGameMode::SetPhase(EBWMatchPhase NewPhase, float Duration)
+{
+	Phase = NewPhase;
+	PhaseEndTime = GetWorld()->GetTimeSeconds() + Duration;
+	if (ABWPlayerController* Player = Cast<ABWPlayerController>(GetWorld()->GetFirstPlayerController())) { Player->OnPhaseChanged(Phase); }
+}
+
+float ABWGameMode::GetTimeRemaining() const
+{
+	return Phase == EBWMatchPhase::Playing ? FMath::Max(0.f, PhaseEndTime - GetWorld()->GetTimeSeconds()) : Phase == EBWMatchPhase::Finished ? 0.f : Options.TimeLimit;
+}
+
+float ABWGameMode::GetCountdown() const
+{
+	return FMath::Max(0.f, PhaseEndTime - GetWorld()->GetTimeSeconds());
+}
+
+void ABWGameMode::StartMatch(const FBWMatchOptions& InOptions)
+{
+	if (!Yard || !Yard->Spawns.Num()) { return; }
+	Options = InOptions;
+	GetWorldSettings()->SetTimeDilation(1.f);
+	ClearFighters();
+	if (ABWEffects* Effects = ABWEffects::Get(this)) { Effects->ClearDecals(); }
+
+	APlayerController* Player = GetWorld()->GetFirstPlayerController();
+	if (ABWPlayerState* State = Player ? Player->GetPlayerState<ABWPlayerState>() : nullptr) { State->ResetMatch(); }
+	SpawnBots();
+	SetPhase(EBWMatchPhase::Countdown, 3.f);
+	LastBeep = 4;
+	if (Player) { SpawnFighter(Player); }
+	for (AController* Bot : Bots) { SpawnFighter(Bot); }
+}
+
+void ABWGameMode::ReturnToMenu()
+{
+	GetWorldSettings()->SetTimeDilation(1.f);
+	ClearFighters();
+	SetPhase(EBWMatchPhase::Menu, 0.f);
+}
+
+void ABWGameMode::ClearFighters()
+{
+	Pending.Reset();
+	for (TActorIterator<ABWCharacter> It(GetWorld()); It; ++It)
+	{
+		if (AController* C = It->GetController()) { C->UnPossess(); }
+		It->Destroy();
+	}
+	Fighters.Reset();
+	for (AController* Bot : Bots)
+	{
+		if (Bot) { Bot->Destroy(); }
+	}
+	Bots.Reset();
+}
+
+void ABWGameMode::SpawnBots()
+{
+	TArray<FString> Names = FBWData::Callsigns();
+	for (int32 i = Names.Num() - 1; i > 0; --i) { Names.Swap(i, FMath::RandRange(0, i)); }
+	for (int32 i = 0; i < Options.BotCount; ++i)
+	{
+		ABWBotController* Bot = GetWorld()->SpawnActor<ABWBotController>();
+		if (!Bot) { continue; }
+		Bot->SetSkill(Options.Difficulty);
+		Bot->Outfit = i;
+		if (ABWPlayerState* State = Bot->GetPlayerState<ABWPlayerState>())
+		{
+			State->SetPlayerName(Names[i % Names.Num()]);
+			State->ResetMatch();
+			const float Roll = FMath::FRand();
+			State->Weapon = Roll < 0.5f ? EBWWeapon::Carbine : Roll < 0.82f ? EBWWeapon::SMG : EBWWeapon::Marksman;
+		}
+		Bots.Add(Bot);
+	}
+}
+
+FTransform ABWGameMode::ChooseSpawn(const AController* Who)
+{
+	const float Now = GetWorld()->GetTimeSeconds();
+	int32 Best = 0;
+	float BestScore = -TNumericLimits<float>::Max();
+	for (int32 i = 0; i < Yard->Spawns.Num(); ++i)
+	{
+		const FVector At = Yard->Spawns[i].GetLocation() + FVector(0.f, 0.f, 60.f);
+		float Nearest = 6000.f;
+		float Score = FMath::FRandRange(0.f, 350.f);
+		for (const ABWCharacter* Other : Fighters)
+		{
+			if (!Other || !Other->IsAlive() || Other->GetController() == Who) { continue; }
+			const float Distance = FVector::Dist(Other->GetActorLocation(), At);
+			Nearest = FMath::Min(Nearest, Distance);
+			// Being seen the moment you appear is the worst thing a spawn can do.
+			FHitResult Hit;
+			FCollisionQueryParams Params(SCENE_QUERY_STAT(BWSpawn), false);
+			if (!GetWorld()->LineTraceSingleByChannel(Hit, Other->GetEyeLocation(), At, ECC_Visibility, Params)) { Score -= Distance < 2500.f ? 2600.f : 1300.f; }
+		}
+		Score += FMath::Min(Nearest, 2600.f);
+		if (Nearest < 700.f) { Score -= 3000.f; }
+		if (Now - SpawnLastUsed[i] < 4.f) { Score -= 2500.f; }
+		if (Score > BestScore)
+		{
+			BestScore = Score;
+			Best = i;
+		}
+	}
+	SpawnLastUsed[Best] = Now;
+	return Yard->Spawns[Best];
+}
+
+void ABWGameMode::SpawnFighter(AController* Who)
+{
+	if (!Who || !Yard) { return; }
+	const bool bPlayer = Who->IsPlayerController();
+	const FTransform Spot = ChooseSpawn(Who);
+	const FTransform At(Spot.GetRotation(), Spot.GetLocation() + FVector(0.f, 0.f, 95.f));
+	UClass* Class = bPlayer ? ABWPlayerCharacter::StaticClass() : ABWBotCharacter::StaticClass();
+
+	ABWCharacter* Fighter = GetWorld()->SpawnActorDeferred<ABWCharacter>(Class, At, Who, nullptr, ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn);
+	if (!Fighter) { return; }
+	if (const ABWBotController* Bot = Cast<ABWBotController>(Who))
+	{
+		Fighter->OutfitIndex = Bot->Outfit;
+		Fighter->DamageScale = FBWData::Skill(Options.Difficulty).DamageScale;
+	}
+	else { Fighter->OutfitIndex = 1; }		// matches the sleeves you see in first person
+	Fighter->FinishSpawning(At);
+
+	Fighters.RemoveAll([](const TObjectPtr<ABWCharacter>& F) { return !F || !F->IsAlive(); });
+	Fighters.Add(Fighter);
+	Who->Possess(Fighter);
+	Who->SetControlRotation(FRotator(0.f, Spot.Rotator().Yaw, 0.f));
+	if (const ABWPlayerState* State = Who->GetPlayerState<ABWPlayerState>()) { Fighter->EquipWeapon(State->Weapon, true); }
+}
+
+float ABWGameMode::GetRespawnRemaining(const AController* Who) const
+{
+	for (const FPendingSpawn& P : Pending)
+	{
+		if (P.Who.Get() == Who) { return FMath::Max(0.f, P.Time - GetWorld()->GetTimeSeconds()); }
+	}
+	return 0.f;
+}
+
+TArray<ABWPlayerState*> ABWGameMode::GetStandings() const
+{
+	TArray<ABWPlayerState*> Out;
+	if (const APlayerController* Player = GetWorld()->GetFirstPlayerController())
+	{
+		if (ABWPlayerState* State = Player->GetPlayerState<ABWPlayerState>()) { Out.Add(State); }
+	}
+	for (const AController* Bot : Bots)
+	{
+		if (ABWPlayerState* State = Bot ? Bot->GetPlayerState<ABWPlayerState>() : nullptr) { Out.Add(State); }
+	}
+	Out.StableSort([](const ABWPlayerState& A, const ABWPlayerState& B) { return A.Kills != B.Kills ? A.Kills > B.Kills : A.Deaths < B.Deaths; });
+	return Out;
+}
+
+void ABWGameMode::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	const float Now = GetWorld()->GetTimeSeconds();
+
+	if (Phase == EBWMatchPhase::Countdown)
+	{
+		const int32 Left = FMath::CeilToInt(GetCountdown());
+		if (Left < LastBeep && Left > 0)
+		{
+			LastBeep = Left;
+			if (const UBWAssets* Assets = UBWAssets::Get(this)) { Assets->Play2D(this, Assets->CountdownBeep, 0.6f); }
+		}
+		if (Now >= PhaseEndTime)
+		{
+			SetPhase(EBWMatchPhase::Playing, Options.TimeLimit);
+			if (const UBWAssets* Assets = UBWAssets::Get(this)) { Assets->Play2D(this, Assets->CountdownBeep, 0.8f, 1.5f); }
+		}
+	}
+	else if (Phase == EBWMatchPhase::Playing)
+	{
+		if (Now >= PhaseEndTime)
+		{
+			FinishMatch();
+			return;
+		}
+		for (int32 i = Pending.Num() - 1; i >= 0; --i)
+		{
+			if (Now < Pending[i].Time) { continue; }
+			AController* Who = Pending[i].Who.Get();
+			Pending.RemoveAt(i);
+			if (Who) { SpawnFighter(Who); }
+		}
+	}
+}
+
+void ABWGameMode::ReportHit(ABWCharacter* Shooter, ABWCharacter* Victim, bool bKilled, bool bHeadshot)
+{
+	if (ABWPlayerController* Player = Shooter ? Cast<ABWPlayerController>(Shooter->GetController()) : nullptr) { Player->OnLandedHit(bKilled, bHeadshot); }
+	if (ABWBotController* Bot = Victim ? Cast<ABWBotController>(Victim->GetController()) : nullptr) { Bot->OnShotBy(Shooter); }
+}
+
+void ABWGameMode::ReportKill(ABWCharacter* Killer, ABWCharacter* Victim, bool bHeadshot)
+{
+	if (!Victim) { return; }
+	AController* VictimController = Victim->GetController();
+	ABWPlayerState* VictimState = VictimController ? VictimController->GetPlayerState<ABWPlayerState>() : nullptr;
+	ABWPlayerState* KillerState = Killer && Killer != Victim && Killer->GetController() ? Killer->GetController()->GetPlayerState<ABWPlayerState>() : nullptr;
+	if (VictimState)
+	{
+		++VictimState->Deaths;
+		VictimState->Streak = 0;
+	}
+	if (KillerState)
+	{
+		++KillerState->Kills;
+		KillerState->Headshots += bHeadshot ? 1 : 0;
+		KillerState->BestStreak = FMath::Max(KillerState->BestStreak, ++KillerState->Streak);
+	}
+	if (ABWPlayerController* Player = Cast<ABWPlayerController>(GetWorld()->GetFirstPlayerController()))
+	{
+		Player->OnKillReported(KillerState, VictimState, Killer ? Killer->GetWeapon() : EBWWeapon::Carbine, bHeadshot);
+	}
+	if (VictimController)
+	{
+		VictimController->UnPossess();
+		if (ABWPlayerController* Player = Cast<ABWPlayerController>(VictimController)) { Player->OnKilledBy(Killer, Victim); }
+		Pending.Add({ VictimController, GetWorld()->GetTimeSeconds() + Options.RespawnDelay + (VictimController->IsPlayerController() ? 0.f : FMath::FRandRange(0.f, 1.5f)) });
+	}
+	if (KillerState && KillerState->Kills >= Options.ScoreLimit) { FinishMatch(); }
+}
+
+void ABWGameMode::ReportNoise(ABWCharacter* Source, const FVector& Location, float Radius)
+{
+	if (Radius <= 0.f) { return; }
+	for (AController* C : Bots)
+	{
+		ABWBotController* Bot = Cast<ABWBotController>(C);
+		const APawn* Pawn = Bot ? Bot->GetPawn() : nullptr;
+		if (Pawn && Pawn != Source && FVector::DistSquared(Pawn->GetActorLocation(), Location) < FMath::Square(Radius)) { Bot->OnNoise(Source, Location); }
+	}
+	if (Radius > 1500.f)
+	{
+		if (ABWPlayerController* Player = Cast<ABWPlayerController>(GetWorld()->GetFirstPlayerController())) { Player->OnGunfire(Source, Radius < 2500.f); }
+	}
+}
+
+void ABWGameMode::ReportBulletPath(ABWCharacter* Shooter, const FVector& From, const FVector& To)
+{
+	if (ABWPlayerController* Player = Cast<ABWPlayerController>(GetWorld()->GetFirstPlayerController()))
+	{
+		if (!Shooter || Shooter->GetController() == Player || !Player->PlayerCameraManager) { return; }
+		const FVector Ear = Player->PlayerCameraManager->GetCameraLocation();
+		const FVector Closest = FMath::ClosestPointOnSegment(Ear, From, To);
+		if (FVector::Dist(Closest, Ear) < 170.f && FVector::Dist(From, Ear) > 500.f)
+		{
+			if (const UBWAssets* Assets = UBWAssets::Get(this)) { Assets->PlayAt(this, Assets->RandomOf(Assets->Whiz), Closest, 0.8f); }
+		}
+	}
+}
+
+void ABWGameMode::FinishMatch()
+{
+	if (Phase == EBWMatchPhase::Finished) { return; }
+	Pending.Reset();
+	GetWorldSettings()->SetTimeDilation(0.25f);
+	if (const UBWAssets* Assets = UBWAssets::Get(this)) { Assets->Play2D(this, Assets->MatchEnd, 0.9f); }
+	SetPhase(EBWMatchPhase::Finished, 0.f);
+}

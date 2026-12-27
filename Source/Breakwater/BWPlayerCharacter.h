@@ -1,0 +1,70 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "BWCharacter.h"
+#include "BWPlayerCharacter.generated.h"
+
+class UCameraComponent;
+
+/** The person you play: camera, first-person arms, recoil, sway and everything else that sells the gun. */
+UCLASS()
+class BREAKWATER_API ABWPlayerCharacter : public ABWCharacter
+{
+	GENERATED_BODY()
+
+public:
+	ABWPlayerCharacter(const FObjectInitializer& ObjectInitializer);
+
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+	virtual void CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult) override;
+
+	/** Look input after sensitivity, in degrees. Feeds the weapon sway. */
+	void AddLook(float Yaw, float Pitch);
+	float GetAimAlpha() const { return AimAlpha; }
+	float GetCurrentFOV() const;
+	bool IsScopedIn() const { return GetSpec().bScoped && AimAlpha > 0.86f; }
+	float GetDamageFlash() const { return DamageFlash; }
+
+protected:
+	virtual void GetShotView(FVector& OutOrigin, FRotator& OutRotation) const override;
+	virtual FTransform GetMuzzleTransform() const override;
+	virtual FTransform GetEjectTransform() const override;
+	virtual void OnShotFired() override;
+	virtual void OnWeaponChanged() override;
+	virtual void OnReloadStarted(bool bEmpty) override;
+	virtual void OnHealthChanged(float Delta, const FVector& From) override;
+	virtual void OnDied(ABWCharacter* Killer) override;
+	virtual void Landed(const FHitResult& Hit) override;
+
+private:
+	void UpdateCamera(float DeltaSeconds);
+	void UpdateViewmodel(float DeltaSeconds);
+
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UCameraComponent> Camera;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<USkeletalMeshComponent> Arms;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> ViewGun;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> ViewMag;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> ViewLens;
+
+	float AimAlpha = 0.f;
+	float SprintAlpha = 0.f;
+	float SlideAlpha = 0.f;
+	float EquipAlpha = 1.f;
+	float EyeHeight = 74.f;
+	float BobPhase = 0.f;
+	float BobAmount = 0.f;
+	float LandDip = 0.f;
+	float LandVelocity = 0.f;
+	float DamageFlash = 0.f;
+	float ReloadArmsUntil = 0.f;
+	bool bArmsReloading = false;
+
+	FVector2D LookDelta = FVector2D::ZeroVector;
+	FVector2D Sway = FVector2D::ZeroVector;
+	FVector Kick = FVector::ZeroVector;				// back, up (deg), roll (deg)
+	FVector KickVelocity = FVector::ZeroVector;
+	FRotator ViewPunch = FRotator::ZeroRotator;
+	float RecoilDebt = 0.f;							// pitch the gun has pushed up and may settle back
+	int32 ShotsInString = 0;
+};
