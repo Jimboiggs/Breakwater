@@ -173,7 +173,7 @@ void SBWMenu::Build()
 			[S] { return S->TargetRate > 0 ? FString::Printf(TEXT("HOLD %d FPS"), S->TargetRate) : FString(TEXT("OFF")); },
 			[S, Look](int32 Way) { S->TargetRate = Cycle({ 0, 30, 45, 60, 90, 120, 144 }, S->TargetRate, Way); Look(); });
 		Level(TEXT("Smoothing"), TEXT("TSR is the sharpest and the most work. FXAA is the cheapest and looks best near 100% render resolution."), &S->AntiAliasing, { TEXT("FXAA"), TEXT("TAA"), TEXT("TSR"), TEXT("TSR HIGH") });
-		Level(TEXT("Textures"), TEXT("Uses video memory. Medium is meant for 4 GB cards."), &S->Textures, Four);
+		Level(TEXT("Textures"), TEXT("Uses video memory. High fits a 4 GB card, Ultra wants 8 GB or more."), &S->Textures, Four);
 		Level(TEXT("Shadows"), TEXT("Sun shadows are traced when ray tracing is on. This covers everything else."), &S->Shadows, Four);
 		Level(TEXT("Detail distance"), TEXT("How far away things keep their full shape."), &S->Distance, Four);
 		Level(TEXT("Grass"), TEXT("How thickly grass and flowers grow."), &S->Foliage, Four);

@@ -139,7 +139,7 @@ void FBWSetup::ImportTextures()
 		Made += Save(Texture) ? 1 : 0;
 	}
 	Check(Made == All.Num(), FString::Printf(TEXT("%d of %d textures"), Made, All.Num()));
-	Note(Scans > 0 ? FString::Printf(TEXT("%d downloaded Poly Haven scans are in use"), Scans) : FString(TEXT("Using the bundled concrete, rust and wood (no downloaded scans found)")));
+	Note(Scans > 0 ? FString::Printf(TEXT("%d downloaded Poly Haven scans are in use"), Scans) : FString(TEXT("Using the bundled surfaces (no downloaded scans found)")));
 
 	for (const TSharedPtr<FJsonValue>& Value : List(TEXT("skies")))
 	{

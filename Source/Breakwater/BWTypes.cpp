@@ -255,6 +255,8 @@ const TArray<FBWMapInfo>& FBWData::Maps()
 	static const TArray<FBWMapInfo> Table = {
 		{ TEXT("Breakwater"), TEXT("TERMINAL 4"), TEXT("Container yard on the docks. Tight lanes, hard corners and long sight lines down the middle.") },
 		{ TEXT("Saltwell"), TEXT("SALTWELL"), TEXT("Small desert town. Open streets, houses to clear, and quad bikes to ride.") },
+		{ TEXT("Fennick"), TEXT("UPPER FENNICK"), TEXT("Cotswold village. Honey stone, low walls and a stream. Quad bikes by the pub.") },
+		{ TEXT("Airfield"), TEXT("HALDEN FIELD"), TEXT("Regional airport. Airliners, a runway and a lot of fuel. Mind the tankers.") },
 	};
 	return Table;
 }

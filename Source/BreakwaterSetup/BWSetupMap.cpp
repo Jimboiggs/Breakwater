@@ -232,7 +232,8 @@ void FBWSetup::BuildMap(const FJson& Level)
 		Actor->SetFolderPath(TEXT("Decals"));
 		UDecalComponent* C = Actor->GetDecal();
 		C->SetWorldRotation(Turn);
-		C->DecalSize = FVector(bFloor ? (bDry ? 20.0 : 12.0) : 9.0, D->GetNumberField(TEXT("h")) * 0.5, D->GetNumberField(TEXT("w")) * 0.5);
+		const double Deep = D->GetNumberField(TEXT("deep"));		// lettering on a curved hull reaches further in
+		C->DecalSize = FVector(Deep > 0.0 ? Deep : bFloor ? (bDry ? 20.0 : 12.0) : 9.0, D->GetNumberField(TEXT("h")) * 0.5, D->GetNumberField(TEXT("w")) * 0.5);
 		C->FadeScreenSize = 0.006f;
 		C->SetDecalMaterial(Paint);
 		C->MarkRenderStateDirty();
@@ -294,7 +295,7 @@ void FBWSetup::BuildMap(const FJson& Level)
 		F->VolumetricFogDistance = 5000.f;
 		F->SetFogCutoffDistance(70000.f);		// leaves the sky photograph alone
 	}
-	for (const TSharedPtr<FJsonValue>& V : Level->GetArrayField(TEXT("lamps")))		// over doors and work benches
+	for (const TSharedPtr<FJsonValue>& V : Level->GetArrayField(TEXT("lamps")))		// over doors and work benches, and in rooms: place, then strength and whether it is a cold tube
 	{
 		const TArray<TSharedPtr<FJsonValue>>& L3 = V->AsArray();
 		ASpotLight* Lamp = World->SpawnActor<ASpotLight>(FVector(L3[0]->AsNumber(), L3[1]->AsNumber(), L3[2]->AsNumber()), FRotator(-90.f, 0.f, 0.f));
@@ -304,8 +305,8 @@ void FBWSetup::BuildMap(const FJson& Level)
 		USpotLightComponent* L = CastChecked<USpotLightComponent>(Lamp->GetLightComponent());
 		L->SetMobility(EComponentMobility::Movable);
 		L->SetIntensityUnits(ELightUnits::Candelas);
-		L->SetIntensity(45.f);
-		L->SetLightColor(FLinearColor(1.f, 0.78f, 0.52f));
+		L->SetIntensity(L3.Num() > 3 ? L3[3]->AsNumber() : 45.0);
+		L->SetLightColor(L3.Num() > 4 && L3[4]->AsNumber() > 0.5 ? FLinearColor(0.88f, 0.94f, 1.f) : FLinearColor(1.f, 0.78f, 0.52f));
 		L->SetAttenuationRadius(900.f);
 		L->SetOuterConeAngle(68.f);
 		L->SetInnerConeAngle(30.f);

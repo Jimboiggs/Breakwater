@@ -3,11 +3,13 @@
 #include "Breakwater.h"
 #include "DynamicRHI.h"
 #include "Engine/Engine.h"
+#include "Engine/PostProcessVolume.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
 #include "RHIGlobals.h"
 #include "RHIStats.h"
 #include "RenderUtils.h"
+#include "UObject/UObjectIterator.h"
 
 UBWSettings::UBWSettings()
 {
@@ -150,6 +152,16 @@ void UBWSettings::ApplyLook()
 		SetCVar(TEXT("r.AOQuality"), 1.f);
 	}
 	else { SetCVar(TEXT("r.DistanceFieldAO"), Level > 0); }
+
+	// How finely light is gathered. The map carries these numbers, so they are written into whichever one is open.
+	static const float Gather[] = { 0.75f, 0.75f, 0.75f, 1.f, 1.5f };
+	for (TObjectIterator<APostProcessVolume> It; It; ++It)
+	{
+		if (It->IsTemplate() || !It->GetWorld() || !It->GetWorld()->IsGameWorld()) { continue; }
+		It->Settings.LumenFinalGatherQuality = Gather[Level];
+		It->Settings.LumenSceneLightingQuality = FMath::Min(Gather[Level], 1.f);
+		It->Settings.LumenReflectionQuality = FMath::Min(Gather[Level], 1.f);
+	}
 
 	static const float Methods[] = { 1.f, 2.f, 4.f, 4.f };
 	SetCVar(TEXT("r.AntiAliasingMethod"), Methods[FMath::Clamp(AntiAliasing, 0, 3)]);

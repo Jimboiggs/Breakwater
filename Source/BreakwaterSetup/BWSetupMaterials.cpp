@@ -150,14 +150,15 @@ namespace
 		"float h = A.r * 0.72 + B.g * 0.28;\n"
 		"float2 q = abs(fmod(P.xy + 60000.0, 600.0) - 300.0);\n"
 		"float2 e = smoothstep(297.6, 299.0, q);\n"
+		"h -= (1.0 - Damp) * 0.045;\n"
 		"return float3(smoothstep(0.565, 0.615, h), smoothstep(0.40, 0.60, h), max(e.x, e.y));");
 
 	const TCHAR* GroundColour = TEXT(
 		"float3 c = BC * Tint * lerp(float3(0.52, 0.505, 0.475), float3(0.76, 0.73, 0.68), A.g * 0.35);\n"
 		"c = lerp(c, float3(0.02, 0.019, 0.017), K.z * 0.85);\n"
-		"c *= lerp(float3(1.0, 1.0, 1.0), float3(0.46, 0.45, 0.44), K.y);\n"
+		"c *= lerp(float3(1.0, 1.0, 1.0), float3(0.46, 0.45, 0.44), K.y * Damp);\n"
 		"c = lerp(c, float3(0.018, 0.018, 0.017), K.x * 0.6);\n"
-		"float r = lerp(ORM.g * (1.0 - K.y * 0.55), 0.03, K.x);\n"
+		"float r = lerp(ORM.g * (1.0 - K.y * 0.55 * Damp), 0.03, K.x);\n"
 		"return float4(c, r);");
 
 	// Desert floor. The mesh paints red where walls shade it, green where traffic has packed it and blue where sand drifts.
@@ -185,8 +186,8 @@ namespace
 		"float3 c = BC * Tint * lerp(float3(0.74, 0.80, 0.66), float3(1.18, 1.10, 1.04), K.z);\n"
 		"c = lerp(c, Straw * (0.55 + c.g * 4.0), Field * 0.85);\n"
 		"float verge = saturate(K.x * (1.0 - K.x) * 4.0);\n"
-		"c = lerp(c, PC * lerp(0.80, 1.08, K.z), K.y);\n"
-		"c = lerp(c, RC * lerp(0.86, 1.10, K.z), K.x);\n"
+		"c = lerp(c, PC * PathGain * lerp(0.80, 1.08, K.z), K.y);\n"
+		"c = lerp(c, RC * RoadGain * lerp(0.86, 1.10, K.z), K.x);\n"
 		"c = lerp(c, float3(0.075, 0.058, 0.036), verge * 0.55);\n"
 		"return c * lerp(0.36, 1.0, VC.r);");
 
@@ -341,8 +342,9 @@ void FBWSetup::BuildMaterials()
 		const FPin N = G.Image(TEXT("Normal"), Texture(TEXT("T_Concrete_N")), Uv);
 		const FPin A = G.Image(TEXT("GrungeLarge"), Texture(TEXT("T_Grunge")), G.Code(TEXT("Large"), CMOT_Float2, TEXT("return P.xy / 2300.0;"), { { TEXT("P"), P } }));
 		const FPin B = G.Image(TEXT("GrungeSmall"), Texture(TEXT("T_Grunge")), G.Code(TEXT("Small"), CMOT_Float2, TEXT("return P.xy / 560.0;"), { { TEXT("P"), P } }));
-		const FPin K = G.Code(TEXT("Puddles, damp, joints"), CMOT_Float3, GroundMask, { { TEXT("P"), P }, { TEXT("A"), A }, { TEXT("B"), B } });
-		const FPin C = G.Code(TEXT("Colour and roughness"), CMOT_Float4, GroundColour, { { TEXT("BC"), BC }, { TEXT("ORM"), ORM }, { TEXT("A"), A }, { TEXT("K"), K }, { TEXT("Tint"), G.Colour(TEXT("Tint"), FLinearColor::White) } });
+		const FPin Damp = G.Number(TEXT("Damp"), 1.f);
+		const FPin K = G.Code(TEXT("Puddles, damp, joints"), CMOT_Float3, GroundMask, { { TEXT("P"), P }, { TEXT("A"), A }, { TEXT("B"), B }, { TEXT("Damp"), Damp } });
+		const FPin C = G.Code(TEXT("Colour and roughness"), CMOT_Float4, GroundColour, { { TEXT("Damp"), Damp }, { TEXT("BC"), BC }, { TEXT("ORM"), ORM }, { TEXT("A"), A }, { TEXT("K"), K }, { TEXT("Tint"), G.Colour(TEXT("Tint"), FLinearColor::White) } });
 		FGraph::Set(G.Out()->BaseColor, G.Rgb(C));
 		FGraph::Set(G.Out()->Roughness, G.A(C));
 		FGraph::Set(G.Out()->Normal, G.Code(TEXT("Normal"), CMOT_Float3, TEXT("return normalize(lerp(N, float3(0.0, 0.0, 1.0), K.x));"), { { TEXT("N"), N }, { TEXT("K"), K } }));
@@ -395,7 +397,7 @@ void FBWSetup::BuildMaterials()
 		const FPin A = G.Image(TEXT("GrungeLarge"), Texture(TEXT("T_Grunge")), G.Code(TEXT("Large"), CMOT_Float2, TEXT("return P.xy / 2300.0;"), { { TEXT("P"), P } }));
 		const FPin B = G.Image(TEXT("GrungeSmall"), Texture(TEXT("T_Grunge")), G.Code(TEXT("Small"), CMOT_Float2, TEXT("return P.xy / 560.0;"), { { TEXT("P"), P } }));
 		const FPin K = G.Code(TEXT("Road, path, patches"), CMOT_Float3, LandMask, { { TEXT("A"), A }, { TEXT("B"), B }, { TEXT("VC"), VC } });
-		FGraph::Set(G.Out()->BaseColor, G.Code(TEXT("Colour"), CMOT_Float3, LandColour, { { TEXT("BC"), BC }, { TEXT("RC"), RC }, { TEXT("PC"), PC }, { TEXT("K"), K }, { TEXT("VC"), VC }, { TEXT("Field"), Field }, { TEXT("Tint"), G.Colour(TEXT("Tint"), FLinearColor::White) }, { TEXT("Straw"), G.Colour(TEXT("Straw"), FLinearColor(0.34f, 0.275f, 0.125f)) } }));
+		FGraph::Set(G.Out()->BaseColor, G.Code(TEXT("Colour"), CMOT_Float3, LandColour, { { TEXT("RoadGain"), G.Number(TEXT("RoadGain"), 1.f) }, { TEXT("PathGain"), G.Number(TEXT("PathGain"), 1.f) }, { TEXT("BC"), BC }, { TEXT("RC"), RC }, { TEXT("PC"), PC }, { TEXT("K"), K }, { TEXT("VC"), VC }, { TEXT("Field"), Field }, { TEXT("Tint"), G.Colour(TEXT("Tint"), FLinearColor::White) }, { TEXT("Straw"), G.Colour(TEXT("Straw"), FLinearColor(0.34f, 0.275f, 0.125f)) } }));
 		FGraph::Set(G.Out()->Roughness, G.Code(TEXT("Roughness"), CMOT_Float1, TEXT("return saturate(lerp(lerp(ORM.g, PO.g, K.y), RO.g, K.x));"), { { TEXT("ORM"), ORM }, { TEXT("PO"), PO }, { TEXT("RO"), RO }, { TEXT("K"), K } }));
 		FGraph::Set(G.Out()->Specular, G.Number(TEXT("Specular"), 0.30f));
 		FGraph::Set(G.Out()->Normal, G.Code(TEXT("Normal"), CMOT_Float3, TEXT("return normalize(lerp(lerp(N, PN, K.y), RN, K.x));"), { { TEXT("N"), N }, { TEXT("PN"), PN }, { TEXT("RN"), RN }, { TEXT("K"), K } }));
@@ -457,6 +459,7 @@ void FBWSetup::BuildMaterials()
 	// Window glass seen from outside: dark, slightly wavy, and mostly made of what it reflects.
 	{
 		UMaterial* M = Begin(TEXT("M_Window"));
+		UMaterialEditingLibrary::SetBaseMaterialUsage(M, MATUSAGE_InstancedStaticMeshes);
 		FGraph G(M);
 		const FPin P = G.Position();
 		const FPin Uv = G.Uv();
@@ -494,6 +497,7 @@ void FBWSetup::BuildMaterials()
 	// One flat colour: ship glass, lamps, brass.
 	{
 		UMaterial* M = Begin(TEXT("M_Flat"));
+		UMaterialEditingLibrary::SetBaseMaterialUsage(M, MATUSAGE_InstancedStaticMeshes);
 		FGraph G(M);
 		FGraph::Set(G.Out()->BaseColor, G.Colour(TEXT("Tint"), FLinearColor(0.2f, 0.2f, 0.2f)));
 		FGraph::Set(G.Out()->Roughness, G.Number(TEXT("Roughness"), 0.4f));
@@ -730,15 +734,17 @@ void FBWSetup::BuildMaterials()
 	}
 	Instance(TEXT("MI_Sand"), TEXT("M_Sand"), {}, { { TEXT("Tint"), Scan(TEXT("Sand"), FLinearColor::White) } }, Set(TEXT("Sand")));
 	Instance(TEXT("MI_SkyDesert"), TEXT("M_Sky"), { { TEXT("Brightness"), 1.05f } }, {}, { { TEXT("Sky"), TEXT("T_SkyDesert") } });
+	Instance(TEXT("MI_SkyVillage"), TEXT("M_Sky"), { { TEXT("Brightness"), 1.05f } }, {}, { { TEXT("Sky"), TEXT("T_SkyVillage") } });
+	Instance(TEXT("MI_SkyAir"), TEXT("M_Sky"), { { TEXT("Brightness"), 1.f } }, {}, { { TEXT("Sky"), TEXT("T_SkyAir") } });
 
 	// Limestone country and the airfield. The last number is how damp the tops of things are.
 	const FLook Shire[] = {
 		{ TEXT("Stone"),       TEXT("Stone"),     0.8333f, FLinearColor(1.08f, 1.f, 0.90f),     1.f,  0.f, 1.f,  0.1f },
 		{ TEXT("DryStone"),    TEXT("DryStone"),  1.25f,   FLinearColor(1.05f, 1.f, 0.94f),     1.f,  0.f, 1.f,  0.1f },
 		{ TEXT("Slates"),      TEXT("StoneRoof"), 0.8333f, FLinearColor::White,                 1.f,  0.f, 0.5f, 0.1f },
-		{ TEXT("Ashlar"),      TEXT("Concrete"),  0.6f,    FLinearColor(2.05f, 1.62f, 1.04f),   1.f,  0.f, 0.9f, 0.1f },
-		{ TEXT("Flags"),       TEXT("Concrete"),  0.45f,   FLinearColor(1.55f, 1.28f, 0.92f),   0.75f, 0.f, 1.f, 0.f },
-		{ TEXT("Lime"),        TEXT("Concrete"),  0.4f,    FLinearColor(2.5f, 2.35f, 2.05f),    1.1f, 0.f, 0.5f, 0.f },
+		{ TEXT("Ashlar"),      TEXT("Dressed"),  0.9f, FLinearColor(1.0f, 0.80f, 0.52f),   1.f,  0.f, 0.9f, 0.1f },
+		{ TEXT("Flags"),       TEXT("Dressed"),  0.6f, FLinearColor(0.80f, 0.68f, 0.49f),   0.75f, 0.f, 1.f, 0.f },
+		{ TEXT("Lime"),        TEXT("Dressed"),  0.7f, FLinearColor(1.28f, 1.22f, 1.08f),    1.1f, 0.f, 0.5f, 0.f },
 		{ TEXT("Beam"),        TEXT("Wood"),      0.7f,    FLinearColor(0.34f, 0.25f, 0.18f),   1.f,  0.f, 0.8f, 0.f },
 		{ TEXT("BrassOld"),    TEXT("Steel"),     0.8f,    FLinearColor(1.6f, 1.1f, 0.5f),      1.f,  0.f, 0.5f, 0.f },
 		{ TEXT("FrameCream"),  TEXT("Paint"),     0.8f,    FLinearColor(0.70f, 0.65f, 0.52f),   0.85f, 0.f, 0.6f, 0.1f },
@@ -751,31 +757,35 @@ void FBWSetup::BuildMaterials()
 		{ TEXT("SignPub"),     TEXT("Paint"),     0.6f,    FLinearColor(0.03f, 0.055f, 0.045f), 0.8f, 0.f, 0.5f, 0.1f },
 		{ TEXT("SignTea"),     TEXT("Paint"),     0.6f,    FLinearColor(0.16f, 0.22f, 0.20f),   0.8f, 0.f, 0.5f, 0.1f },
 		{ TEXT("Hay"),         TEXT("Gravel"),    2.5f,    FLinearColor(1.25f, 1.05f, 0.62f),   1.f,  0.f, 0.6f, 0.f },
-		{ TEXT("GraveStone"),  TEXT("Concrete"),  1.f,     FLinearColor(1.2f, 1.15f, 0.95f),    1.1f, 0.f, 1.4f, 0.1f },
+		{ TEXT("GraveStone"),  TEXT("Dressed"),  1.f, FLinearColor(0.62f, 0.60f, 0.50f),    1.1f, 0.f, 1.4f, 0.1f },
 		{ TEXT("BinGreen"),    TEXT("Paint"),     1.f,     FLinearColor(0.03f, 0.055f, 0.035f), 1.f,  0.f, 0.7f, 0.1f },
 		{ TEXT("Soil"),        TEXT("Gravel"),    2.f,     FLinearColor(0.20f, 0.18f, 0.15f),   1.f,  0.f, 1.f,  0.2f },
 		{ TEXT("HedgeIn"),     TEXT("Paint"),     1.f,     FLinearColor(0.012f, 0.017f, 0.007f), 1.6f, 0.f, 0.3f, 0.f },
-		{ TEXT("TreeBark"),    TEXT("Wood"),      0.45f,   FLinearColor(0.42f, 0.37f, 0.31f),   1.2f, 0.f, 1.f,  0.f },
+		{ TEXT("TreeBark"),    TEXT("Bark"),      2.f,     FLinearColor::White,                 1.f,  0.f, 1.f,  0.f },
 		{ TEXT("Asphalt"),     TEXT("Asphalt"),   0.6667f, FLinearColor(1.1f, 1.1f, 1.1f),      1.f,  0.f, 0.f,  0.25f },
 		{ TEXT("Gravel"),      TEXT("Gravel"),    1.6667f, FLinearColor::White,                 1.f,  0.f, 0.4f, 0.1f },
-		{ TEXT("Render"),      TEXT("Concrete"),  0.4f,    FLinearColor(2.2f, 2.2f, 2.15f),     1.f,  0.f, 0.7f, 0.1f },
+		{ TEXT("Render"),      TEXT("Dressed"),  0.7f, FLinearColor(1.12f, 1.12f, 1.10f),     1.f,  0.f, 0.7f, 0.1f },
 		{ TEXT("Panel"),       TEXT("Paint"),     0.35f,   FLinearColor(0.50f, 0.53f, 0.55f),   0.8f, 0.f, 0.8f, 0.1f },
 		{ TEXT("PanelDark"),   TEXT("Paint"),     0.35f,   FLinearColor(0.060f, 0.068f, 0.075f), 0.8f, 0.f, 0.7f, 0.1f },
 		{ TEXT("PanelBlue"),   TEXT("Paint"),     0.35f,   FLinearColor(0.035f, 0.11f, 0.19f),  0.8f, 0.f, 0.7f, 0.1f },
 		{ TEXT("HangarFloor"), TEXT("Concrete"),  0.4f,    FLinearColor(1.35f, 1.35f, 1.38f),   0.38f, 0.f, 0.8f, 0.f },
+		{ TEXT("Carton"),      TEXT("Paint"),     1.f,     FLinearColor(0.42f, 0.29f, 0.17f),   1.5f, 0.f, 0.7f, 0.f },
 		{ TEXT("Carpet"),      TEXT("Paint"),     1.f,    FLinearColor(0.05f, 0.075f, 0.11f),  1.6f, 0.f, 0.3f, 0.f },
 	};
 	for (const FLook& L : Shire)
 	{
 		Instance(FString(TEXT("MI_")) + L.Name, TEXT("M_SurfaceClean"), { { TEXT("Tile"), L.Tile }, { TEXT("Roughness"), L.Rough }, { TEXT("Grime"), L.Grime }, { TEXT("Wet"), L.Wet } }, { { TEXT("Tint"), Scan(L.Texture, L.Tint) } }, Set(L.Texture));
 	}
-	Instance(TEXT("MI_Land"), TEXT("M_Land"), {}, { { TEXT("Tint"), Scan(TEXT("Turf"), FLinearColor::White) } }, {});
-	Instance(TEXT("MI_LandDry"), TEXT("M_Land"), {}, { { TEXT("Tint"), Scan(TEXT("Turf"), FLinearColor(1.15f, 1.02f, 0.92f)) } }, {});
-	Instance(TEXT("MI_Apron"), TEXT("M_Ground"), {}, { { TEXT("Tint"), Scan(TEXT("Concrete"), FLinearColor(1.30f, 1.31f, 1.33f)) } }, Set(TEXT("Concrete")));
+	// Downloaded gravel is photographed three metres wide; the bundled picture covers just over one.
+	const TMap<FString, float> Ways = { { TEXT("PathSize"), ScanGain.Contains(TEXT("Gravel")) ? 300.f : 120.f }, { TEXT("PathGain"), ScanGain.FindRef(TEXT("Gravel"), 1.f) }, { TEXT("RoadGain"), ScanGain.FindRef(TEXT("Asphalt"), 1.f) } };
+	Instance(TEXT("MI_Land"), TEXT("M_Land"), Ways, { { TEXT("Tint"), Scan(TEXT("Turf"), FLinearColor::White) } }, {});
+	Instance(TEXT("MI_LandDry"), TEXT("M_Land"), Ways, { { TEXT("Tint"), Scan(TEXT("Turf"), FLinearColor(1.15f, 1.02f, 0.92f)) } }, {});
+	Instance(TEXT("MI_Apron"), TEXT("M_Ground"), { { TEXT("Size"), 600.f }, { TEXT("Damp"), 0.45f } }, { { TEXT("Tint"), FLinearColor(0.72f, 0.74f, 0.77f) } }, Set(TEXT("Dressed")));
 	Instance(TEXT("MI_Stream"), TEXT("M_Water"), { { TEXT("Size"), 0.22f }, { TEXT("Roughness"), 0.045f }, { TEXT("Specular"), 0.30f } }, { { TEXT("Tint"), FLinearColor(0.022f, 0.030f, 0.018f) } }, {});
 	Instance(TEXT("MI_Window"), TEXT("M_Window"), {}, {}, {});
 	Instance(TEXT("MI_Glazing"), TEXT("M_Window"), { { TEXT("Warp"), 0.007f }, { TEXT("WaveSize"), 0.12f } }, { { TEXT("Tint"), FLinearColor(0.010f, 0.018f, 0.022f) } }, {});
 	Instance(TEXT("MI_CarGlass"), TEXT("M_Window"), { { TEXT("Warp"), 0.003f } }, { { TEXT("Tint"), FLinearColor(0.008f, 0.010f, 0.011f) } }, {});
+	Instance(TEXT("MI_ClothOrange"), TEXT("M_Thin"), {}, { { TEXT("Tint"), FLinearColor(0.70f, 0.16f, 0.02f) } }, {});
 	Instance(TEXT("MI_ClothCream"), TEXT("M_Thin"), {}, { { TEXT("Tint"), FLinearColor(0.62f, 0.55f, 0.42f) } }, {});
 
 	// Plants. The two colours are blended by chance; the number is how far the wind moves them.
@@ -796,7 +806,7 @@ void FBWSetup::BuildMaterials()
 	for (const FCoat& C : {
 		FCoat{ TEXT("AirWhite"), FLinearColor(0.78f, 0.79f, 0.80f), 0.f, 0.15f, 0.05f }, FCoat{ TEXT("AirTail"), FLinearColor(0.02f, 0.09f, 0.16f), 0.f, 0.1f, 0.04f }, FCoat{ TEXT("AirTrim"), FLinearColor(0.62f, 0.20f, 0.03f), 0.f, 0.1f, 0.04f },
 		FCoat{ TEXT("ApronWhite"), FLinearColor(0.70f, 0.70f, 0.68f), 0.f, 0.7f, 0.10f }, FCoat{ TEXT("ApronYellow"), FLinearColor(0.70f, 0.38f, 0.02f), 0.f, 0.8f, 0.14f }, FCoat{ TEXT("ApronBlue"), FLinearColor(0.03f, 0.10f, 0.22f), 0.f, 0.9f, 0.16f },
-		FCoat{ TEXT("FireRed"), FLinearColor(0.42f, 0.018f, 0.013f), 0.f, 0.35f, 0.05f }, FCoat{ TEXT("TractorPaint"), FLinearColor(0.045f, 0.12f, 0.035f), 0.f, 1.3f, 0.16f },
+		FCoat{ TEXT("FireRed"), FLinearColor(0.42f, 0.018f, 0.013f), 0.f, 0.35f, 0.05f }, FCoat{ TEXT("TractorPaint"), FLinearColor(0.15f, 0.040f, 0.026f), 0.f, 1.3f, 0.16f },
 		FCoat{ TEXT("TugPaint"), FLinearColor(0.64f, 0.31f, 0.02f), 0.f, 0.8f, 0.14f }, FCoat{ TEXT("TugPaint_0"), FLinearColor(0.64f, 0.31f, 0.02f), 0.f, 0.8f, 0.14f }, FCoat{ TEXT("TugPaint_1"), FLinearColor(0.62f, 0.62f, 0.60f), 0.f, 0.8f, 0.14f }, FCoat{ TEXT("TugPaint_2"), FLinearColor(0.035f, 0.12f, 0.25f), 0.f, 0.8f, 0.14f } })
 	{
 		Instance(FString(TEXT("MI_")) + C.Name, TEXT("M_CarPaint"), { { TEXT("Metal"), C.Metal }, { TEXT("Grime"), C.Grime }, { TEXT("Dust"), C.Grime * 0.12f }, { TEXT("Shine"), C.Shine } }, { { TEXT("Tint"), C.Tint } }, {});
@@ -814,7 +824,7 @@ void FBWSetup::BuildMaterials()
 		FPart{ TEXT("Alloy"), FLinearColor(0.45f, 0.45f, 0.46f), 0.28f, 1.f, Dark }, FPart{ TEXT("Trim"), FLinearColor(0.030f, 0.031f, 0.033f), 0.55f, 0.f, Dark }, FPart{ TEXT("Chrome"), FLinearColor(0.62f, 0.62f, 0.62f), 0.12f, 1.f, Dark },
 		FPart{ TEXT("HeadLamp"), FLinearColor(0.66f, 0.68f, 0.70f), 0.06f, 0.6f, Dark }, FPart{ TEXT("TailLamp"), FLinearColor(0.33f, 0.012f, 0.010f), 0.10f, 0.f, FLinearColor(0.06f, 0.001f, 0.001f) }, FPart{ TEXT("Amber"), FLinearColor(0.75f, 0.27f, 0.01f), 0.15f, 0.f, FLinearColor(0.5f, 0.16f, 0.005f) },
 		FPart{ TEXT("BlueLamp"), FLinearColor(0.02f, 0.08f, 0.55f), 0.12f, 0.f, FLinearColor(0.01f, 0.05f, 0.4f) }, FPart{ TEXT("PlateWhite"), FLinearColor(0.72f, 0.72f, 0.69f), 0.35f, 0.f, Dark }, FPart{ TEXT("PlateYellow"), FLinearColor(0.72f, 0.48f, 0.02f), 0.35f, 0.f, Dark },
-		FPart{ TEXT("TankSteel"), FLinearColor(0.52f, 0.53f, 0.54f), 0.30f, 0.95f, Dark }, FPart{ TEXT("TractorRim"), FLinearColor(0.55f, 0.42f, 0.05f), 0.5f, 0.f, Dark }, FPart{ TEXT("CaseA"), FLinearColor(0.05f, 0.07f, 0.12f), 0.5f, 0.f, Dark },
+		FPart{ TEXT("TankSteel"), FLinearColor(0.52f, 0.53f, 0.54f), 0.30f, 0.95f, Dark }, FPart{ TEXT("TractorRim"), FLinearColor(0.40f, 0.40f, 0.38f), 0.5f, 0.f, Dark }, FPart{ TEXT("CaseA"), FLinearColor(0.05f, 0.07f, 0.12f), 0.5f, 0.f, Dark },
 		FPart{ TEXT("CaseB"), FLinearColor(0.22f, 0.03f, 0.03f), 0.45f, 0.f, Dark }, FPart{ TEXT("CaseC"), FLinearColor(0.10f, 0.10f, 0.11f), 0.6f, 0.f, Dark }, FPart{ TEXT("CaseD"), FLinearColor(0.06f, 0.14f, 0.12f), 0.5f, 0.f, Dark },
 		FPart{ TEXT("SignGlow"), FLinearColor(0.75f, 0.5f, 0.05f), 0.4f, 0.f, FLinearColor(1.6f, 1.0f, 0.08f) }, FPart{ TEXT("SignDark"), FLinearColor(0.012f, 0.012f, 0.013f), 0.4f, 0.f, Dark }, FPart{ TEXT("Orange"), FLinearColor(0.68f, 0.14f, 0.012f), 0.55f, 0.f, Dark } })
 	{

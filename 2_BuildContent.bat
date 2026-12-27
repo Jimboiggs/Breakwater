@@ -6,11 +6,15 @@ call "%~dp0Tools\FindEngine.bat"
 if not defined UE goto failed
 if not exist "%~dp0Binaries\Win64\UnrealEditor-Breakwater.dll" goto nocode
 
-echo This imports the models, textures, animations and sounds, then builds the two maps.
+echo This imports the models, textures, animations and sounds, then builds the four maps.
 echo It replaces the generated folders inside Content, including any changes you made to them in the editor.
+echo It starts by downloading six free photo-scanned surfaces from polyhaven.com. If you are offline it uses its own.
 echo The first run is slow and I have not been able to time it. As long as text keeps scrolling, it is working.
 echo.
 pause
+
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0Tools\GetScans.ps1"
+echo.
 
 for %%D in (Weapons Animation Characters Audio Effects Materials Textures Environment Vehicles Maps) do if exist "%~dp0Content\%%D" rmdir /s /q "%~dp0Content\%%D"
 if exist "%~dp0SetupReport.txt" del "%~dp0SetupReport.txt"
