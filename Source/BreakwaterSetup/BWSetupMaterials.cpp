@@ -854,6 +854,31 @@ void FBWSetup::BuildMaterials()
 	Instance(TEXT("MI_QuadTail"), TEXT("M_Flat"), { { TEXT("Roughness"), 0.25f } }, { { TEXT("Tint"), FLinearColor(0.35f, 0.01f, 0.008f) }, { TEXT("Glow"), FLinearColor(0.5f, 0.01f, 0.008f) } }, {});
 	Instance(TEXT("MI_QuadDial"), TEXT("M_Flat"), { { TEXT("Roughness"), 0.2f } }, { { TEXT("Tint"), FLinearColor(0.01f, 0.012f, 0.01f) } }, {});
 
+	// Everything newer is described in the manifest, next to the models that wear it.
+	for (const TSharedPtr<FJsonValue>& V : List(TEXT("looks")))
+	{
+		const TSharedPtr<FJsonObject> L = V->AsObject();
+		const FString Name = FString(TEXT("MI_")) + L->GetStringField(TEXT("name"));
+		const FString Kind = L->GetStringField(TEXT("kind"));
+		auto Shade = [&L](const TCHAR* Field)
+		{
+			const TArray<TSharedPtr<FJsonValue>>* C = nullptr;
+			return L->TryGetArrayField(Field, C) && C->Num() > 2 ? FLinearColor((*C)[0]->AsNumber(), (*C)[1]->AsNumber(), (*C)[2]->AsNumber()) : FLinearColor::Black;
+		};
+		auto Number = [&L](const TCHAR* Field) { double N = 0.0; L->TryGetNumberField(Field, N); return (float)N; };
+		if (Kind == TEXT("surface") || Kind == TEXT("moving"))
+		{
+			const FString Tex = L->GetStringField(TEXT("tex"));
+			Instance(Name, Kind == TEXT("surface") ? TEXT("M_SurfaceClean") : TEXT("M_SurfaceMoving"), { { TEXT("Tile"), Number(TEXT("tile")) }, { TEXT("Roughness"), Number(TEXT("rough")) }, { TEXT("Grime"), Number(TEXT("grime")) }, { TEXT("Wet"), Number(TEXT("wet")) } }, { { TEXT("Tint"), Scan(*Tex, Shade(TEXT("tint"))) } }, Set(*Tex));
+		}
+		else if (Kind == TEXT("flat")) { Instance(Name, TEXT("M_Flat"), { { TEXT("Roughness"), Number(TEXT("rough")) }, { TEXT("Metal"), Number(TEXT("metal")) } }, { { TEXT("Tint"), Shade(TEXT("tint")) }, { TEXT("Glow"), Shade(TEXT("glow")) } }, {}); }
+		else if (Kind == TEXT("window")) { Instance(Name, TEXT("M_Window"), { { TEXT("Warp"), Number(TEXT("warp")) }, { TEXT("WaveSize"), Number(TEXT("wave")) }, { TEXT("Roughness"), Number(TEXT("rough")) } }, { { TEXT("Tint"), Shade(TEXT("tint")) }, { TEXT("Glow"), Shade(TEXT("glow")) } }, {}); }
+		else if (Kind == TEXT("thin")) { Instance(Name, TEXT("M_Thin"), {}, { { TEXT("Tint"), Shade(TEXT("tint")) } }, {}); }
+		else if (Kind == TEXT("grow")) { Instance(Name, TEXT("M_Grow"), { { TEXT("Sway"), Number(TEXT("sway")) } }, { { TEXT("Tint"), Shade(TEXT("tint")) }, { TEXT("Tint2"), Shade(TEXT("tint2")) } }, {}); }
+		else if (Kind == TEXT("coat")) { Instance(Name, TEXT("M_CarPaint"), { { TEXT("Metal"), Number(TEXT("metal")) }, { TEXT("Grime"), Number(TEXT("grime")) }, { TEXT("Shine"), Number(TEXT("shine")) } }, { { TEXT("Tint"), Shade(TEXT("tint")) } }, {}); }
+		else { Check(false, Name + TEXT(": unknown kind of surface")); }
+	}
+
 	Instance(TEXT("MI_Ground"), TEXT("M_Ground"), {}, { { TEXT("Tint"), Scan(TEXT("Concrete"), FLinearColor::White) } }, Set(TEXT("Concrete")));
 	Instance(TEXT("MI_Fence"), TEXT("M_Fence"), {}, {}, {});
 	Instance(TEXT("MI_Glass"), TEXT("M_Flat"), { { TEXT("Roughness"), 0.08f } }, { { TEXT("Tint"), FLinearColor(0.01f, 0.012f, 0.014f) } }, {});

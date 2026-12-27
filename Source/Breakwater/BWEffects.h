@@ -92,6 +92,14 @@ public:
 	void Explosion(const FVector& At, float Scale);
 	void Flame(const FVector& At, float Scale);
 	void BlackSmoke(const FVector& At, float Scale);
+	/** A flash grenade: far too much light and hardly any smoke. */
+	void WhiteFlash(const FVector& At);
+	/** A stun grenade: a thump of dust and a ring of sparks. */
+	void Thump(const FVector& At);
+	/** A bottle of petrol breaking. */
+	void FireBurst(const FVector& At);
+	/** A little winking light. */
+	void Blink(const FVector& At, const FLinearColor& Colour, float Size);
 
 private:
 	FBWSprite& NextSprite(bool bAdditive);

@@ -184,12 +184,33 @@ void FBWSetup::BuildMap(const FJson& Level)
 	}
 	Check(Unknown == 0, FString::Printf(TEXT("%d props placed, %d of them full of fuel, %d more in batches, %d unknown"), Placed, Fuelled, Crowded, Unknown));
 
+	// Edges you can see over but not walk over. They stop people and nothing else.
+	const TArray<TSharedPtr<FJsonValue>>* Guards = nullptr;
+	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	if (Cube && Level->TryGetArrayField(TEXT("guards"), Guards))
+	{
+		for (const TSharedPtr<FJsonValue>& V : *Guards)
+		{
+			const TArray<TSharedPtr<FJsonValue>>& G = V->AsArray();		// middle, half size, heading
+			UStaticMeshComponent* C = Place(Cube, FVector(G[0]->AsNumber(), G[1]->AsNumber(), G[2]->AsNumber()), G[6]->AsNumber(), TEXT("Guard"), TEXT("Guards"));
+			C->SetWorldScale3D(FVector(G[3]->AsNumber(), G[4]->AsNumber(), G[5]->AsNumber()) / 50.0);
+			C->SetCollisionObjectType(ECC_WorldStatic);
+			C->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+			C->SetCollisionResponseToAllChannels(ECR_Ignore);
+			C->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
+			C->SetVisibility(false);
+			C->SetHiddenInGame(true);
+			C->SetCastShadow(false);
+			C->bAffectDistanceFieldLighting = false;
+		}
+	}
+
 	// Water and sky.
 	UStaticMesh* Plane = Level->GetBoolField(TEXT("water")) ? LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane")) : nullptr;
 	if (Plane)
 	{
-		UStaticMeshComponent* Water = Place(Plane, FVector(0.f, 32000.f, -160.f), 0.f, TEXT("Water"), TEXT("Backdrop"));
-		Water->SetWorldScale3D(FVector(1100.f, 599.f, 1.f));
+		UStaticMeshComponent* Water = Place(Plane, Level->HasField(TEXT("sealevel")) ? FVector(0.f, 0.f, Number(TEXT("sealevel"))) : FVector(0.f, 32000.f, -160.f), 0.f, TEXT("Water"), TEXT("Backdrop"));
+		Water->SetWorldScale3D(Level->HasField(TEXT("sealevel")) ? FVector(1400.f, 1400.f, 1.f) : FVector(1100.f, 599.f, 1.f));
 		Water->SetMaterial(0, Material(TEXT("M_Water")));
 		Water->SetCollisionProfileName(TEXT("NoCollision"));
 		Water->SetCastShadow(false);
@@ -303,14 +324,23 @@ void FBWSetup::BuildMap(const FJson& Level)
 		Lamp->SetActorRotation(FRotator(-90.f, 0.f, 0.f));
 		Lamp->SetFolderPath(TEXT("Lights"));
 		USpotLightComponent* L = CastChecked<USpotLightComponent>(Lamp->GetLightComponent());
+		auto Extra = [&L3](int32 i, float Usual) { return L3.Num() > i ? (float)L3[i]->AsNumber() : Usual; };
 		L->SetMobility(EComponentMobility::Movable);
 		L->SetIntensityUnits(ELightUnits::Candelas);
 		L->SetIntensity(L3.Num() > 3 ? L3[3]->AsNumber() : 45.0);
 		L->SetLightColor(L3.Num() > 4 && L3[4]->AsNumber() > 0.5 ? FLinearColor(0.88f, 0.94f, 1.f) : FLinearColor(1.f, 0.78f, 0.52f));
-		L->SetAttenuationRadius(900.f);
-		L->SetOuterConeAngle(68.f);
-		L->SetInnerConeAngle(30.f);
-		L->SetCastShadows(false);
+		L->SetAttenuationRadius(Extra(5, 900.f));
+		L->SetOuterConeAngle(Extra(6, 68.f));
+		L->SetInnerConeAngle(Extra(6, 68.f) * 0.45f);
+		L->SetCastShadows(Extra(7, 0.f) > 0.5f);
+		L->SetSourceRadius(6.f);
+		if (L3.Num() > 5)
+		{
+			// Small lights in small rooms: no need to work on them from across the map.
+			L->MaxDrawDistance = Extra(5, 900.f) * 9.f;
+			L->MaxDistanceFadeRange = 500.f;
+		}
+		if (L3.Num() > 9) { Lamp->SetActorRotation(FRotator(Extra(8, -90.f), Extra(9, 0.f), 0.f)); }		// aimed somewhere other than the floor
 	}
 
 	// Camera look.
@@ -368,6 +398,9 @@ void FBWSetup::BuildMap(const FJson& Level)
 	Yard->SetActorLabel(TEXT("Yard"));
 	const TArray<TSharedPtr<FJsonValue>>& Half = Level->GetArrayField(TEXT("half"));
 	Yard->HalfExtent = FVector2D(Half[0]->AsNumber(), Half[1]->AsNumber());
+	if (Level->HasField(TEXT("ceiling"))) { Yard->Ceiling = Number(TEXT("ceiling")); }
+	if (Level->HasField(TEXT("abyss"))) { Yard->Abyss = Number(TEXT("abyss")); }
+	Yard->bSea = Level->GetBoolField(TEXT("water")) && Level->HasField(TEXT("abyss"));
 	for (const TSharedPtr<FJsonValue>& V : Level->GetArrayField(TEXT("hotspots")))
 	{
 		Yard->Hotspots.Add(FVector(V->AsArray()[0]->AsNumber(), V->AsArray()[1]->AsNumber(), V->AsArray()[2]->AsNumber()));
@@ -391,6 +424,8 @@ void FBWSetup::BuildMap(const FJson& Level)
 		Block.HalfSize = FVector2D(B->GetNumberField(TEXT("hx")), B->GetNumberField(TEXT("hy")));
 		Block.Yaw = B->GetNumberField(TEXT("yaw"));
 		Block.bTall = B->GetBoolField(TEXT("tall"));
+		if (B->HasField(TEXT("low"))) { Block.Low = B->GetNumberField(TEXT("low")); }
+		if (B->HasField(TEXT("high"))) { Block.High = B->GetNumberField(TEXT("high")); }
 	}
 	const FVector Eye = ReadVector(Level, TEXT("eye"));
 	Yard->MenuCamera = FTransform((ReadVector(Level, TEXT("look")) - Eye).Rotation(), Eye);

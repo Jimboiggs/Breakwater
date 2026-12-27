@@ -7,6 +7,7 @@
 #include "BWPlayerCharacter.h"
 #include "BWPlayerController.h"
 #include "BWQuad.h"
+#include "BWSettings.h"
 #include "BWYard.h"
 #include "Breakwater.h"
 #include "Engine/World.h"
@@ -29,7 +30,7 @@ void ABWGameMode::BeginPlay()
 	if (Yard)
 	{
 		SpawnLastUsed.Init(-100.f, Yard->Spawns.Num());
-		GetWorld()->GetSubsystem<UBWNavGrid>()->Build(Yard->HalfExtent);
+		GetWorld()->GetSubsystem<UBWNavGrid>()->Build(Yard->HalfExtent, Yard->Ceiling, Yard->Spawns);
 		SpawnQuads();
 	}
 	else
@@ -100,6 +101,12 @@ void ABWGameMode::ClearFighters()
 		if (Grenade) { Grenade->Destroy(); }
 	}
 	Grenades.Reset();
+	const TArray<TObjectPtr<ABWFire>> Burning = Fires;
+	for (ABWFire* Fire : Burning)
+	{
+		if (Fire) { Fire->Destroy(); }
+	}
+	Fires.Reset();
 	for (TActorIterator<ABWCharacter> It(GetWorld()); It; ++It)
 	{
 		if (AController* C = It->GetController()) { C->UnPossess(); }
@@ -224,6 +231,9 @@ void ABWGameMode::SpawnFighter(AController* Who)
 	Who->Possess(Fighter);
 	Who->SetControlRotation(FRotator(0.f, Spot.Rotator().Yaw, 0.f));
 	if (Identity) { Fighter->EquipWeapon(Identity->Weapon, true); }
+	const UBWSettings* Settings = UBWSettings::Get();
+	if (bPlayer && Settings) { Fighter->SetGear(Settings->Lethal, Settings->Tactical, true); }
+	else { Fighter->SetGear(FBWData::RandomGear(BWSlot::Lethal), FBWData::RandomGear(BWSlot::Tactical), true); }
 }
 
 float ABWGameMode::GetRespawnRemaining(const AController* Who) const
@@ -303,6 +313,17 @@ void ABWGameMode::Tick(float DeltaSeconds)
 			FinishMatch();
 			return;
 		}
+		if (Yard)
+		{
+			const TArray<TObjectPtr<ABWCharacter>> Everyone = Fighters;
+			for (ABWCharacter* Fighter : Everyone)
+			{
+				if (!Fighter || !Fighter->IsAlive() || Fighter->GetActorLocation().Z > Yard->Abyss) { continue; }
+				const UBWAssets* Assets = UBWAssets::Get(this);
+				if (Yard->bSea && Assets) { Assets->PlayAt(this, Assets->RandomOf(Assets->Splashes), Fighter->GetActorLocation(), 1.f, 1.f, true); }
+				Fighter->Perish(EBWCause::Fall);
+			}
+		}
 		for (int32 i = Pending.Num() - 1; i >= 0; --i)
 		{
 			if (Now < Pending[i].Time) { continue; }
@@ -315,7 +336,7 @@ void ABWGameMode::Tick(float DeltaSeconds)
 
 void ABWGameMode::ReportHit(ABWCharacter* Shooter, ABWCharacter* Victim, bool bKilled, bool bHeadshot)
 {
-	if (Shooter == Victim) { return; }		// your own grenade
+	if (!Shooter || Shooter == Victim) { return; }		// your own grenade
 	if (ABWPlayerController* Player = Shooter ? Cast<ABWPlayerController>(Shooter->GetController()) : nullptr) { Player->OnLandedHit(bKilled, bHeadshot); }
 	if (ABWBotController* Bot = Victim ? Cast<ABWBotController>(Victim->GetController()) : nullptr) { Bot->OnShotBy(Shooter); }
 }
@@ -371,6 +392,17 @@ void ABWGameMode::GrenadeOut(ABWGrenade* Grenade, bool bLive)
 {
 	if (bLive) { Grenades.AddUnique(Grenade); }
 	else { Grenades.Remove(Grenade); }
+}
+
+void ABWGameMode::FireOut(ABWFire* Fire, bool bLive)
+{
+	if (bLive) { Fires.AddUnique(Fire); }
+	else { Fires.Remove(Fire); }
+}
+
+void ABWGameMode::ReportDazed(ABWCharacter* Victim, ABWCharacter* By)
+{
+	if (ABWBotController* Bot = Victim ? Cast<ABWBotController>(Victim->GetController()) : nullptr) { Bot->OnDazed(By); }
 }
 
 void ABWGameMode::ReportBulletPath(ABWCharacter* Shooter, const FVector& From, const FVector& To)

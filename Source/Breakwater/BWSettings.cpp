@@ -46,6 +46,8 @@ void UBWSettings::SetToDefaults()
 	Difficulty = EBWDifficulty::Regular;
 	Loadout = EBWWeapon::Carbine;
 	Sidearm = EBWWeapon::Pistol;
+	Lethal = EBWGear::Frag;
+	Tactical = EBWGear::Flash;
 	Mode = EBWMode::FreeForAll;
 	Map = 0;
 	BotCount = 7;

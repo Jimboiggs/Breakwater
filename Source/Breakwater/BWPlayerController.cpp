@@ -111,6 +111,7 @@ void ABWPlayerController::BuildInput()
 	InteractAction = Make(TEXT("Interact"), EInputActionValueType::Boolean);
 	NextAction = Make(TEXT("NextWeapon"), EInputActionValueType::Boolean);
 	GrenadeAction = Make(TEXT("Grenade"), EInputActionValueType::Boolean);
+	TacticalAction = Make(TEXT("Tactical"), EInputActionValueType::Boolean);
 	for (int32 i = 0; i < (int32)EBWWeapon::Count; ++i) { PickActions.Add(Make(*FString::Printf(TEXT("Weapon%d"), i + 1), EInputActionValueType::Boolean)); }
 	ScoreAction = Make(TEXT("Scoreboard"), EInputActionValueType::Boolean);
 	PauseAction = Make(TEXT("Pause"), EInputActionValueType::Boolean);
@@ -153,6 +154,8 @@ void ABWPlayerController::BuildInput()
 	Context->MapKey(NextAction, EKeys::Gamepad_FaceButton_Top);
 	Context->MapKey(GrenadeAction, EKeys::G);
 	Context->MapKey(GrenadeAction, EKeys::Gamepad_RightShoulder);
+	Context->MapKey(TacticalAction, EKeys::E);
+	Context->MapKey(TacticalAction, EKeys::Gamepad_LeftShoulder);
 	const FKey Digits[] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six, EKeys::Seven, EKeys::Eight };
 	static_assert(UE_ARRAY_COUNT(Digits) == (int32)EBWWeapon::Count, "one number key for each gun");
 	for (int32 i = 0; i < PickActions.Num(); ++i) { Context->MapKey(PickActions[i], Digits[i]); }
@@ -180,7 +183,8 @@ void ABWPlayerController::SetupInputComponent()
 		Input->BindAction(AimAction, Event, this, &ABWPlayerController::OnAim);
 		Input->BindAction(SprintAction, Event, this, &ABWPlayerController::OnSprint);
 		Input->BindAction(ScoreAction, Event, this, &ABWPlayerController::OnScoreboard);
-		Input->BindAction(GrenadeAction, Event, this, &ABWPlayerController::OnGrenade);
+		Input->BindAction(GrenadeAction, Event, this, &ABWPlayerController::OnGear, (int32)BWSlot::Lethal);
+		Input->BindAction(TacticalAction, Event, this, &ABWPlayerController::OnGear, (int32)BWSlot::Tactical);
 	}
 	Input->BindAction(SprintToggleAction, ETriggerEvent::Started, this, &ABWPlayerController::OnSprintToggle);
 	Input->BindAction(JumpAction, ETriggerEvent::Started, this, &ABWPlayerController::OnJump);
@@ -231,7 +235,7 @@ void ABWPlayerController::ApplyLook(float Yaw, float Pitch)
 	if (FMath::Abs(Yaw) + FMath::Abs(Pitch) > 0.02f) { LastLookTime = GetWorld()->GetTimeSeconds(); }
 	// Slow the view with the zoom so the same hand movement covers the same distance on screen.
 	const float Zoom = FMath::Tan(FMath::DegreesToRadians(Fighter->GetCurrentFOV() * 0.5f)) / FMath::Tan(FMath::DegreesToRadians(Settings->FieldOfView * 0.5f));
-	const float Scale = FMath::Lerp(1.f, Zoom * Settings->AimSensitivity, Fighter->GetAimAlpha());
+	const float Scale = FMath::Lerp(1.f, Zoom * Settings->AimSensitivity, Fighter->GetAimAlpha()) * (1.f - 0.6f * Fighter->GetStun());
 	Yaw *= Scale;
 	Pitch *= Scale;
 	FRotator View = GetControlRotation();
@@ -463,19 +467,20 @@ void ABWPlayerController::OnPickWeapon(int32 Slot)
 void ABWPlayerController::ApplyLoadout()
 {
 	const UBWSettings* Settings = UBWSettings::Get();
-	const ABWPlayerCharacter* Fighter = GetFighter();
+	ABWPlayerCharacter* Fighter = GetFighter();
 	if (!Settings) { return; }
+	if (Fighter) { Fighter->SetGear(Settings->Lethal, Settings->Tactical, false); }
 	if (ABWPlayerState* State = GetPlayerState<ABWPlayerState>()) { State->Weapon = Settings->Loadout; }
 	if (Fighter && Fighter->GetWeapon() != Settings->Loadout && Fighter->GetWeapon() != Settings->Sidearm) { SwitchWeapon(Settings->Loadout); }
 }
 
-void ABWPlayerController::OnGrenade(const FInputActionValue& Value)
+void ABWPlayerController::OnGear(const FInputActionValue& Value, int32 Slot)
 {
 	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
 	ABWPlayerCharacter* Fighter = GetFighter();
 	if (!Fighter) { return; }
-	if (!Value.Get<bool>()) { Fighter->ReleaseGrenade(); }
-	else if (Mode && Mode->IsPlaying()) { Fighter->PressGrenade(); }
+	if (!Value.Get<bool>()) { Fighter->ReleaseGear(Slot); }
+	else if (Mode && Mode->IsPlaying()) { Fighter->PressGear(Slot); }
 }
 
 void ABWPlayerController::OnScoreboard(const FInputActionValue& Value)

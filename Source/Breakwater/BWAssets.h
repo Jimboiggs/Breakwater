@@ -106,7 +106,18 @@ public:
 	UPROPERTY() TObjectPtr<USoundWave> QuadStart;
 	UPROPERTY() TObjectPtr<USoundWave> QuadHit;
 
-	UPROPERTY() TObjectPtr<UStaticMesh> Grenade;
+	const TObjectPtr<UStaticMesh>& GearMesh(EBWGear Kind) const { return Gear[FMath::Clamp((int32)Kind, 0, Gear.Num() - 1)]; }
+	UPROPERTY() TArray<TObjectPtr<UStaticMesh>> Gear;
+	UPROPERTY() TObjectPtr<USoundWave> FlashBang;
+	UPROPERTY() TObjectPtr<USoundWave> StunBang;
+	UPROPERTY() TObjectPtr<USoundWave> Ringing;
+	UPROPERTY() TObjectPtr<USoundWave> MolotovBreak;
+	UPROPERTY() TObjectPtr<USoundWave> SemtexStick;
+	UPROPERTY() TObjectPtr<USoundWave> ChargeBeep;
+	UPROPERTY() TObjectPtr<USoundWave> MineArm;
+	UPROPERTY() TObjectPtr<USoundWave> MineTrip;
+	UPROPERTY() TObjectPtr<USoundWave> Stim;
+	UPROPERTY() TArray<TObjectPtr<USoundWave>> Splashes;
 	UPROPERTY() TArray<TObjectPtr<USoundWave>> Explosions;
 	UPROPERTY() TArray<TObjectPtr<USoundWave>> GrenadeBounce;
 	UPROPERTY() TObjectPtr<USoundWave> ExplosionFar;

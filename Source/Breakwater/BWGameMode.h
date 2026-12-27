@@ -7,6 +7,7 @@
 #include "BWGameMode.generated.h"
 
 class ABWCharacter;
+class ABWFire;
 class ABWGrenade;
 class ABWQuad;
 class ABWYard;
@@ -67,12 +68,17 @@ public:
 	const TArray<TObjectPtr<ABWQuad>>& GetQuads() const { return Quads; }
 	/** Every grenade that has left a hand and not gone off yet. */
 	const TArray<TObjectPtr<ABWGrenade>>& GetGrenades() const { return Grenades; }
+	/** Patches of burning petrol. */
+	const TArray<TObjectPtr<ABWFire>>& GetFires() const { return Fires; }
 
 	// ---- Reports from characters
 	void ReportHit(ABWCharacter* Shooter, ABWCharacter* Victim, bool bKilled, bool bHeadshot);
 	void ReportKill(ABWCharacter* Killer, ABWCharacter* Victim, bool bHeadshot, EBWCause Cause);
 	void ReportNoise(ABWCharacter* Source, const FVector& Location, float Radius);
 	void GrenadeOut(ABWGrenade* Grenade, bool bLive);
+	void FireOut(ABWFire* Fire, bool bLive);
+	/** Somebody has been blinded or stunned. */
+	void ReportDazed(ABWCharacter* Victim, ABWCharacter* By);
 	void ReportBulletPath(ABWCharacter* Shooter, const FVector& From, const FVector& To);
 
 private:
@@ -96,6 +102,7 @@ private:
 	UPROPERTY() TObjectPtr<ABWYard> Yard;
 	UPROPERTY() TArray<TObjectPtr<ABWQuad>> Quads;
 	UPROPERTY() TArray<TObjectPtr<ABWGrenade>> Grenades;
+	UPROPERTY() TArray<TObjectPtr<ABWFire>> Fires;
 
 	TArray<FPendingSpawn> Pending;
 	TArray<float> SpawnLastUsed;

@@ -32,6 +32,7 @@ void ABWBotController::OnPossess(APawn* InPawn)
 	FleeUntil = 0.f;
 	NoticedGrenade = -1.f;
 	NextGrenade = Now + FMath::FRandRange(4.f, 14.f);
+	NextQuiet = Now + FMath::FRandRange(2.f, 10.f);
 }
 
 // ---------------------------------------------------------------- senses
@@ -68,6 +69,11 @@ void ABWBotController::Look()
 	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
 	if (!Mode) { return; }
 	const float Now = GetWorld()->GetTimeSeconds();
+	if (Body->GetBlindness() > 0.3f)
+	{
+		for (FSighting& S : Memory) { S.bVisible = false; }
+		return;
+	}
 	Memory.RemoveAll([Now](const FSighting& S) { return !S.Who.IsValid() || !S.Who->IsAlive() || Now - S.LastSeen > 12.f; });
 
 	for (ABWCharacter* Other : Mode->GetFighters())
@@ -133,6 +139,23 @@ void ABWBotController::OnShotBy(ABWCharacter* Attacker)
 		SetPlan(EPlan::Fight);
 	}
 	NextThink = FMath::Min(NextThink, Now + 0.1f);
+}
+
+void ABWBotController::OnDazed(ABWCharacter* By)
+{
+	if (!Body || !Body->IsAlive()) { return; }
+	const float Now = GetWorld()->GetTimeSeconds();
+	const float Spread = Skill().AimError * 2.5f + 6.f;
+	AimOffset = FVector2D(FMath::FRandRange(-Spread, Spread), FMath::FRandRange(-Spread, Spread) * 0.6f);
+	OnTargetTime = 0.f;
+	Body->SetTrigger(false);
+	if (By && By != Body && FMath::FRand() < 0.5f)
+	{
+		// Knows roughly where it came from, and somebody will follow it in.
+		Curiosity = By->GetActorLocation() + FMath::VRand() * FVector(350.f, 350.f, 0.f);
+		if (Plan == EPlan::Roam) { SetPlan(EPlan::Investigate); }
+	}
+	NextThink = Now + 0.3f;
 }
 
 void ABWBotController::ChooseTarget()
@@ -240,13 +263,28 @@ bool ABWBotController::FleeGrenades()
 	const float Now = GetWorld()->GetTimeSeconds();
 	const FVector Me = Body->GetActorLocation();
 	const ABWGrenade* Threat = nullptr;
+	FVector Bang = Me;
 	for (const ABWGrenade* Grenade : Mode->GetGrenades())
 	{
-		if (!Grenade || (Grenade->GetThrower() && Grenade->GetThrower() != Body && !Body->IsEnemyOf(Grenade->GetThrower()))) { continue; }
+		if (!Grenade || Grenade->IsPlanted() || (Grenade->GetThrower() && Grenade->GetThrower() != Body && !Body->IsEnemyOf(Grenade->GetThrower()))) { continue; }
 		const FVector At = Grenade->GetActorLocation();
-		if (FVector::Dist(At, Me) < 720.f && HasLine(Body->GetEyeLocation(), At + FVector(0.f, 0.f, 6.f))) { Threat = Grenade; }
+		if (FVector::Dist(At, Me) < 720.f && HasLine(Body->GetEyeLocation(), At + FVector(0.f, 0.f, 6.f)))
+		{
+			Threat = Grenade;
+			Bang = At;
+		}
 	}
-	if (!Threat)
+	bool bHot = Threat != nullptr;
+	for (const ABWFire* Fire : Mode->GetFires())
+	{
+		if (Fire && (!Fire->GetThrower() || Fire->GetThrower() == Body || Body->IsEnemyOf(Fire->GetThrower())) && Fire->Covers(Me - FVector(0.f, 0.f, 88.f), 45.f))
+		{
+			bHot = true;
+			Bang = Fire->GetActorLocation();
+			NoticedGrenade = FMath::Min(NoticedGrenade < 0.f ? Now : NoticedGrenade, Now - 0.25f);		// nobody needs long to notice being on fire
+		}
+	}
+	if (!bHot)
 	{
 		NoticedGrenade = -1.f;
 		return Now < FleeUntil;
@@ -254,7 +292,6 @@ bool ABWBotController::FleeGrenades()
 	if (NoticedGrenade < 0.f) { NoticedGrenade = Now; }
 	if (Now - NoticedGrenade < Skill().ReactionTime * 1.6f || Now < FleeUntil) { return Now < FleeUntil; }
 
-	const FVector Bang = Threat->GetActorLocation();
 	FVector Best = Me;
 	float BestScore = -TNumericLimits<float>::Max();
 	for (int32 i = 0; i < 14; ++i)
@@ -277,8 +314,19 @@ bool ABWBotController::FleeGrenades()
 bool ABWBotController::TryGrenade(const FSighting& Seen)
 {
 	const float Now = GetWorld()->GetTimeSeconds();
-	if (Now < NextGrenade || Body->GetGrenades() <= 0 || Body->IsThrowing() || Body->IsReloading() || Body->IsProtected()) { return false; }
+	if (Now < NextGrenade || Body->IsThrowing() || Body->IsReloading() || Body->IsProtected() || Body->GetStun() > 0.2f || Body->GetBlindness() > 0.2f) { return false; }
 	NextGrenade = Now + 1.2f;
+	// A flash or a stun first if there is one, half the time. Mines and stims aren't for throwing at people.
+	auto Throwable = [this](int32 Slot)
+	{
+		const EBWGearStyle Style = FBWData::Gear(Body->GetGear(Slot)).Style;
+		return Body->GetGearLeft(Slot) > 0 && Style != EBWGearStyle::Planted && Style != EBWGearStyle::Self;
+	};
+	const bool bSoft = Throwable(BWSlot::Tactical);
+	const bool bHard = Throwable(BWSlot::Lethal);
+	if (!bSoft && !bHard) { return false; }
+	const int32 Slot = bSoft && (!bHard || FMath::FRand() < 0.5f) ? BWSlot::Tactical : BWSlot::Lethal;
+	const float Hardest = FBWData::Gear(Body->GetGear(Slot)).ThrowSpeed;
 	const FVector Me = Body->GetActorLocation();
 	const float Distance = FVector::Dist2D(Me, Seen.LastPlace);
 	// Someone behind cover is what grenades are for. In the open a gun is quicker.
@@ -290,10 +338,10 @@ bool ABWBotController::TryGrenade(const FSighting& Seen)
 	}
 
 	const float Miss = 40.f + Skill().AimFloor * 90.f;
-	const FVector Target = Seen.LastPlace + FVector(FMath::FRandRange(-Miss, Miss), FMath::FRandRange(-Miss, Miss), -80.f);
+	const FVector Mark = Seen.LastPlace + FVector(FMath::FRandRange(-Miss, Miss), FMath::FRandRange(-Miss, Miss), -80.f);
 	const FVector From = Body->GetEyeLocation();
 	FVector Velocity;
-	if (!ABWGrenade::Aim(From, Target, FMath::Clamp(Distance * 0.55f + 620.f, 1000.f, ABWCharacter::ThrowSpeed), Velocity) && !ABWGrenade::Aim(From, Target, ABWCharacter::ThrowSpeed, Velocity)) { return false; }
+	if (!ABWGrenade::Aim(From, Mark, FMath::Clamp(Distance * 0.55f + 620.f, 1000.f, Hardest), Velocity) && !ABWGrenade::Aim(From, Mark, Hardest, Velocity)) { return false; }
 
 	// Follow the arc first: bouncing it off a wall straight back is embarrassing.
 	FVector At = From;
@@ -303,16 +351,47 @@ bool ABWBotController::TryGrenade(const FSighting& Seen)
 		const FVector Next = At + V * 0.07f;
 		if (!HasLine(At, Next))
 		{
-			if (FVector::Dist2D(At, Target) > 320.f) { return false; }
+			if (FVector::Dist2D(At, Mark) > 320.f) { return false; }
 			break;
 		}
 		V.Z -= ABWGrenade::Gravity * 0.07f;
 		At = Next;
 	}
 	Body->SetTrigger(false);
-	Body->ThrowGrenade(Velocity);
+	Body->ThrowGear(Slot, Velocity);
 	NextGrenade = Now + FMath::FRandRange(9.f, 22.f);
 	return true;
+}
+
+bool ABWBotController::TryQuietGear()
+{
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (Now < NextQuiet || Body->IsThrowing() || Body->IsReloading()) { return false; }
+	NextQuiet = Now + 0.8f;
+	const FSighting* Seen = Target.IsValid() ? FindSighting(Target.Get()) : nullptr;
+	if (Seen && Seen->bVisible) { return false; }
+	if (Body->GetGear(BWSlot::Tactical) == EBWGear::Stim && Body->GetGearLeft(BWSlot::Tactical) > 0 && Body->GetHealthFraction() < 0.55f)
+	{
+		Body->ThrowGear(BWSlot::Tactical, FVector::UpVector);
+		NextQuiet = Now + 5.f;
+		return true;
+	}
+	if (Body->GetGear(BWSlot::Lethal) == EBWGear::Mine && Body->GetGearLeft(BWSlot::Lethal) > 0 && Plan != EPlan::Fight && FMath::FRand() < 0.09f)
+	{
+		// Only somewhere people will actually walk: a doorway, an alley, the foot of some stairs.
+		const FVector Me = Body->GetActorLocation();
+		int32 Close = 0;
+		for (int32 i = 0; i < 8; ++i)
+		{
+			const float A = UE_TWO_PI * i / 8.f;
+			Close += HasLine(Me, Me + FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * 230.f) ? 0 : 1;
+		}
+		if (Close < 3 || Close > 6) { return false; }
+		Body->ThrowGear(BWSlot::Lethal, Body->GetActorForwardVector() * 150.f + FVector(0.f, 0.f, 40.f));
+		NextQuiet = Now + FMath::FRandRange(12.f, 25.f);
+		return true;
+	}
+	return false;
 }
 
 void ABWBotController::Think()
@@ -323,6 +402,14 @@ void ABWBotController::Think()
 	if (!Grid || !Yard) { return; }
 	ChooseTarget();
 	if (FleeGrenades()) { return; }
+	if (Body->GetBlindness() > 0.3f && Path.Num() == 0 && Now - PlanStarted > 0.6f)
+	{
+		// Can't see a thing: get out of the way.
+		FVector Aside;
+		if (Grid->RandomNear(Body->GetActorLocation(), 150.f, 500.f, Aside)) { GoTo(Aside, false); }
+		return;
+	}
+	if (TryQuietGear()) { return; }
 
 	const FSighting* Seen = Target.IsValid() ? FindSighting(Target.Get()) : nullptr;
 	const bool bVisible = Seen && Seen->bVisible;
@@ -383,7 +470,7 @@ void ABWBotController::Think()
 		{
 			const FVector Ahead = Seen->LastPlace + Seen->LastVelocity * 0.8f;
 			FVector P;
-			if (FVector::Dist2D(Body->GetActorLocation(), Ahead) > 250.f) { GoTo(Ahead, FMath::FRand() < Skill().Aggression); }
+			if (FVector::Dist2D(Body->GetActorLocation(), Ahead) > 250.f || FMath::Abs(Body->GetActorLocation().Z - Ahead.Z) > 160.f) { GoTo(Ahead, FMath::FRand() < Skill().Aggression); }
 			else if (Grid->RandomNear(Ahead, 200.f, 900.f, P)) { GoTo(P, false); }
 		}
 		break;
@@ -396,7 +483,7 @@ void ABWBotController::Think()
 		}
 		if (Path.Num() == 0)
 		{
-			if (FVector::Dist2D(Body->GetActorLocation(), Curiosity) < 350.f || Now - PlanStarted > 10.f)
+			if ((FVector::Dist2D(Body->GetActorLocation(), Curiosity) < 350.f && FMath::Abs(Body->GetActorLocation().Z - Curiosity.Z) < 200.f) || Now - PlanStarted > 10.f)
 			{
 				SetPlan(EPlan::Roam);
 				PauseUntil = Now + FMath::FRandRange(0.4f, 1.4f);
@@ -422,7 +509,8 @@ void ABWBotController::Think()
 			{
 				const float Distance = FVector::Dist2D(Spot, Body->GetActorLocation());
 				float Score = FMath::FRandRange(0.f, 1800.f) - Distance * 0.25f;
-				if (Distance < 700.f) { Score -= 2500.f; }
+				const float Climb = FMath::Abs(Spot.Z + 90.f - Body->GetActorLocation().Z);
+				if (Distance < 700.f) { Score -= Climb > 180.f ? 300.f : 2500.f; }
 				for (const ABWCharacter* Other : Mode->GetFighters())
 				{
 					if (Other && Other != Body && Other->IsAlive() && !Other->IsPlayerControlled() && FVector::Dist2D(Other->GetActorLocation(), Spot) < 700.f) { Score -= 350.f; }
@@ -517,7 +605,8 @@ void ABWBotController::Steer(float DeltaSeconds)
 		return;
 	}
 	const FVector Me = Body->GetActorLocation();
-	while (Path.IsValidIndex(PathIndex) && FVector::Dist2D(Me, Path[PathIndex]) < ArriveDistance) { ++PathIndex; }
+	auto Reached = [&Me](const FVector& P) { return FVector::Dist2D(Me, P) < ArriveDistance && FMath::Abs(Me.Z - 90.f - P.Z) < 110.f; };
+	while (Path.IsValidIndex(PathIndex) && Reached(Path[PathIndex])) { ++PathIndex; }
 	if (!Path.IsValidIndex(PathIndex))
 	{
 		Path.Reset();
@@ -555,6 +644,24 @@ void ABWBotController::Steer(float DeltaSeconds)
 	}
 	Direction = Direction.GetSafeNormal2D();
 	DodgeQuads(Direction);
+	// Go round a fire rather than through it.
+	if (const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>())
+	{
+		for (const ABWFire* Fire : Mode->GetFires())
+		{
+			const FVector Feet = Me - FVector(0.f, 0.f, 88.f);
+			if (!Fire || Fire->Covers(Feet, 0.f) || !Fire->Covers(Feet + Direction * 90.f, 20.f)) { continue; }
+			const FVector Out = (Me - Fire->GetActorLocation()).GetSafeNormal2D();
+			const FVector Round = FVector::CrossProduct(FVector::UpVector, Out);
+			const FVector Side = Round * (Direction.Dot(Round) >= 0.f ? 1.f : -1.f);
+			if (Fire->Covers(Feet + Side * 90.f, 0.f) || !HasLine(Me, Me + Side * 90.f))
+			{
+				LastProgressTime = Now;		// no way past, so wait for it to burn out
+				return;
+			}
+			Direction = (Side + Out * 0.25f).GetSafeNormal2D();
+		}
+	}
 	Body->SetWantsSprint(bPathSprint && !Body->IsReloading() && (!Target.IsValid() || Plan == EPlan::Retreat || Now < FleeUntil));
 	Body->AddMovementInput(Direction, 1.f);
 }
@@ -566,7 +673,7 @@ void ABWBotController::Aim(float DeltaSeconds)
 	const FVector Eye = Body->GetEyeLocation();
 	const FRotator Current = GetControlRotation();
 	FRotator Wanted = Current;
-	float Turn = S.TurnRate;
+	float Turn = S.TurnRate * (1.f - 0.65f * Body->GetStun());
 
 	const FSighting* Seen = Target.IsValid() ? FindSighting(Target.Get()) : nullptr;
 	const bool bRunningAway = Plan == EPlan::Retreat && Body->WantsSprint();
@@ -632,7 +739,7 @@ void ABWBotController::Shoot(float DeltaSeconds)
 {
 	const float Now = GetWorld()->GetTimeSeconds();
 	const FSighting* Seen = Target.IsValid() ? FindSighting(Target.Get()) : nullptr;
-	const bool bCanShoot = Seen && Seen->bVisible && !Body->IsReloading() && !Body->IsSprinting() && !Body->IsThrowing();
+	const bool bCanShoot = Seen && Seen->bVisible && Body->GetBlindness() < 0.3f && !Body->IsReloading() && !Body->IsSprinting() && !Body->IsThrowing();
 	const FVector To = Seen ? Target->GetChestLocation() - Body->GetEyeLocation() : FVector::ForwardVector;
 	const float Distance = To.Size();
 	Body->SetAiming(bCanShoot && Distance > 550.f);

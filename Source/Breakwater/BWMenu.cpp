@@ -108,6 +108,8 @@ void SBWMenu::Build()
 		};
 		Option(TEXT("Weapon"), TEXT(""), [S] { return FString(FBWData::Weapon(S->Loadout).DisplayName); }, [S, Step](int32 Way) { Step(S->Loadout, S->Sidearm, Way); });
 		Option(TEXT("Second weapon"), TEXT(""), [S] { return FString(FBWData::Weapon(S->Sidearm).DisplayName); }, [S, Step](int32 Way) { Step(S->Sidearm, S->Loadout, Way); });
+		Option(TEXT("Lethal"), TEXT(""), [S] { return FString(FBWData::Gear(S->Lethal).DisplayName); }, [S](int32 Way) { S->Lethal = FBWData::NextGear(S->Lethal, Way); });
+		Option(TEXT("Tactical"), TEXT(""), [S] { return FString(FBWData::Gear(S->Tactical).DisplayName); }, [S](int32 Way) { S->Tactical = FBWData::NextGear(S->Tactical, Way); });
 	};
 
 	switch (Page)
@@ -349,7 +351,8 @@ void SBWMenu::PaintControls(FBWDraw& D) const
 		{ TEXT("Reload"), TEXT("R"), TEXT("X") },
 		{ TEXT("Swap between your two guns"), TEXT("Q or mouse wheel"), TEXT("Y") },
 		{ TEXT("Pick any gun"), TEXT("1 to 8"), TEXT("In the pause menu") },
-		{ TEXT("Grenade: hold to cook, let go to throw"), TEXT("G"), TEXT("RB") },
+		{ TEXT("Lethal: hold a frag to cook it"), TEXT("G"), TEXT("RB") },
+		{ TEXT("Tactical"), TEXT("E"), TEXT("LB") },
 		{ TEXT("Sprint"), TEXT("Left Shift (hold)"), TEXT("Click left stick") },
 		{ TEXT("Crouch, or slide from a sprint"), TEXT("C or Left Ctrl"), TEXT("B") },
 		{ TEXT("Jump"), TEXT("Space"), TEXT("A") },
@@ -365,11 +368,11 @@ void SBWMenu::PaintControls(FBWDraw& D) const
 	D.Text(TEXT("CONTROLLER"), X + 800.f, Y - 34.f, 18.f, Dim, 0.f, false);
 	for (const TCHAR* const (&Row)[3] : Rows)
 	{
-		D.Rect(X, Y, 1080.f, 39.f, FLinearColor(0.012f, 0.014f, 0.016f, 0.72f));
+		D.Rect(X, Y, 1080.f, 37.f, FLinearColor(0.012f, 0.014f, 0.016f, 0.72f));
 		D.Text(Row[0], X + 18.f, Y + 5.f, 23.f, White, 0.f, false);
 		D.Text(Row[1], X + 480.f, Y + 5.f, 23.f, White);
 		D.Text(Row[2], X + 800.f, Y + 5.f, 23.f, White);
-		Y += 43.f;
+		Y += 41.f;
 	}
 }
 
@@ -485,6 +488,8 @@ int32 SBWMenu::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry
 		const UBWSettings* S = UBWSettings::Get();
 		if (S && Items[Selected].Label == TEXT("Weapon")) { Hint = FBWData::Weapon(S->Loadout).Description; }
 		else if (S && Items[Selected].Label == TEXT("Second weapon")) { Hint = FBWData::Weapon(S->Sidearm).Description; }
+		else if (S && Items[Selected].Label == TEXT("Lethal")) { Hint = FBWData::Gear(S->Lethal).Description; }
+		else if (S && Items[Selected].Label == TEXT("Tactical")) { Hint = FBWData::Gear(S->Tactical).Description; }
 		D.Text(Hint, ListLeft, 962.f, 23.f, Dim, 0.f, false);
 	}
 	D.Text(bGamepad || Player->IsUsingGamepad() ? TEXT("A  Select      B  Back      D-pad  Change") : TEXT("Enter  Select      Esc  Back      Left / Right  Change"), ListLeft, 1006.f, 19.f, FLinearColor(0.42f, 0.44f, 0.44f, 1.f), 0.f, false);

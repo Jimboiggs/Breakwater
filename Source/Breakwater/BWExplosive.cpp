@@ -3,11 +3,13 @@
 #include "BWCharacter.h"
 #include "BWEffects.h"
 #include "BWGameMode.h"
+#include "BWGrenade.h"
 #include "BWPlayerController.h"
 #include "CollisionQueryParams.h"
 #include "Components/AudioComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
+#include "GameFramework/Controller.h"
 #include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInterface.h"
@@ -66,6 +68,70 @@ void BWBlast::Detonate(UWorld* World, const FVector& At, ABWCharacter* Who, EBWC
 		const float Distance = FMath::Sqrt((float)It->GetComponentsBoundingBox().ComputeSquaredDistanceToPoint(At));
 		if (Distance < Reach * 0.75f) { It->Damage(FMath::GetMappedRangeValueClamped(FVector2D(160.f * Scale, Reach * 0.75f), FVector2D(700.f, 90.f), Distance), Who); }
 	}
+
+	// Mines and sticky charges nearby go with it.
+	const TArray<TObjectPtr<ABWGrenade>> Loose = Mode->GetGrenades();
+	for (ABWGrenade* Other : Loose)
+	{
+		if (Other && Other != Source && FVector::Dist(Other->GetActorLocation(), At) < Deadly * 1.2f) { Other->SetOff(nullptr, FMath::FRandRange(0.05f, 0.2f)); }
+	}
+}
+
+/** Everyone a flash or stun grenade can touch: enemies, and whoever threw it. */
+static void ForEachTouched(UWorld* World, const FVector& At, ABWCharacter* Who, const AActor* Source, float Reach, TFunctionRef<void(ABWCharacter*, float)> Do)
+{
+	ABWGameMode* Mode = World ? World->GetAuthGameMode<ABWGameMode>() : nullptr;
+	if (!Mode) { return; }
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(BWTouch), false, Source);
+	const FCollisionObjectQueryParams Solid(ECC_TO_BITFIELD(ECC_WorldStatic) | ECC_TO_BITFIELD(ECC_WorldDynamic));
+	FHitResult Wall;
+	const FVector Centre = At + FVector(0.f, 0.f, 12.f);
+	for (ABWCharacter* Victim : Mode->GetFighters())
+	{
+		if (!Victim || !Victim->IsAlive() || Victim->IsProtected()) { continue; }
+		if (Who && Victim != Who && !Victim->IsEnemyOf(Who)) { continue; }
+		const float Distance = FVector::Dist(Victim->GetEyeLocation(), At);
+		if (Distance > Reach) { continue; }
+		if (World->LineTraceSingleByObjectType(Wall, Centre, Victim->GetEyeLocation(), Solid, Params) && World->LineTraceSingleByObjectType(Wall, Centre, Victim->GetChestLocation(), Solid, Params)) { continue; }
+		Do(Victim, Distance);
+	}
+}
+
+/** Lets the player know a flash or stun grenade caught somebody. */
+static void TellThrower(ABWCharacter* Who, const ABWCharacter* Victim)
+{
+	if (Victim == Who) { return; }
+	if (ABWPlayerController* Player = Who ? Cast<ABWPlayerController>(Who->GetController()) : nullptr) { Player->OnLandedHit(false, false); }
+}
+
+void BWBlast::Blind(UWorld* World, const FVector& At, ABWCharacter* Who, const AActor* Source)
+{
+	if (ABWEffects* Effects = ABWEffects::Get(World)) { Effects->WhiteFlash(At); }
+	if (const UBWAssets* Assets = UBWAssets::Get(World)) { Assets->PlayAt(World, Assets->FlashBang, At, 1.f, 1.f, true); }
+	if (ABWGameMode* Mode = World ? World->GetAuthGameMode<ABWGameMode>() : nullptr) { Mode->ReportNoise(Who, At, 4000.f); }
+	ForEachTouched(World, At, Who, Source, 1900.f, [&](ABWCharacter* Victim, float Distance)
+	{
+		const FVector View = Victim->GetController() ? Victim->GetController()->GetControlRotation().Vector() : Victim->GetActorForwardVector();
+		const float Facing = View.Dot((At - Victim->GetEyeLocation()).GetSafeNormal());
+		const float Eyes = Facing > 0.35f ? 1.f : FMath::GetMappedRangeValueClamped(FVector2D(-0.4f, 0.35f), FVector2D(0.22f, 1.f), Facing);
+		const float Strength = Eyes * FMath::GetMappedRangeValueClamped(FVector2D(350.f, 1900.f), FVector2D(1.f, 0.3f), Distance);
+		if (Strength < 0.12f) { return; }
+		Victim->Blind(0.7f + 3.4f * Strength, Who);
+		TellThrower(Who, Victim);
+	});
+}
+
+void BWBlast::Stun(UWorld* World, const FVector& At, ABWCharacter* Who, const AActor* Source)
+{
+	if (ABWEffects* Effects = ABWEffects::Get(World)) { Effects->Thump(At); }
+	if (const UBWAssets* Assets = UBWAssets::Get(World)) { Assets->PlayAt(World, Assets->StunBang, At, 1.f, 1.f, true); }
+	if (ABWGameMode* Mode = World ? World->GetAuthGameMode<ABWGameMode>() : nullptr) { Mode->ReportNoise(Who, At, 4000.f); }
+	if (ABWPlayerController* Player = World ? Cast<ABWPlayerController>(World->GetFirstPlayerController()) : nullptr) { Player->OnBlast(At, 0.5f); }
+	ForEachTouched(World, At, Who, Source, 850.f, [&](ABWCharacter* Victim, float Distance)
+	{
+		Victim->Stun(FMath::GetMappedRangeValueClamped(FVector2D(250.f, 850.f), FVector2D(4.4f, 2.f), Distance), Who);
+		TellThrower(Who, Victim);
+	});
 }
 
 // ---------------------------------------------------------------- burning and blowing up

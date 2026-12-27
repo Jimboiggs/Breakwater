@@ -67,7 +67,7 @@ void ABWPlayerCharacter::BeginPlay()
 	if (const UBWAssets* Content = UBWAssets::Get(this))
 	{
 		Arms->SetSkeletalMesh(Content->Arms);
-		ViewGrenade->SetStaticMesh(Content->Grenade);
+		ViewGrenade->SetStaticMesh(Content->GearMesh(EBWGear::Frag));
 	}
 	Super::BeginPlay();
 	EyeHeight = BaseEyeHeight;
@@ -142,6 +142,7 @@ void ABWPlayerCharacter::OnThrowStarted()
 	bArmsThrowing = true;
 	Arms->PlayAnimation(Clip, false);
 	Arms->SetPlayRate(0.f);			// the motion is stepped by hand, because it waits while you hold the button
+	ViewGrenade->SetStaticMesh(Assets->GearMesh(GetGearInHand()));
 	ViewGrenade->SetVisibility(true);
 }
 
@@ -149,6 +150,28 @@ void ABWPlayerCharacter::OnThrowEnded()
 {
 	ViewGrenade->SetVisibility(false);
 	if (bArmsThrowing) { RestArms(); }
+}
+
+void ABWPlayerCharacter::OnBlinded(float Seconds)
+{
+	if (Assets && Seconds > 1.2f) { Assets->Play2D(this, Assets->Ringing, FMath::GetMappedRangeValueClamped(FVector2D(1.2f, 4.f), FVector2D(0.35f, 0.9f), Seconds)); }
+	if (ABWPlayerController* Player = Cast<ABWPlayerController>(GetController())) { Player->Rumble(0.5f, 0.3f); }
+}
+
+void ABWPlayerCharacter::OnStunned(float Seconds)
+{
+	if (Assets) { Assets->Play2D(this, Assets->Ringing, 0.45f, 0.72f); }
+	if (ABWPlayerController* Player = Cast<ABWPlayerController>(GetController())) { Player->Rumble(0.8f, 0.5f); }
+}
+
+void ABWPlayerCharacter::OnStimmed()
+{
+	StimFlash = 1.f;
+}
+
+void ABWPlayerCharacter::OnStuck(ABWCharacter* By)
+{
+	StuckTime = GetWorld()->GetTimeSeconds();
 }
 
 void ABWPlayerCharacter::OnReloadStarted(bool bEmpty)
@@ -273,7 +296,8 @@ void ABWPlayerCharacter::Tick(float DeltaSeconds)
 	SlideAlpha = FMath::FInterpConstantTo(SlideAlpha, IsSliding() ? 1.f : 0.f, DeltaSeconds, 6.f);
 	EquipAlpha = FMath::FInterpConstantTo(EquipAlpha, 1.f, DeltaSeconds, 2.4f);
 	DamageFlash = FMath::FInterpTo(DamageFlash, 0.f, DeltaSeconds, 3.f);
-	Trauma = FMath::Max(0.f, Trauma - DeltaSeconds * 1.15f);
+	StimFlash = FMath::FInterpTo(StimFlash, 0.f, DeltaSeconds, 1.6f);
+	Trauma = FMath::Max(FMath::Max(0.f, Trauma - DeltaSeconds * 1.15f), GetStun() * 0.36f);
 
 	if (bArmsReloading && GetWorld()->GetTimeSeconds() >= ReloadArmsUntil)
 	{
@@ -282,7 +306,7 @@ void ABWPlayerCharacter::Tick(float DeltaSeconds)
 	if (bArmsThrowing && IsThrowing() && Assets && Assets->Weapon(Weapon).ArmsThrow)
 	{
 		Arms->SetPosition(GetThrowPhase() * Assets->Weapon(Weapon).ArmsThrow->GetPlayLength() * 0.999f, false);
-		if (bThrown && ViewGrenade->IsVisible()) { ViewGrenade->SetVisibility(false); }
+		if (bThrown && ViewGrenade->IsVisible() && FBWData::Gear(GetGearInHand()).Style != EBWGearStyle::Self) { ViewGrenade->SetVisibility(false); }
 	}
 	if (bArmsCycling)
 	{

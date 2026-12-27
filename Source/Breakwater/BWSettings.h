@@ -89,6 +89,8 @@ public:
 	UPROPERTY(Config) EBWDifficulty Difficulty;
 	UPROPERTY(Config) EBWWeapon Loadout;
 	UPROPERTY(Config) EBWWeapon Sidearm;
+	UPROPERTY(Config) EBWGear Lethal;
+	UPROPERTY(Config) EBWGear Tactical;
 	UPROPERTY(Config) EBWMode Mode;
 	UPROPERTY(Config) int32 Map;
 	UPROPERTY(Config) int32 BotCount;

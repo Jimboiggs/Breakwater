@@ -27,6 +27,11 @@ public:
 	float GetCurrentFOV() const;
 	bool IsScopedIn() const { return GetSpec().bScoped && AimAlpha > 0.86f; }
 	float GetDamageFlash() const { return DamageFlash; }
+	/** 1 just after a stim goes in, fading out. */
+	float GetStimFlash() const { return StimFlash; }
+	/** World time a charge was last stuck to you. */
+	float GetStuckTime() const { return StuckTime; }
+	virtual void OnStuck(ABWCharacter* By) override;
 	/** Rattles the view. 1 is an explosion right next to you. */
 	void AddShake(float Amount) { Trauma = FMath::Min(1.f, Trauma + Amount); }
 
@@ -39,6 +44,9 @@ protected:
 	virtual void OnReloadStarted(bool bEmpty) override;
 	virtual void OnThrowStarted() override;
 	virtual void OnThrowEnded() override;
+	virtual void OnBlinded(float Seconds) override;
+	virtual void OnStunned(float Seconds) override;
+	virtual void OnStimmed() override;
 	virtual void OnHealthChanged(float Delta, const FVector& From) override;
 	virtual void OnDied(ABWCharacter* Killer) override;
 	virtual void Landed(const FHitResult& Hit) override;
@@ -67,6 +75,8 @@ private:
 	float LandDip = 0.f;
 	float LandVelocity = 0.f;
 	float DamageFlash = 0.f;
+	float StimFlash = 0.f;
+	float StuckTime = -100.f;
 	float ReloadArmsUntil = 0.f;
 	bool bArmsReloading = false;
 	bool bArmsCycling = false;

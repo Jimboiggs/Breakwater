@@ -79,22 +79,39 @@ public:
 	float GetReloadAlpha() const;
 	virtual float GetSpread() const;
 
-	// ---- Grenades. The fuse starts when the pin comes out, so holding on to one is a gamble.
-	void PressGrenade();
-	void ReleaseGrenade();
+	// ---- Equipment. A frag's fuse starts when the pin comes out, so holding on to one is a gamble.
+	/** Fills both pockets. Kinds only changes what is in them and never adds more. */
+	void SetGear(EBWGear Lethal, EBWGear Tactical, bool bRefill);
+	void PressGear(int32 Slot);
+	void ReleaseGear(int32 Slot);
 	/** For bots: throws with this exact velocity after winding up. */
-	void ThrowGrenade(const FVector& Velocity);
-	int32 GetGrenades() const { return Grenades; }
+	void ThrowGear(int32 Slot, const FVector& Velocity);
+	EBWGear GetGear(int32 Slot) const { return Gear[Slot]; }
+	int32 GetGearLeft(int32 Slot) const { return GearLeft[Slot]; }
+	/** What is in the left hand right now. Only means something while IsThrowing. */
+	EBWGear GetGearInHand() const { return Gear[HandSlot]; }
 	/** 0 to 1 through the throwing motion. It waits at HoldPhase while the button is down. */
 	float GetThrowPhase() const { return ThrowPhase; }
 	/** Seconds the fuse has been burning in your hand. */
-	float GetCookTime() const { return IsThrowing() && !bThrown ? FMath::Max(0.f, Clock() - ThrowStart - PinTime) : 0.f; }
-	static constexpr int32 MaxGrenades = 2;
-	static constexpr float ThrowSpeed = 1650.f;
+	float GetCookTime() const { return IsThrowing() && !bThrown && FBWData::Gear(GetGearInHand()).bCook ? FMath::Max(0.f, Clock() - ThrowStart - PinTime) : 0.f; }
 	static constexpr float HoldPhase = 0.35f;
 	static constexpr float TossPhase = 0.50f;		// where in the motion it leaves the hand
 	static constexpr float PinTime = 0.30f;
 	static constexpr float TossTime = 0.60f;
+	static constexpr float JabTime = 0.62f;			// using a stim
+
+	// ---- What equipment does to people
+	void Blind(float Seconds, ABWCharacter* By);
+	void Stun(float Seconds, ABWCharacter* By);
+	/** 0 to 1: how little you can see. */
+	float GetBlindness() const;
+	/** 0 to 1: how slow and clumsy you are. */
+	float GetStun() const;
+	bool IsStimmed() const { return Clock() < StimUntil; }
+	/** A sticky charge has landed on you. */
+	virtual void OnStuck(ABWCharacter* By) {}
+	/** Dead at once, no questions asked: over the side, into the sea. */
+	void Perish(EBWCause Cause);
 
 	// ---- Damage
 	void ReceiveHit(float Damage, EBWHitZone Zone, ABWCharacter* Shooter, const FHitResult& Hit, const FVector& Direction, EBWCause Cause = EBWCause::Bullet);
@@ -113,6 +130,9 @@ protected:
 	virtual void OnReloadStarted(bool bEmpty) {}
 	virtual void OnThrowStarted() {}
 	virtual void OnThrowEnded() {}
+	virtual void OnBlinded(float Seconds) {}
+	virtual void OnStunned(float Seconds) {}
+	virtual void OnStimmed() {}
 	virtual void OnHealthChanged(float Delta, const FVector& From) {}
 	virtual void OnDied(ABWCharacter* Killer) {}
 	virtual bool HasInfiniteReserve() const { return false; }
@@ -127,6 +147,8 @@ protected:
 	void UpdateThrow();
 	void EndThrow();
 	void LetGo();
+	void UseStim();
+	void DressHand();
 	void UpdateAction();
 	float Clock() const;
 	/** Where the gun's slide or bolt is right now, relative to the gun. */
@@ -178,7 +200,14 @@ protected:
 	float StepDistance = 0.f;
 	float CycleStart = -100.f;
 	int32 CycleSoundStep = 2;
-	int32 Grenades = MaxGrenades;
+	EBWGear Gear[BWSlot::Count] = { EBWGear::Frag, EBWGear::Flash };
+	int32 GearLeft[BWSlot::Count] = { 0, 0 };
+	int32 HandSlot = BWSlot::Lethal;
+	float BlindFrom = -100.f;
+	float BlindUntil = -100.f;
+	float StunFrom = -100.f;
+	float StunUntil = -100.f;
+	float StimUntil = -100.f;
 	float ThrowStart = -1.f;
 	float TossStart = -1.f;
 	float ThrowPhase = 0.f;

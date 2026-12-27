@@ -14,7 +14,16 @@ A first person shooter against bots, for Unreal Engine 5.9. Everyone comes back 
 
 **Guns.** BR-4 carbine, KR-76 rifle, VK-9 submachine gun, M-20 marksman rifle, HX-60 machine gun, SG-12 pump shotgun, LR-338 bolt-action sniper and P-17 pistol. You carry two, picked in the main menu. All the names are made up.
 
-**Grenades.** You start each life with two. Hold G to cook one, let go to throw. They kill, and they blow up vehicles.
+**Lethal equipment** (G), one kind at a time, picked in the menu:
+- **Frag grenade.** Hold to cook it, let go to throw.
+- **Semtex.** Sticks to walls, vehicles and people, then goes off.
+- **Molotov.** Breaks on impact and burns for seven seconds.
+- **Proximity mine.** Drop it and it waits. Two out at once. Creep past an enemy one and it stays asleep, or shoot it.
+
+**Tactical equipment** (E), picked separately:
+- **Flash grenade.** Blinds anyone looking towards it, you included.
+- **Stun grenade.** Slows people down, feet and hands both.
+- **Stim.** Heals you at once and quickens your step for five seconds.
 
 ## Already set up? Getting an update
 
@@ -52,7 +61,8 @@ If anything stops or shows FAIL, send the file it names back in the chat.
 | Reload | R | X |
 | Swap between your two guns | Q or wheel | Y |
 | Pick any gun | 1 to 8 | Pause menu |
-| Grenade: hold to cook, let go to throw | G | RB |
+| Lethal equipment: hold a frag to cook it | G | RB |
+| Tactical equipment | E | LB |
 | Sprint | Left Shift (hold) | Click left stick |
 | Crouch, or slide from a sprint | C or Left Ctrl | B |
 | Jump | Space | A |

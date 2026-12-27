@@ -76,4 +76,8 @@ namespace BWBlast
 {
 	/** Hurts everyone and everything in reach that isn't behind cover. Scale 1 is a hand grenade. */
 	BREAKWATER_API void Detonate(UWorld* World, const FVector& At, ABWCharacter* Who, EBWCause Cause, float Scale, const AActor* Source);
+	/** White light. Worst for people who are close and looking at it. */
+	BREAKWATER_API void Blind(UWorld* World, const FVector& At, ABWCharacter* Who, const AActor* Source);
+	/** Slows everyone in reach. */
+	BREAKWATER_API void Stun(UWorld* World, const FVector& At, ABWCharacter* Who, const AActor* Source);
 }

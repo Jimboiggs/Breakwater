@@ -37,6 +37,8 @@ public:
 	void SetSkill(EBWDifficulty InDifficulty) { Difficulty = InDifficulty; }
 	void OnNoise(ABWCharacter* Source, const FVector& Location);
 	void OnShotBy(ABWCharacter* Attacker);
+	/** Blinded or stunned. */
+	void OnDazed(ABWCharacter* By);
 	ABWCharacter* GetTarget() const { return Target.Get(); }
 
 	int32 Outfit = 0;
@@ -78,10 +80,12 @@ private:
 	void Aim(float DeltaSeconds);
 	void Shoot(float DeltaSeconds);
 	bool DodgeQuads(FVector& Direction);
-	/** Runs from a grenade it has noticed. */
+	/** Runs from a grenade or a fire it has noticed. */
 	bool FleeGrenades();
-	/** Throws one at someone who is hard to get at with a gun. */
+	/** Throws something at someone who is hard to get at with a gun. */
 	bool TryGrenade(const FSighting& Seen);
+	/** Equipment that isn't thrown at anybody: mines on the way past, a stim when it hurts. */
+	bool TryQuietGear();
 
 	UPROPERTY() TObjectPtr<ABWCharacter> Body;
 	TWeakObjectPtr<ABWCharacter> Target;
@@ -105,6 +109,7 @@ private:
 	float NoticedGrenade = -1.f;
 	float FleeUntil = 0.f;
 	float NextGrenade = 0.f;
+	float NextQuiet = 0.f;
 
 	FVector2D AimOffset = FVector2D::ZeroVector;
 	FVector2D AimDrift = FVector2D::ZeroVector;

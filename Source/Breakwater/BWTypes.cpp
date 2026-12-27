@@ -250,6 +250,75 @@ const FBWModeInfo& FBWData::Mode(EBWMode Mode)
 	return Table[FMath::Clamp<int32>((int32)Mode, 0, UE_ARRAY_COUNT(Table) - 1)];
 }
 
+const FBWGearSpec& FBWData::Gear(EBWGear Gear)
+{
+	static const TArray<FBWGearSpec> Table = []
+	{
+		TArray<FBWGearSpec> T;
+		T.SetNum((int32)EBWGear::Count);
+		auto Row = [&T](EBWGear Which, const TCHAR* Asset, const TCHAR* Name, const TCHAR* About, EBWGearStyle Style, int32 Slot) -> FBWGearSpec&
+		{
+			FBWGearSpec& G = T[(int32)Which];
+			G.AssetName = Asset;
+			G.DisplayName = Name;
+			G.Description = About;
+			G.Style = Style;
+			G.Slot = Slot;
+			return G;
+		};
+		FBWGearSpec& Frag = Row(EBWGear::Frag, TEXT("Grenade"), TEXT("FRAG GRENADE"), TEXT("Four second fuse. Hold it to cook it, but not for too long."), EBWGearStyle::Timed, BWSlot::Lethal);
+		Frag.bCook = true;
+		Frag.BotShare = 1.f;
+		FBWGearSpec& Semtex = Row(EBWGear::Semtex, TEXT("Semtex"), TEXT("SEMTEX"), TEXT("Sticks to walls, vehicles and people, then goes off."), EBWGearStyle::Sticky, BWSlot::Lethal);
+		Semtex.Fuse = 2.1f;
+		Semtex.BotShare = 0.8f;
+		FBWGearSpec& Molotov = Row(EBWGear::Molotov, TEXT("Molotov"), TEXT("MOLOTOV"), TEXT("Breaks on impact and burns for seven seconds. Good for doorways and stairs."), EBWGearStyle::Shatter, BWSlot::Lethal);
+		Molotov.Fuse = 12.f;
+		Molotov.Carried = 1;
+		Molotov.ThrowSpeed = 1450.f;
+		Molotov.BotShare = 0.6f;
+		FBWGearSpec& Mine = Row(EBWGear::Mine, TEXT("Mine"), TEXT("PROXIMITY MINE"), TEXT("Drop it where they will walk. It waits for them. You can have two out at once."), EBWGearStyle::Planted, BWSlot::Lethal);
+		Mine.ThrowSpeed = 430.f;
+		Mine.Lift = 60.f;
+		Mine.BotShare = 0.5f;
+		FBWGearSpec& Flash = Row(EBWGear::Flash, TEXT("Flash"), TEXT("FLASH GRENADE"), TEXT("Blinds anyone looking towards it. That includes you."), EBWGearStyle::Timed, BWSlot::Tactical);
+		Flash.Fuse = 1.5f;
+		Flash.BotShare = 0.9f;
+		FBWGearSpec& Stun = Row(EBWGear::Stun, TEXT("Stun"), TEXT("STUN GRENADE"), TEXT("Slows down everyone near it, feet and hands both."), EBWGearStyle::Timed, BWSlot::Tactical);
+		Stun.Fuse = 1.5f;
+		Stun.BotShare = 0.8f;
+		FBWGearSpec& Stim = Row(EBWGear::Stim, TEXT("Stim"), TEXT("STIM"), TEXT("Heals you at once and quickens your step for five seconds."), EBWGearStyle::Self, BWSlot::Tactical);
+		Stim.BotShare = 1.f;
+		return T;
+	}();
+	return Table[FMath::Clamp((int32)Gear, 0, Table.Num() - 1)];
+}
+
+EBWGear FBWData::NextGear(EBWGear From, int32 Way)
+{
+	const int32 Count = (int32)EBWGear::Count;
+	const int32 Slot = Gear(From).Slot;
+	int32 At = (int32)From;
+	do { At = (At + (Way < 0 ? -1 : 1) + Count) % Count; } while (Gear((EBWGear)At).Slot != Slot);
+	return (EBWGear)At;
+}
+
+EBWGear FBWData::RandomGear(int32 Slot)
+{
+	float Total = 0.f;
+	for (int32 i = 0; i < (int32)EBWGear::Count; ++i) { Total += Gear((EBWGear)i).Slot == Slot ? Gear((EBWGear)i).BotShare : 0.f; }
+	float Roll = FMath::FRand() * Total;
+	EBWGear Last = Slot == BWSlot::Lethal ? EBWGear::Frag : EBWGear::Flash;
+	for (int32 i = 0; i < (int32)EBWGear::Count; ++i)
+	{
+		if (Gear((EBWGear)i).Slot != Slot) { continue; }
+		Last = (EBWGear)i;
+		Roll -= Gear(Last).BotShare;
+		if (Roll <= 0.f) { break; }
+	}
+	return Last;
+}
+
 const TArray<FBWMapInfo>& FBWData::Maps()
 {
 	static const TArray<FBWMapInfo> Table = {

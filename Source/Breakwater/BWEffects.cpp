@@ -15,10 +15,10 @@
 static constexpr int32 GlowCount = 72;
 static constexpr int32 SmokeCount = 150;
 static constexpr int32 BoomCount = 22;
-static constexpr int32 FlameCount = 48;
+static constexpr int32 FlameCount = 64;
 static constexpr int32 ChunkCount = 40;
 static constexpr int32 ScorchCount = 14;
-static constexpr int32 BlastCount = 3;
+static constexpr int32 BlastCount = 4;
 static constexpr int32 FilmFrames = 64;			// both film strips are eight by eight
 static constexpr int32 TracerCount = 32;
 static constexpr int32 CasingCount = 28;
@@ -382,6 +382,7 @@ void ABWEffects::Explosion(const FVector& At, float Scale)
 	{
 		BlastIndex = (BlastIndex + 1) % Blasts.Num();
 		Blasts[BlastIndex]->SetWorldLocation(Middle + FVector(0.f, 0.f, 60.f));
+		Blasts[BlastIndex]->SetLightColor(FLinearColor(1.f, 0.55f, 0.22f));
 		Blasts[BlastIndex]->SetCastShadows(Rich > 0.9f);
 		Blasts[BlastIndex]->SetVisibility(true);
 		BlastAge[BlastIndex] = 0.f;
@@ -409,6 +410,73 @@ void ABWEffects::BlackSmoke(const FVector& At, float Scale)
 	Launch(S, At + FMath::VRand() * 25.f, FVector(FMath::FRandRange(-20.f, 45.f), FMath::FRandRange(-20.f, 30.f), FMath::FRandRange(170.f, 240.f)), FMath::FRandRange(2.8f, 4.f), 70.f * Scale, 380.f * Scale, 0.55f, FLinearColor(0.028f, 0.027f, 0.026f));
 	S.Drag = 0.35f;
 	S.RollSpeed = FMath::FRandRange(-22.f, 22.f);
+}
+
+void ABWEffects::Blink(const FVector& At, const FLinearColor& Colour, float Size)
+{
+	if (Glows.Num()) { Launch(NextSprite(true), At, FVector::ZeroVector, 0.16f, Size, Size * 0.6f, 1.f, Colour * 14.f); }
+}
+
+void ABWEffects::WhiteFlash(const FVector& At)
+{
+	if (!Glows.Num() || !Smokes.Num()) { return; }
+	const FVector Middle = At + FVector(0.f, 0.f, 12.f);
+	Launch(NextSprite(true), Middle, FVector::ZeroVector, 0.20f, 520.f, 900.f, 1.f, FLinearColor(0.92f, 0.96f, 1.f) * 110.f);
+	Launch(NextSprite(true), Middle, FVector::ZeroVector, 0.45f, 90.f, 260.f, 1.f, FLinearColor(1.f, 0.96f, 0.88f) * 50.f);
+	for (int32 i = 0; i < 14; ++i)
+	{
+		FBWSprite& S = NextSprite(true);
+		Launch(S, Middle, (FMath::VRand() + FVector(0.f, 0.f, 0.5f)).GetSafeNormal() * FMath::FRandRange(300.f, 1100.f), FMath::FRandRange(0.25f, 0.6f), 3.6f, 1.f, 1.f, FLinearColor(1.f, 0.95f, 0.85f) * 34.f);
+		S.Gravity = 980.f;
+		S.Drag = 2.f;
+	}
+	for (int32 i = 0; i < 4; ++i)
+	{
+		FBWSprite& S = NextSprite(false);
+		Launch(S, Middle, FMath::VRand() * 60.f + FVector(0.f, 0.f, 50.f), FMath::FRandRange(1.6f, 2.6f), 30.f, 190.f, 0.26f, FLinearColor(0.75f, 0.75f, 0.76f));
+		S.Drag = 1.6f;
+	}
+	if (Blasts.Num())
+	{
+		BlastIndex = (BlastIndex + 1) % Blasts.Num();
+		Blasts[BlastIndex]->SetWorldLocation(Middle + FVector(0.f, 0.f, 30.f));
+		Blasts[BlastIndex]->SetLightColor(FLinearColor(0.92f, 0.96f, 1.f));
+		Blasts[BlastIndex]->SetCastShadows(false);
+		Blasts[BlastIndex]->SetVisibility(true);
+		BlastAge[BlastIndex] = 0.f;
+		BlastPower[BlastIndex] = 900.f;
+	}
+}
+
+void ABWEffects::Thump(const FVector& At)
+{
+	if (!Glows.Num() || !Smokes.Num()) { return; }
+	const FVector Middle = At + FVector(0.f, 0.f, 15.f);
+	Launch(NextSprite(true), Middle, FVector::ZeroVector, 0.10f, 150.f, 330.f, 1.f, FLinearColor(1.f, 0.82f, 0.55f) * 36.f);
+	for (int32 i = 0; i < 12; ++i)
+	{
+		const float A = UE_TWO_PI * i / 12.f + FMath::FRandRange(-0.2f, 0.2f);
+		FBWSprite& S = NextSprite(false);
+		Launch(S, Middle, FVector(FMath::Cos(A), FMath::Sin(A), 0.15f) * FMath::FRandRange(520.f, 820.f), FMath::FRandRange(0.7f, 1.3f), 36.f, 180.f, 0.34f, FLinearColor(0.50f, 0.48f, 0.45f));
+		S.Drag = 4.2f;
+		FBWSprite& G = NextSprite(true);
+		Launch(G, Middle, (FMath::VRand() + FVector(0.f, 0.f, 0.8f)).GetSafeNormal() * FMath::FRandRange(400.f, 1000.f), FMath::FRandRange(0.2f, 0.5f), 3.2f, 1.f, 1.f, FLinearColor(1.f, 0.6f, 0.25f) * 22.f);
+		G.Gravity = 980.f;
+	}
+}
+
+void ABWEffects::FireBurst(const FVector& At)
+{
+	if (!Glows.Num() || !Smokes.Num() || !Flames.Num()) { return; }
+	Launch(NextSprite(true), At + FVector(0.f, 0.f, 50.f), FVector::ZeroVector, 0.18f, 190.f, 380.f, 1.f, FLinearColor(1.f, 0.48f, 0.14f) * 16.f);
+	for (int32 i = 0; i < 9; ++i) { Flame(At + FVector(FMath::FRandRange(-150.f, 150.f), FMath::FRandRange(-150.f, 150.f), FMath::FRandRange(0.f, 40.f)), FMath::FRandRange(0.9f, 1.5f)); }
+	for (int32 i = 0; i < 12; ++i)
+	{
+		FBWSprite& S = NextSprite(true);
+		Launch(S, At + FVector(0.f, 0.f, 20.f), (FMath::VRand() + FVector(0.f, 0.f, 0.7f)).GetSafeNormal() * FMath::FRandRange(250.f, 750.f), FMath::FRandRange(0.4f, 0.9f), 4.5f, 1.4f, 1.f, FLinearColor(1.f, 0.42f, 0.10f) * 18.f);
+		S.Gravity = 980.f;
+	}
+	for (int32 i = 0; i < 3; ++i) { BlackSmoke(At + FVector(0.f, 0.f, 90.f), 0.7f); }
 }
 
 void ABWEffects::ClearDecals()

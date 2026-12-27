@@ -113,7 +113,7 @@ private:
 	void OnJump();
 	void OnCrouch();
 	void OnReload();
-	void OnGrenade(const FInputActionValue& Value);
+	void OnGear(const FInputActionValue& Value, int32 Slot);
 	void OnInteract();
 	void DriveQuad(float DeltaTime);
 	void OnNextWeapon();
@@ -143,6 +143,7 @@ private:
 	UPROPERTY() TObjectPtr<UInputAction> ReloadAction;
 	UPROPERTY() TObjectPtr<UInputAction> InteractAction;
 	UPROPERTY() TObjectPtr<UInputAction> GrenadeAction;
+	UPROPERTY() TObjectPtr<UInputAction> TacticalAction;
 	UPROPERTY() TObjectPtr<UInputAction> NextAction;
 	UPROPERTY() TArray<TObjectPtr<UInputAction>> PickActions;
 	UPROPERTY() TObjectPtr<UInputAction> ScoreAction;

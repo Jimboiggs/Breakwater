@@ -51,7 +51,43 @@ enum class EBWCause : uint8
 	Bullet,
 	Quad,
 	Grenade,
-	Vehicle
+	Vehicle,
+	Semtex,
+	Mine,
+	Fire,
+	Fall			// off the edge of the map
+};
+
+/** Things you carry besides guns. */
+UENUM(BlueprintType)
+enum class EBWGear : uint8
+{
+	Frag,
+	Semtex,
+	Molotov,
+	Mine,
+	Flash,
+	Stun,
+	Stim,
+	Count UMETA(Hidden)
+};
+
+/** The two pockets it goes in. */
+namespace BWSlot
+{
+	static constexpr int32 Lethal = 0;
+	static constexpr int32 Tactical = 1;
+	static constexpr int32 Count = 2;
+}
+
+/** What happens once it has left your hand. */
+enum class EBWGearStyle : uint8
+{
+	Timed,		// bounces about until the fuse runs out
+	Sticky,		// holds on to whatever it hits
+	Shatter,	// breaks on the first thing it hits
+	Planted,	// lies in wait
+	Self		// for you, not for them
 };
 
 /** Moving part drawn separately from the gun's body. */
@@ -148,6 +184,22 @@ struct BREAKWATER_API FBWWeaponSpec
 	}
 };
 
+/** Everything that makes one piece of equipment different from another. */
+struct BREAKWATER_API FBWGearSpec
+{
+	const TCHAR* AssetName = TEXT("Grenade");
+	const TCHAR* DisplayName = TEXT("");
+	const TCHAR* Description = TEXT("");
+	EBWGearStyle Style = EBWGearStyle::Timed;
+	int32 Slot = BWSlot::Lethal;
+	int32 Carried = 2;				// at the start of each life
+	float Fuse = 4.f;				// seconds
+	bool bCook = false;				// the fuse burns while you hold it
+	float ThrowSpeed = 1650.f;
+	float Lift = 210.f;				// added upwards, so a level throw still arcs
+	float BotShare = 1.f;
+};
+
 /** How sharp the bots are. */
 struct BREAKWATER_API FBWBotSkill
 {
@@ -165,6 +217,11 @@ struct BREAKWATER_API FBWBotSkill
 struct BREAKWATER_API FBWData
 {
 	static const FBWWeaponSpec& Weapon(EBWWeapon Weapon);
+	static const FBWGearSpec& Gear(EBWGear Gear);
+	/** Steps through the gear that fits one pocket. */
+	static EBWGear NextGear(EBWGear From, int32 Way);
+	/** Picks one at random for a bot. */
+	static EBWGear RandomGear(int32 Slot);
 	static const FBWBotSkill& Skill(EBWDifficulty Difficulty);
 	static const TArray<FString>& Callsigns();
 	static const FBWModeInfo& Mode(EBWMode Mode);

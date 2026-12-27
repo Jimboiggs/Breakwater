@@ -120,7 +120,17 @@ void UBWAssets::Initialize(FSubsystemCollectionBase& Collection)
 	QuadStart = Sound(TEXT("S_QuadStart"));
 	QuadHit = Sound(TEXT("S_QuadHit"));
 
-	Grenade = Load<UStaticMesh>(AssetPath(TEXT("Weapons"), TEXT("SM_Grenade")));
+	for (int32 i = 0; i < (int32)EBWGear::Count; ++i) { Gear.Add(Load<UStaticMesh>(AssetPath(TEXT("Weapons"), FString(TEXT("SM_")) + FBWData::Gear((EBWGear)i).AssetName))); }
+	FlashBang = Sound(TEXT("S_FlashBang"));
+	StunBang = Sound(TEXT("S_StunBang"));
+	Ringing = Sound(TEXT("S_Ringing"));
+	MolotovBreak = Sound(TEXT("S_MolotovBreak"));
+	SemtexStick = Sound(TEXT("S_SemtexStick"));
+	ChargeBeep = Sound(TEXT("S_Beep_Charge"));
+	MineArm = Sound(TEXT("S_MineArm"));
+	MineTrip = Sound(TEXT("S_MineTrip"));
+	Stim = Sound(TEXT("S_Stim"));
+	LoadSet(Splashes, TEXT("S_Splash"), 2);
 	LoadSet(Explosions, TEXT("S_Explosion"), 3);
 	LoadSet(GrenadeBounce, TEXT("S_GrenadeBounce"), 3);
 	ExplosionFar = Sound(TEXT("S_ExplosionFar"));

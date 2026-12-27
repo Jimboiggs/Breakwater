@@ -40,6 +40,7 @@ int32 SBWHud::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry,
 	{
 		PaintNames(D, *Player);
 		PaintVitals(D, *Player);
+		PaintSenses(D, *Player);
 		++LayerId;
 		if (Fighter->IsScopedIn()) { PaintScope(D); }
 		++LayerId;
@@ -118,6 +119,18 @@ void SBWHud::PaintVitals(FBWDraw& D, const ABWPlayerController& Player) const
 	}
 }
 
+static const TCHAR* CauseVerb(EBWCause Cause)
+{
+	switch (Cause)
+	{
+	case EBWCause::Bullet: return TEXT("ELIMINATED");
+	case EBWCause::Quad: return TEXT("RUN OVER");
+	case EBWCause::Fire: return TEXT("BURNED");
+	case EBWCause::Fall: return TEXT("SENT OVER THE EDGE");
+	default: return TEXT("BLOWN UP");
+	}
+}
+
 void SBWHud::PaintCrosshair(FBWDraw& D, const ABWPlayerController& Player) const
 {
 	const ABWPlayerCharacter* Fighter = Player.GetFighter();
@@ -157,7 +170,7 @@ void SBWHud::PaintCrosshair(FBWDraw& D, const ABWPlayerController& Player) const
 	const float Banner = 1.f - FMath::Clamp(((float)(Now - Feed.LastKill) - 1.3f) / 0.5f, 0.f, 1.f);
 	if (Now - Feed.LastKill < 1.8 && !Feed.LastVictim.IsEmpty())
 	{
-		D.Text(Feed.LastKillCause == EBWCause::Quad ? TEXT("RUN OVER") : Feed.LastKillCause == EBWCause::Bullet ? TEXT("ELIMINATED") : TEXT("BLOWN UP"), C.X, 652.f, 21.f, FLinearColor(Danger.R, Danger.G, Danger.B, Banner), 0.5f);
+		D.Text(CauseVerb(Feed.LastKillCause), C.X, 652.f, 21.f, FLinearColor(Danger.R, Danger.G, Danger.B, Banner), 0.5f);
 		D.Text(Feed.LastVictim.ToUpper(), C.X, 676.f, 35.f, FLinearColor(1.f, 1.f, 1.f, Banner), 0.5f);
 		if (Feed.bLastHitHead) { D.Text(TEXT("HEADSHOT"), C.X, 720.f, 19.f, FLinearColor(1.f, 0.72f, 0.18f, Banner), 0.5f); }
 	}
@@ -318,7 +331,7 @@ void SBWHud::PaintRadar(FBWDraw& D, const ABWPlayerController& Player) const
 	TArray<FLinearColor> Colours;
 	for (const FBWMapBlock& B : Yard->Blocks)
 	{
-		if (FVector2D::Distance(B.Centre, Here) > 3400.f) { continue; }
+		if (FVector2D::Distance(B.Centre, Here) > 3400.f || Me->GetActorLocation().Z < B.Low || Me->GetActorLocation().Z > B.High) { continue; }
 		const float A = FMath::DegreesToRadians(B.Yaw);
 		const FVector2D U = FVector2D(FMath::Cos(A), FMath::Sin(A)) * B.HalfSize.X;
 		const FVector2D V = FVector2D(-FMath::Sin(A), FMath::Cos(A)) * B.HalfSize.Y;
@@ -378,6 +391,10 @@ static const TCHAR* CauseName(EBWCause Cause, EBWWeapon Weapon)
 	case EBWCause::Quad: return TEXT("Run over");
 	case EBWCause::Grenade: return TEXT("Grenade");
 	case EBWCause::Vehicle: return TEXT("Vehicle blast");
+	case EBWCause::Semtex: return TEXT("Semtex");
+	case EBWCause::Mine: return TEXT("Mine");
+	case EBWCause::Fire: return TEXT("Molotov");
+	case EBWCause::Fall: return TEXT("Overboard");
 	default: return FBWData::Weapon(Weapon).AssetName;
 	}
 }
@@ -436,20 +453,67 @@ void SBWHud::PaintNames(FBWDraw& D, const ABWPlayerController& Player) const
 	}
 }
 
-/** A little grenade: round body, neck and lever. */
-static void GrenadeIcon(FBWDraw& D, const FVector2D& At, float R, const FLinearColor& Ink)
+/** A small picture of each piece of equipment. R is half its height, more or less. */
+static void GearIcon(FBWDraw& D, EBWGear Kind, const FVector2D& At, float R, const FLinearColor& Ink)
 {
-	TArray<FVector2D> Points;
-	const int32 Sides = 18;
-	for (int32 i = 0; i < Sides; ++i)
+	auto Disc = [&](const FVector2D& C, float X, float Y)
 	{
-		const float A0 = UE_TWO_PI * i / Sides;
-		const float A1 = UE_TWO_PI * (i + 1) / Sides;
-		Points.Append({ At, At + FVector2D(FMath::Cos(A0), FMath::Sin(A0) * 1.12f) * R, At + FVector2D(FMath::Cos(A1), FMath::Sin(A1) * 1.12f) * R });
+		TArray<FVector2D> Points;
+		const int32 Sides = 18;
+		for (int32 i = 0; i < Sides; ++i)
+		{
+			const float A0 = UE_TWO_PI * i / Sides;
+			const float A1 = UE_TWO_PI * (i + 1) / Sides;
+			Points.Append({ C, C + FVector2D(FMath::Cos(A0) * X, FMath::Sin(A0) * Y), C + FVector2D(FMath::Cos(A1) * X, FMath::Sin(A1) * Y) });
+		}
+		D.Triangles(Points, { Ink });
+	};
+	const FLinearColor Cut(0.02f, 0.02f, 0.02f, Ink.A * 0.75f);
+	switch (Kind)
+	{
+	case EBWGear::Semtex:
+		D.Rect(At.X - R * 0.72f, At.Y - R * 1.2f, R * 1.44f, R * 2.4f, Ink);
+		D.Rect(At.X - R * 0.72f, At.Y - R * 0.72f, R * 1.44f, R * 0.22f, Cut);
+		D.Rect(At.X - R * 0.72f, At.Y + R * 0.52f, R * 1.44f, R * 0.22f, Cut);
+		break;
+	case EBWGear::Molotov:
+		D.Rect(At.X - R * 0.6f, At.Y - R * 0.3f, R * 1.2f, R * 1.7f, Ink);
+		D.Triangles({ At + FVector2D(-R * 0.6f, -R * 0.3f), At + FVector2D(R * 0.6f, -R * 0.3f), At + FVector2D(0.f, -R * 1.15f) }, { Ink });
+		D.Rect(At.X - R * 0.22f, At.Y - R * 1.25f, R * 0.44f, R * 0.8f, Ink);
+		D.Triangles({ At + FVector2D(-R * 0.36f, -R * 1.3f), At + FVector2D(R * 0.36f, -R * 1.3f), At + FVector2D(R * 0.1f, -R * 2.1f) }, { FLinearColor(1.f, 0.55f, 0.15f, Ink.A) });
+		break;
+	case EBWGear::Mine:
+		Disc(At + FVector2D(0.f, R * 0.35f), R * 1.25f, R * 0.62f);
+		Disc(At + FVector2D(0.f, -R * 0.2f), R * 0.62f, R * 0.42f);
+		D.Rect(At.X - R * 1.25f, At.Y + R * 0.28f, R * 2.5f, R * 0.14f, Cut);
+		break;
+	case EBWGear::Flash:
+	case EBWGear::Stun:
+		D.Rect(At.X - R * 0.58f, At.Y - R * 0.75f, R * 1.16f, R * 2.05f, Ink);
+		D.Rect(At.X - R * 0.26f, At.Y - R * 1.35f, R * 0.52f, R * 0.6f, Ink);
+		D.Line(At + FVector2D(R * 0.15f, -R * 1.3f), At + FVector2D(R * 0.95f, -R * 0.3f), Ink, R * 0.22f);
+		if (Kind == EBWGear::Flash)
+		{
+			for (int32 i = 0; i < 4; ++i) { D.Rect(At.X - R * 0.34f + (i % 2) * R * 0.44f, At.Y - R * 0.35f + (i / 2) * R * 0.9f, R * 0.24f, R * 0.36f, Cut); }
+		}
+		else
+		{
+			D.Rect(At.X - R * 0.58f, At.Y - R * 0.35f, R * 1.16f, R * 0.22f, Cut);
+			D.Rect(At.X - R * 0.58f, At.Y + R * 0.75f, R * 1.16f, R * 0.22f, Cut);
+		}
+		break;
+	case EBWGear::Stim:
+		D.Rect(At.X - R * 0.36f, At.Y - R * 0.7f, R * 0.72f, R * 1.9f, Ink);
+		D.Rect(At.X - R * 0.09f, At.Y - R * 1.5f, R * 0.18f, R * 0.8f, Ink);
+		D.Rect(At.X - R * 0.6f, At.Y + R * 1.15f, R * 1.2f, R * 0.22f, Ink);
+		D.Rect(At.X - R * 0.36f, At.Y - R * 0.1f, R * 0.72f, R * 0.16f, Cut);
+		break;
+	default:
+		Disc(At, R, R * 1.12f);
+		D.Rect(At.X - R * 0.34f, At.Y - R * 1.62f, R * 0.68f, R * 0.7f, Ink);
+		D.Line(At + FVector2D(R * 0.2, -R * 1.5), At + FVector2D(R * 1.15, -R * 0.55), Ink, R * 0.26f);
+		break;
 	}
-	D.Triangles(Points, { Ink });
-	D.Rect(At.X - R * 0.34f, At.Y - R * 1.62f, R * 0.68f, R * 0.7f, Ink);
-	D.Line(At + FVector2D(R * 0.2, -R * 1.5), At + FVector2D(R * 1.15, -R * 0.55), Ink, R * 0.26f);
 }
 
 void SBWHud::PaintGrenades(FBWDraw& D, const ABWPlayerController& Player) const
@@ -459,30 +523,42 @@ void SBWHud::PaintGrenades(FBWDraw& D, const ABWPlayerController& Player) const
 	const FVector2D Centre(D.Width * 0.5f, 540.f);
 	if (!Fighter->IsRiding())
 	{
-		const float Right = D.Width - 58.f;
-		for (int32 i = 0; i < ABWCharacter::MaxGrenades; ++i) { GrenadeIcon(D, FVector2D(Right - 14.f - i * 32.f, 910.f), 9.f, i < Fighter->GetGrenades() ? White : FLinearColor(1.f, 1.f, 1.f, 0.16f)); }
-		D.Text(Player.IsUsingGamepad() ? TEXT("RB") : TEXT("G"), Right - ABWCharacter::MaxGrenades * 32.f - 8.f, 895.f, 20.f, Dim, 1.f, false);
+		float X = D.Width - 72.f;
+		for (int32 Slot = 0; Slot < BWSlot::Count; ++Slot)
+		{
+			const EBWGear Kind = Fighter->GetGear(Slot);
+			const int32 Full = FBWData::Gear(Kind).Carried;
+			for (int32 i = 0; i < Full; ++i)
+			{
+				GearIcon(D, Kind, FVector2D(X, 908.f), 9.f, i < Fighter->GetGearLeft(Slot) ? White : FLinearColor(1.f, 1.f, 1.f, 0.16f));
+				X -= 30.f;
+			}
+			const bool bPad = Player.IsUsingGamepad();
+			D.Text(Slot == BWSlot::Lethal ? (bPad ? TEXT("RB") : TEXT("G")) : (bPad ? TEXT("LB") : TEXT("E")), X + 8.f, 895.f, 20.f, Dim, 1.f, false);
+			X -= bPad ? 48.f : 38.f;
+		}
 	}
 
 	// The fuse burning down in your own hand.
 	const float Cook = Fighter->GetCookTime();
 	if (Cook > 0.f)
 	{
-		const float Left = FMath::Clamp(1.f - Cook / ABWGrenade::Fuse, 0.f, 1.f);
+		const float Left = FMath::Clamp(1.f - Cook / FBWData::Gear(Fighter->GetGearInHand()).Fuse, 0.f, 1.f);
 		const FLinearColor Ink = Left < 0.4f ? Danger : White;
 		D.Rect(Centre.X - 70.f, 584.f, 140.f, 5.f, FLinearColor(0.f, 0.f, 0.f, 0.5f));
 		D.Rect(Centre.X - 70.f, 584.f, 140.f * Left, 5.f, Ink);
-		GrenadeIcon(D, FVector2D(Centre.X, 612.f), 9.f, Ink);
+		GearIcon(D, Fighter->GetGearInHand(), FVector2D(Centre.X, 612.f), 9.f, Ink);
 	}
+	if (Player.GetWorld()->GetTimeSeconds() - Fighter->GetStuckTime() < 2.2f) { D.Text(TEXT("STUCK"), Centre.X, 420.f, 58.f, Danger, 0.5f); }
 
-	// Live ones near enough to hurt: an icon on a ring round the middle, on the side it is on.
+	// Live ones near enough to hurt: an icon on a ring round the middle, on the side it is on. Mines keep quiet.
 	const FVector Eye = Player.PlayerCameraManager->GetCameraLocation();
 	const float Yaw = Player.PlayerCameraManager->GetCameraRotation().Yaw;
 	const float Beat = 0.75f + 0.25f * FMath::Sin((float)Player.GetWorld()->GetRealTimeSeconds() * 16.f);
 	for (const ABWGrenade* Grenade : Mode->GetGrenades())
 	{
 		const ABWCharacter* Thrower = Grenade ? Grenade->GetThrower() : nullptr;
-		if (!Grenade || (Thrower && Thrower != Fighter && !Thrower->IsEnemyOf(Fighter))) { continue; }
+		if (!Grenade || Grenade->GetKind() == EBWGear::Mine || (Thrower && Thrower != Fighter && !Thrower->IsEnemyOf(Fighter))) { continue; }
 		const FVector To = Grenade->GetActorLocation() - Eye;
 		const float Distance = To.Size();
 		if (Distance > 900.f) { continue; }
@@ -490,9 +566,38 @@ void SBWHud::PaintGrenades(FBWDraw& D, const ABWPlayerController& Player) const
 		const FVector2D Way(FMath::Cos(A), FMath::Sin(A));
 		const FVector2D Side(-Way.Y, Way.X);
 		const FVector2D At = Centre + Way * 168.f;
-		const FLinearColor Ink(1.f, 0.30f, 0.12f, Distance < 420.f ? Beat : 0.8f);
-		GrenadeIcon(D, At, 13.f, Ink);
+		const bool bSoft = FBWData::Gear(Grenade->GetKind()).Slot == BWSlot::Tactical;
+		const FLinearColor Ink = bSoft ? FLinearColor(0.95f, 0.95f, 0.90f, Distance < 420.f ? Beat : 0.8f) : FLinearColor(1.f, 0.30f, 0.12f, Distance < 420.f ? Beat : 0.8f);
+		GearIcon(D, Grenade->GetKind(), At, 13.f, Ink);
 		D.Triangles({ At + Way * 42.f, At + Way * 28.f + Side * 9.f, At + Way * 28.f - Side * 9.f }, { Ink });
+	}
+}
+
+/** What a flash, a stun or a stim does to your sight. Drawn under the score but over everything in the world. */
+void SBWHud::PaintSenses(FBWDraw& D, const ABWPlayerController& Player) const
+{
+	const ABWPlayerCharacter* Fighter = Player.GetFighter();
+	const float Blind = Fighter->GetBlindness();
+	if (Blind > 0.01f) { D.Rect(0.f, 0.f, D.Width, 1080.f, FLinearColor(1.f, 1.f, 0.985f, FMath::Pow(Blind, 0.7f))); }
+	const float Stun = Fighter->GetStun();
+	if (Stun > 0.01f)
+	{
+		const float Wave = 0.8f + 0.2f * FMath::Sin((float)Player.GetWorld()->GetRealTimeSeconds() * 5.f);
+		const FLinearColor In(0.f, 0.f, 0.f, 0.78f * Stun * Wave);
+		const FLinearColor None(0.f, 0.f, 0.f, 0.f);
+		D.Rect(0.f, 0.f, D.Width, 1080.f, FLinearColor(0.32f, 0.33f, 0.34f, 0.16f * Stun));
+		D.Gradient(0.f, 0.f, D.Width * 0.38f, 1080.f, In, None, true);
+		D.Gradient(D.Width * 0.62f, 0.f, D.Width * 0.38f, 1080.f, None, In, true);
+		D.Gradient(0.f, 0.f, D.Width, 330.f, In, None, false);
+		D.Gradient(0.f, 750.f, D.Width, 330.f, None, In, false);
+	}
+	const float Stim = Fighter->GetStimFlash();
+	if (Stim > 0.02f)
+	{
+		const FLinearColor In(0.30f, 0.85f, 0.75f, 0.30f * Stim);
+		const FLinearColor None(0.30f, 0.85f, 0.75f, 0.f);
+		D.Gradient(0.f, 0.f, D.Width * 0.22f, 1080.f, In, None, true);
+		D.Gradient(D.Width * 0.78f, 0.f, D.Width * 0.22f, 1080.f, None, In, true);
 	}
 }
 
@@ -523,9 +628,20 @@ void SBWHud::PaintDeath(FBWDraw& D, const ABWPlayerController& Player) const
 	const FBWHudFeed& Feed = Player.GetFeed();
 	D.Gradient(0.f, 760.f, D.Width, 320.f, FLinearColor(0.f, 0.f, 0.f, 0.f), FLinearColor(0.f, 0.f, 0.f, 0.72f), false);
 	const EBWCause Cause = Feed.KilledCause;
-	const TCHAR* Nobody = Cause == EBWCause::Quad ? TEXT("A RUNAWAY VEHICLE") : Cause == EBWCause::Grenade ? TEXT("YOUR OWN GRENADE") : TEXT("AN EXPLODING VEHICLE");
-	const TCHAR* How = Cause == EBWCause::Quad ? TEXT("RUN OVER") : Cause == EBWCause::Grenade ? TEXT("GRENADE") : Cause == EBWCause::Vehicle ? TEXT("EXPLODING VEHICLE") : FBWData::Weapon(Feed.KilledWith).DisplayName;
-	D.Text(Cause == EBWCause::Quad ? TEXT("RUN OVER BY") : Cause == EBWCause::Bullet ? TEXT("ELIMINATED BY") : TEXT("BLOWN UP BY"), D.Width * 0.5f, 806.f, 22.f, Danger, 0.5f);
+	const TCHAR* Nobody = TEXT("AN EXPLODING VEHICLE");
+	const TCHAR* How = FBWData::Weapon(Feed.KilledWith).DisplayName;
+	switch (Cause)
+	{
+	case EBWCause::Quad: Nobody = TEXT("A RUNAWAY VEHICLE"); How = TEXT("RUN OVER"); break;
+	case EBWCause::Grenade: Nobody = TEXT("YOUR OWN GRENADE"); How = TEXT("FRAG GRENADE"); break;
+	case EBWCause::Semtex: Nobody = TEXT("YOUR OWN SEMTEX"); How = TEXT("SEMTEX"); break;
+	case EBWCause::Mine: Nobody = TEXT("YOUR OWN MINE"); How = TEXT("PROXIMITY MINE"); break;
+	case EBWCause::Fire: Nobody = TEXT("YOUR OWN FIRE"); How = TEXT("MOLOTOV"); break;
+	case EBWCause::Fall: Nobody = TEXT("YOU WENT OVER THE EDGE"); How = TEXT("OVER THE EDGE"); break;
+	case EBWCause::Vehicle: How = TEXT("EXPLODING VEHICLE"); break;
+	default: break;
+	}
+	D.Text(Cause == EBWCause::Quad ? TEXT("RUN OVER BY") : Cause == EBWCause::Bullet ? TEXT("ELIMINATED BY") : Cause == EBWCause::Fire ? TEXT("BURNED BY") : Cause == EBWCause::Fall ? (Feed.KilledBy.IsEmpty() ? TEXT("") : TEXT("SENT OVER BY")) : TEXT("BLOWN UP BY"), D.Width * 0.5f, 806.f, 22.f, Danger, 0.5f);
 	D.Text(Feed.KilledBy.IsEmpty() ? FString(Nobody) : Feed.KilledBy.ToUpper(), D.Width * 0.5f, 828.f, 50.f, White, 0.5f);
 	if (!Feed.KilledBy.IsEmpty()) { D.Text(FString::Printf(TEXT("%s%s"), How, Feed.bKilledByHead ? TEXT("  /  HEADSHOT") : TEXT("")), D.Width * 0.5f, 890.f, 21.f, Dim, 0.5f, false); }
 	const float Wait = Mode->GetRespawnRemaining(&Player);
