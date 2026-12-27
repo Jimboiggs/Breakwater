@@ -322,7 +322,8 @@ void ABWGameMode::ReportKill(ABWCharacter* Killer, ABWCharacter* Victim, bool bH
 	{
 		VictimController->UnPossess();
 		if (ABWPlayerController* Player = Cast<ABWPlayerController>(VictimController)) { Player->OnKilledBy(Killer, Victim); }
-		Pending.Add({ VictimController, GetWorld()->GetTimeSeconds() + Options.RespawnDelay + (VictimController->IsPlayerController() ? 0.f : FMath::FRandRange(0.f, 1.5f)) });
+		const float Wait = Options.RespawnDelay + (VictimController->IsPlayerController() ? 0.f : FMath::FRandRange(0.f, 1.5f));
+		Pending.Add({ VictimController, (float)GetWorld()->GetTimeSeconds() + Wait });
 	}
 	if (KillerState && (IsTeamGame() ? GetTeamScore(KillerState->Team) : KillerState->Kills) >= Options.ScoreLimit) { FinishMatch(); }
 }
