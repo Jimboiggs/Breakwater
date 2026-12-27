@@ -5,8 +5,12 @@
 #include "BWHud.h"
 #include "BWPlayerController.h"
 #include "BWSettings.h"
+#include "Brushes/SlateDynamicImageBrush.h"
 #include "Engine/World.h"
+#include "ImageCore.h"
+#include "ImageUtils.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Misc/Paths.h"
 
 using namespace BWColour;
 
@@ -19,6 +23,22 @@ void SBWMenu::Construct(const FArguments& InArgs)
 	SetVisibility(EVisibility::Collapsed);
 	SetCanTick(false);
 	ForceVolatile(true);
+	LoadPictures();
+}
+
+void SBWMenu::LoadPictures()
+{
+	for (const FBWMapInfo& Map : FBWData::Maps())
+	{
+		TSharedPtr<FSlateBrush>& Slot = Pictures.AddDefaulted_GetRef();
+		const FString File = FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir() / TEXT("UI") / (FString(TEXT("Map_")) + Map.Level + TEXT(".jpg")));
+		FImage Picture;
+		if (!FImageUtils::LoadImage(*File, Picture)) { continue; }
+		Picture.ChangeFormat(ERawImageFormat::BGRA8, EGammaSpace::sRGB);
+		// The name has to be new each time, because a menu from the last map may still be letting go of its copy.
+		static int32 Made = 0;
+		Slot = FSlateDynamicImageBrush::CreateWithImageData(FName(*FString::Printf(TEXT("BWMap_%s_%d"), Map.Level, ++Made)), FVector2D(Picture.SizeX, Picture.SizeY), TArray<uint8>(Picture.RawData));
+	}
 }
 
 void SBWMenu::Open(EBWMenuPage InPage)
@@ -75,11 +95,28 @@ void SBWMenu::Build()
 	{
 	case EBWMenuPage::Main:
 	case EBWMenuPage::Match:
-		Button(TEXT("DEPLOY"), TEXT("Free-for-all in the container yard. Everyone is an enemy, and most eliminations wins."), [Player] { Player->StartMatch(); });
+		Button(TEXT("DEPLOY"), TEXT("Start the match."), [Player] { Player->StartMatch(); });
+		Option(TEXT("Mode"), TEXT(""), [S] { return FString(FBWData::Mode(S->Mode).Name); }, [this, S](int32 Way)
+		{
+			S->Mode = (EBWMode)(((int32)S->Mode + Way + (int32)EBWMode::Count) % (int32)EBWMode::Count);
+			// The rows below depend on it.
+			const int32 Here = Selected;
+			Build();
+			Selected = Here;
+		});
+		Option(TEXT("Map"), TEXT(""), [S] { return FString(FBWData::Map(S->Map).Name); }, [S](int32 Way) { const int32 Count = FBWData::Maps().Num(); S->Map = (S->Map + Way + Count) % Count; });
 		Option(TEXT("Weapon"), TEXT("What you spawn with. You can swap at any time in a match."), [S] { return FString(FBWData::Weapon(S->Loadout).DisplayName); }, [S](int32 Way) { S->Loadout = (EBWWeapon)(((int32)S->Loadout + Way + (int32)EBWWeapon::Count) % (int32)EBWWeapon::Count); });
 		Option(TEXT("Bot skill"), TEXT("Changes how fast they react, how well they aim and how hard they hit."), [S] { return FString(FBWData::Skill(S->Difficulty).Name); }, [S](int32 Way) { S->Difficulty = (EBWDifficulty)(((int32)S->Difficulty + Way + (int32)EBWDifficulty::Count) % (int32)EBWDifficulty::Count); });
-		Option(TEXT("Opponents"), TEXT("Bots in the match. Fewer is easier on a laptop."), [S] { return FString::FromInt(S->BotCount); }, [S](int32 Way) { S->BotCount = FMath::Clamp(S->BotCount + Way, 1, 11); });
-		Option(TEXT("Score to win"), TEXT("The match also ends after ten minutes."), [S] { return FString::FromInt(S->ScoreLimit); }, [S](int32 Way) { S->ScoreLimit = FMath::Clamp(S->ScoreLimit + Way * 5, 5, 100); });
+		if (S->Mode == EBWMode::TeamDeathmatch)
+		{
+			Option(TEXT("Team size"), TEXT("Players on each side, counting you. Bots fill the rest. Fewer is easier on a laptop."), [S] { return FString::Printf(TEXT("%d V %d"), S->TeamSize, S->TeamSize); }, [S](int32 Way) { S->TeamSize = FMath::Clamp(S->TeamSize + Way, 2, 6); });
+			Option(TEXT("Score to win"), TEXT("Team eliminations. The match also ends after ten minutes."), [S] { return FString::FromInt(S->TeamScoreLimit); }, [S](int32 Way) { S->TeamScoreLimit = FMath::Clamp(S->TeamScoreLimit + Way * 5, 10, 150); });
+		}
+		else
+		{
+			Option(TEXT("Opponents"), TEXT("Bots in the match. Fewer is easier on a laptop."), [S] { return FString::FromInt(S->BotCount); }, [S](int32 Way) { S->BotCount = FMath::Clamp(S->BotCount + Way, 1, 11); });
+			Option(TEXT("Score to win"), TEXT("The match also ends after ten minutes."), [S] { return FString::FromInt(S->ScoreLimit); }, [S](int32 Way) { S->ScoreLimit = FMath::Clamp(S->ScoreLimit + Way * 5, 5, 100); });
+		}
 		Button(TEXT("Settings"), TEXT("Graphics, sensitivity, sound."), [this] { Go(EBWMenuPage::Settings); });
 		Button(TEXT("Controls"), TEXT("Every button, for keyboard and controller."), [this] { Go(EBWMenuPage::Controls); });
 		Button(TEXT("Quit"), TEXT("Back to the desktop."), [Player] { UKismetSystemLibrary::QuitGame(Player, Player, EQuitPreference::Quit, false); });
@@ -122,6 +159,9 @@ void SBWMenu::Build()
 	case EBWMenuPage::Results:
 		Button(TEXT("Play again"), TEXT(""), [Player] { Player->StartMatch(); });
 		Button(TEXT("Main menu"), TEXT(""), [Player] { Player->QuitToMenu(); });
+		break;
+
+	case EBWMenuPage::Loading:
 		break;
 	}
 }
@@ -250,11 +290,14 @@ void SBWMenu::PaintControls(FBWDraw& D) const
 		{ TEXT("Sprint"), TEXT("Left Shift (hold)"), TEXT("Click left stick") },
 		{ TEXT("Crouch, or slide from a sprint"), TEXT("C or Left Ctrl"), TEXT("B") },
 		{ TEXT("Jump"), TEXT("Space"), TEXT("A") },
+		{ TEXT("Get on or off a quad bike"), TEXT("F"), TEXT("D-pad up") },
+		{ TEXT("Quad: drive and steer"), TEXT("W A S D"), TEXT("RT, LT and left stick") },
+		{ TEXT("Quad: handbrake"), TEXT("Space"), TEXT("A") },
 		{ TEXT("Scoreboard"), TEXT("Tab (hold)"), TEXT("View (hold)") },
 		{ TEXT("Pause"), TEXT("Esc or P"), TEXT("Menu") },
 	};
 	const float X = 660.f;
-	float Y = 300.f;
+	float Y = 250.f;
 	D.Text(TEXT("KEYBOARD AND MOUSE"), X + 480.f, Y - 40.f, 18.f, Dim, 0.f, false);
 	D.Text(TEXT("CONTROLLER"), X + 800.f, Y - 40.f, 18.f, Dim, 0.f, false);
 	for (const TCHAR* const (&Row)[3] : Rows)
@@ -265,6 +308,32 @@ void SBWMenu::PaintControls(FBWDraw& D) const
 		D.Text(Row[2], X + 800.f, Y + 7.f, 24.f, White);
 		Y += 46.f;
 	}
+}
+
+void SBWMenu::PaintMapCard(FBWDraw& D, const ABWPlayerController& Player) const
+{
+	const UBWSettings* S = UBWSettings::Get();
+	if (!S) { return; }
+	const FBWMapInfo& Map = FBWData::Map(S->Map);
+	const FBWModeInfo& Mode = FBWData::Mode(S->Mode);
+	const float W = 700.f;
+	const float H = W * 9.f / 16.f;
+	const float X = FMath::Max(ListLeft + ListWidth + 60.f, D.Width - W - 110.f);
+	const float Y = 300.f;
+	D.Rect(X - 2.f, Y - 2.f, W + 4.f, H + 186.f, FLinearColor(0.012f, 0.014f, 0.016f, 0.84f));
+	++D.Layer;
+	const TSharedPtr<FSlateBrush> Picture = Pictures.IsValidIndex(S->Map) ? Pictures[S->Map] : nullptr;
+	if (Picture) { D.Image(Picture.Get(), X, Y, W, H); }
+	else { D.Rect(X, Y, W, H, FLinearColor(0.05f, 0.055f, 0.06f, 1.f)); }
+	++D.Layer;
+	D.Gradient(X, Y + H * 0.55f, W, H * 0.45f, FLinearColor(0.f, 0.f, 0.f, 0.f), FLinearColor(0.f, 0.f, 0.f, 0.8f), false);
+	++D.Layer;
+	D.Text(Map.Name, X + 24.f, Y + H - 74.f, 54.f, White);
+	D.Rect(X, Y + H, W, 3.f, Accent);
+	D.Text(Map.Description, X + 24.f, Y + H + 18.f, 21.f, White, 0.f, false);
+	if (!ABWPlayerController::IsMapBuilt(S->Map)) { D.Text(TEXT("Not built yet. Close the game and run 2_BuildContent.bat."), X + 24.f, Y + H + 48.f, 20.f, Danger, 0.f, false); }
+	D.Text(Mode.Name, X + 24.f, Y + H + 92.f, 28.f, Accent);
+	D.Text(Mode.Description, X + 24.f, Y + H + 130.f, 21.f, Dim, 0.f, false);
 }
 
 int32 SBWMenu::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
@@ -278,6 +347,20 @@ int32 SBWMenu::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry
 	if (!bFront) { D.Rect(0.f, 0.f, D.Width, 1080.f, FLinearColor(0.f, 0.f, 0.f, 0.5f)); }
 	D.Gradient(0.f, 0.f, 1080.f, 1080.f, FLinearColor(0.f, 0.f, 0.f, 0.86f), FLinearColor(0.f, 0.f, 0.f, 0.f), true);
 	++LayerId;
+	if (Page == EBWMenuPage::Loading)
+	{
+		const UBWSettings* S = UBWSettings::Get();
+		const int32 Index = S ? S->Map : 0;
+		D.Rect(0.f, 0.f, D.Width, 1080.f, FLinearColor(0.f, 0.f, 0.f, 1.f));
+		++LayerId;
+		const float H = D.Width * 9.f / 16.f;
+		if (Pictures.IsValidIndex(Index)) { D.Image(Pictures[Index].Get(), 0.f, (1080.f - H) * 0.5f, D.Width, H, 0.55f); }
+		++LayerId;
+		D.Text(FBWData::Map(Index).Name, ListLeft - 4.f, 760.f, 118.f, White);
+		D.Rect(ListLeft, 906.f, 92.f, 5.f, Accent);
+		D.Text(FString::Printf(TEXT("%s  /  LOADING"), S ? FBWData::Mode(S->Mode).Name : TEXT("")), ListLeft, 922.f, 23.f, Dim, 0.f, false);
+		return LayerId + 1;
+	}
 	D.Alpha = In;
 
 	// Title
@@ -285,10 +368,15 @@ int32 SBWMenu::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry
 	{
 		const ABWGameMode* Mode = Player->GetWorld()->GetAuthGameMode<ABWGameMode>();
 		const TArray<ABWPlayerState*> Table = Mode ? Mode->GetStandings() : TArray<ABWPlayerState*>();
-		const bool bWon = Table.Num() && Table[0] == Player->GetPlayerState<ABWPlayerState>();
-		D.Text(bWon ? TEXT("VICTORY") : TEXT("DEFEAT"), ListLeft, 96.f, 96.f, bWon ? Accent : White);
-		D.Text(bWon ? FString(TEXT("You own the yard.")) : Table.Num() ? FString::Printf(TEXT("%s took it with %d eliminations."), *Table[0]->GetPlayerName(), Table[0]->Kills) : FString(), ListLeft + 4.f, 212.f, 27.f, Dim, 0.f, false);
-		SBWHud::PaintStandings(D, *Player, ListLeft, 276.f, 860.f);
+		const int32 Result = Mode ? Mode->GetPlayerResult() : 0;
+		D.Text(Result > 0 ? TEXT("VICTORY") : Result < 0 ? TEXT("DEFEAT") : TEXT("DRAW"), ListLeft, 84.f, 96.f, Result > 0 ? Accent : White);
+		FString Line;
+		if (Mode && Mode->IsTeamGame()) { Line = FString::Printf(TEXT("%s %d   %s %d"), FBWData::TeamName(BWTeam::Home), Mode->GetTeamScore(BWTeam::Home), FBWData::TeamName(BWTeam::Away), Mode->GetTeamScore(BWTeam::Away)); }
+		else if (Result > 0) { Line = TEXT("Nobody else came close."); }
+		else if (Result == 0) { Line = TEXT("Level at the top."); }
+		else if (Table.Num()) { Line = FString::Printf(TEXT("%s took it with %d eliminations."), *Table[0]->GetPlayerName(), Table[0]->Kills); }
+		D.Text(Line, ListLeft + 4.f, 200.f, 27.f, Dim, 0.f, false);
+		SBWHud::PaintStandings(D, *Player, ListLeft, 256.f, 860.f, 520.f);
 	}
 	else if (Page == EBWMenuPage::Settings || Page == EBWMenuPage::Controls)
 	{
@@ -298,8 +386,10 @@ int32 SBWMenu::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry
 	{
 		D.Text(TEXT("BREAKWATER"), ListLeft - 4.f, 150.f, 118.f, White);
 		D.Rect(ListLeft, 296.f, 92.f, 5.f, Accent);
-		D.Text(Page == EBWMenuPage::Pause ? TEXT("PAUSED") : TEXT("FREE-FOR-ALL  /  CONTAINER TERMINAL 4"), ListLeft, 312.f, 23.f, Dim, 0.f, false);
+		D.Text(Page == EBWMenuPage::Pause ? FString(TEXT("PAUSED")) : FString(TEXT("CHOOSE A MODE AND A MAP, THEN DEPLOY")), ListLeft, 312.f, 23.f, Dim, 0.f, false);
 	}
+
+	if (Page == EBWMenuPage::Main || Page == EBWMenuPage::Match) { PaintMapCard(D, *Player); }
 
 	// Rows
 	const float Row = RowHeight();
@@ -331,7 +421,7 @@ int32 SBWMenu::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry
 		FString Hint = Items[Selected].Hint;
 		const UBWSettings* S = UBWSettings::Get();
 		if (S && Items[Selected].Label == TEXT("Weapon")) { Hint = FBWData::Weapon(S->Loadout).Description; }
-		D.Text(Hint, ListLeft, 958.f, 23.f, Dim, 0.f, false);
+		D.Text(Hint, ListLeft, 962.f, 23.f, Dim, 0.f, false);
 	}
 	D.Text(bGamepad || Player->IsUsingGamepad() ? TEXT("A  Select      B  Back      D-pad  Change") : TEXT("Enter  Select      Esc  Back      Left / Right  Change"), ListLeft, 1006.f, 19.f, FLinearColor(0.42f, 0.44f, 0.44f, 1.f), 0.f, false);
 	return LayerId + 1;

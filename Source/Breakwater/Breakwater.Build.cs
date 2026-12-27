@@ -8,7 +8,7 @@ public class Breakwater : ModuleRules
 
 		PublicDependencyModuleNames.AddRange(new string[] {
 			"Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "AIModule", "PhysicsCore",
-			"Slate", "SlateCore", "RenderCore", "RHI", "Json"
+			"Slate", "SlateCore", "RenderCore", "RHI", "Json", "ImageCore"
 		});
 
 		PublicIncludePaths.Add(ModuleDirectory);

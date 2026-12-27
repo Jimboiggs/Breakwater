@@ -123,23 +123,27 @@ namespace
 		"float k = VC.g * 1.25 * Rust + Gr.g * 0.9 - 0.62 + (Gr.b - 0.5) * 0.35;\n"
 		"return float2(smoothstep(0.42, 0.56, k), smoothstep(0.26, 0.46, k));");
 
+	// Dust settles on whatever faces up, so dry places use it where the harbour uses standing water.
 	const TCHAR* SurfaceColour = TEXT(
 		"float dirt = saturate(VC.b * smoothstep(0.2, 0.8, Gr.r) * 0.75 * Grime);\n"
+		"dirt = max(dirt, smoothstep(0.55, 0.95, Up.z) * Dust * smoothstep(0.15, 0.65, Gr.g));\n"
 		"float wet = smoothstep(0.6, 0.95, Up.z) * Wet;\n"
 		"float3 c = BC * Tint;\n"
 		"c = lerp(c, float3(0.16, 0.075, 0.032), RM.y * 0.45);\n"
 		"c = lerp(c, RB, RM.x);\n"
-		"c = lerp(c, float3(0.052, 0.044, 0.035), dirt);\n"
+		"c = lerp(c, Dirt, dirt);\n"
 		"c *= lerp(1.0, 0.55, wet);\n"
 		"float r = lerp(saturate(ORM.g * Rough), RO.g, RM.x);\n"
-		"r = saturate(r + dirt * 0.12) * (1.0 - wet * 0.75);\n"
+		"r = max(saturate(r + dirt * 0.12) * (1.0 - wet * 0.75), dirt * 0.9 * saturate(Dust * 8.0));\n"
 		"return float4(c, max(r, 0.04));");
 
 	const TCHAR* SurfaceColourClean = TEXT(
 		"float dirt = saturate(VC.b * smoothstep(0.2, 0.8, Gr.r) * 0.75 * Grime);\n"
+		"dirt = max(dirt, smoothstep(0.55, 0.95, Up.z) * Dust * smoothstep(0.15, 0.65, Gr.g));\n"
 		"float wet = smoothstep(0.6, 0.95, Up.z) * Wet;\n"
-		"float3 c = lerp(BC * Tint, float3(0.052, 0.044, 0.035), dirt) * lerp(1.0, 0.55, wet);\n"
+		"float3 c = lerp(BC * Tint, Dirt, dirt) * lerp(1.0, 0.55, wet);\n"
 		"float r = saturate(saturate(ORM.g * Rough) + dirt * 0.12) * (1.0 - wet * 0.75);\n"
+		"r = max(r, dirt * 0.9 * saturate(Dust * 8.0));\n"
 		"return float4(c, max(r, 0.04));");
 
 	const TCHAR* GroundMask = TEXT(
@@ -155,6 +159,20 @@ namespace
 		"c = lerp(c, float3(0.018, 0.018, 0.017), K.x * 0.6);\n"
 		"float r = lerp(ORM.g * (1.0 - K.y * 0.55), 0.03, K.x);\n"
 		"return float4(c, r);");
+
+	// Desert floor. The mesh paints red where walls shade it, green where traffic has packed it and blue where sand drifts.
+	const TCHAR* SandMask = TEXT(
+		"float spots = smoothstep(0.3, 0.7, A.r * 0.7 + B.g * 0.3);\n"
+		"float road = smoothstep(0.35, 0.75, VC.g + (B.r - 0.5) * 0.7);\n"
+		"float drift = smoothstep(0.3, 0.8, VC.b + (B.g - 0.5) * 0.6);\n"
+		"return float3(spots, road, drift);");
+
+	const TCHAR* SandColour = TEXT(
+		"float3 c = lerp(BC, Wide, 0.35) * Tint;\n"
+		"c *= lerp(float3(0.86, 0.84, 0.82), float3(1.12, 1.10, 1.07), K.x);\n"
+		"c *= lerp(float3(1.0, 1.0, 1.0), float3(0.76, 0.73, 0.70), K.y);\n"
+		"c = lerp(c, float3(0.47, 0.345, 0.22), K.z * 0.45);\n"
+		"return c * lerp(float3(0.35, 0.33, 0.31), float3(1.0, 1.0, 1.0), VC.r);");
 
 	const TCHAR* LensCode = TEXT(
 		"// a collimated dot: it stays on the bore line however the eye moves behind the glass\n"
@@ -217,15 +235,17 @@ void FBWSetup::BuildMaterials()
 		Save(M);
 	};
 
-	// Weathered surfaces. Two versions, because the rust layer costs three extra texture reads.
-	for (const bool bRust : { true, false })
+	// Weathered surfaces: with rust, without it (three texture reads fewer), and one for things that move.
+	for (const TCHAR* Name : { TEXT("M_Surface"), TEXT("M_SurfaceClean"), TEXT("M_SurfaceMoving") })
 	{
-		UMaterial* M = Begin(bRust ? TEXT("M_Surface") : TEXT("M_SurfaceClean"));
+		const bool bRust = !FCString::Strcmp(Name, TEXT("M_Surface"));
+		const bool bMoving = !FCString::Strcmp(Name, TEXT("M_SurfaceMoving"));
+		UMaterial* M = Begin(Name);
 		UMaterialEditingLibrary::SetBaseMaterialUsage(M, MATUSAGE_InstancedStaticMeshes);
 		FGraph G(M);
 		const FPin Uv = G.Times(G.Uv(), G.Number(TEXT("Tile"), 0.5f));
-		const FPin P = G.Position();
-		const FPin GrUv = G.Code(TEXT("Grunge position"), CMOT_Float2, GrungeUv, { { TEXT("P"), P } });
+		// The dirt is placed by position in the world, unless the thing drives about: then it has to stick to the paint.
+		const FPin GrUv = bMoving ? G.Uv(0.65f) : G.Code(TEXT("Grunge position"), CMOT_Float2, GrungeUv, { { TEXT("P"), G.Position() } });
 		const FPin Gr = G.Image(TEXT("Grunge"), Texture(TEXT("T_Grunge")), GrUv);
 		const FPin BC = G.Image(TEXT("Colour"), Texture(TEXT("T_Paint_BC")), Uv);
 		const FPin ORM = G.Image(TEXT("ORM"), Texture(TEXT("T_Paint_ORM")), Uv);
@@ -236,13 +256,15 @@ void FBWSetup::BuildMaterials()
 		const FPin Rough = G.Number(TEXT("Roughness"), 1.f);
 		const FPin Grime = G.Number(TEXT("Grime"), 1.f);
 		const FPin Wet = G.Number(TEXT("Wet"), 0.35f);
+		const FPin Dust = G.Number(TEXT("Dust"), 0.f);
+		const FPin Dirt = G.Colour(TEXT("Dirt"), FLinearColor(0.052f, 0.044f, 0.035f));
 		if (bRust)
 		{
 			const FPin RM = G.Code(TEXT("Rust"), CMOT_Float2, RustMask, { { TEXT("VC"), VC }, { TEXT("Gr"), Gr }, { TEXT("Rust"), G.Number(TEXT("Rust"), 1.f) } });
 			const FPin RB = G.Image(TEXT("RustColour"), Texture(TEXT("T_Rust_BC")), Uv);
 			const FPin RO = G.Image(TEXT("RustORM"), Texture(TEXT("T_Rust_ORM")), Uv);
 			const FPin RN = G.Image(TEXT("RustNormal"), Texture(TEXT("T_Rust_N")), Uv);
-			const FPin C = G.Code(TEXT("Colour and roughness"), CMOT_Float4, SurfaceColour, { { TEXT("BC"), BC }, { TEXT("ORM"), ORM }, { TEXT("RB"), RB }, { TEXT("RO"), RO }, { TEXT("RM"), RM }, { TEXT("Gr"), Gr }, { TEXT("VC"), VC }, { TEXT("Up"), Up }, { TEXT("Tint"), Tint }, { TEXT("Rough"), Rough }, { TEXT("Grime"), Grime }, { TEXT("Wet"), Wet } });
+			const FPin C = G.Code(TEXT("Colour and roughness"), CMOT_Float4, SurfaceColour, { { TEXT("BC"), BC }, { TEXT("ORM"), ORM }, { TEXT("RB"), RB }, { TEXT("RO"), RO }, { TEXT("RM"), RM }, { TEXT("Gr"), Gr }, { TEXT("VC"), VC }, { TEXT("Up"), Up }, { TEXT("Tint"), Tint }, { TEXT("Rough"), Rough }, { TEXT("Grime"), Grime }, { TEXT("Wet"), Wet }, { TEXT("Dust"), Dust }, { TEXT("Dirt"), Dirt } });
 			FGraph::Set(G.Out()->BaseColor, G.Rgb(C));
 			FGraph::Set(G.Out()->Roughness, G.A(C));
 			FGraph::Set(G.Out()->Metallic, G.Code(TEXT("Metal"), CMOT_Float1, TEXT("return ORM.b * (1.0 - RM.x);"), { { TEXT("ORM"), ORM }, { TEXT("RM"), RM } }));
@@ -250,7 +272,7 @@ void FBWSetup::BuildMaterials()
 		}
 		else
 		{
-			const FPin C = G.Code(TEXT("Colour and roughness"), CMOT_Float4, SurfaceColourClean, { { TEXT("BC"), BC }, { TEXT("ORM"), ORM }, { TEXT("Gr"), Gr }, { TEXT("VC"), VC }, { TEXT("Up"), Up }, { TEXT("Tint"), Tint }, { TEXT("Rough"), Rough }, { TEXT("Grime"), Grime }, { TEXT("Wet"), Wet } });
+			const FPin C = G.Code(TEXT("Colour and roughness"), CMOT_Float4, SurfaceColourClean, { { TEXT("BC"), BC }, { TEXT("ORM"), ORM }, { TEXT("Gr"), Gr }, { TEXT("VC"), VC }, { TEXT("Up"), Up }, { TEXT("Tint"), Tint }, { TEXT("Rough"), Rough }, { TEXT("Grime"), Grime }, { TEXT("Wet"), Wet }, { TEXT("Dust"), Dust }, { TEXT("Dirt"), Dirt } });
 			FGraph::Set(G.Out()->BaseColor, G.Rgb(C));
 			FGraph::Set(G.Out()->Roughness, G.A(C));
 			FGraph::Set(G.Out()->Metallic, { ORM.Node, 3 });
@@ -277,6 +299,44 @@ void FBWSetup::BuildMaterials()
 		FGraph::Set(G.Out()->Roughness, G.A(C));
 		FGraph::Set(G.Out()->Normal, G.Code(TEXT("Normal"), CMOT_Float3, TEXT("return normalize(lerp(N, float3(0.0, 0.0, 1.0), K.x));"), { { TEXT("N"), N }, { TEXT("K"), K } }));
 		FGraph::Set(G.Out()->AmbientOcclusion, { ORM.Node, 1 });
+		Finish(M);
+	}
+
+	// Desert floor.
+	{
+		UMaterial* M = Begin(TEXT("M_Sand"));
+		FGraph G(M);
+		const FPin P = G.Position();
+		const FPin VC = G.Colours();
+		const FPin Uv = G.Code(TEXT("Sand position"), CMOT_Float2, TEXT("return P.xy / Size;"), { { TEXT("P"), P }, { TEXT("Size"), G.Number(TEXT("Size"), 400.f) } });
+		const FPin BC = G.Image(TEXT("Colour"), Texture(TEXT("T_Sand_BC")), Uv);
+		const FPin ORM = G.Image(TEXT("ORM"), Texture(TEXT("T_Sand_ORM")), Uv);
+		const FPin N = G.Image(TEXT("Normal"), Texture(TEXT("T_Sand_N")), Uv);
+		const FPin Wide = G.Image(TEXT("ColourWide"), Texture(TEXT("T_Sand_BC")), G.Code(TEXT("Wide"), CMOT_Float2, TEXT("return P.yx / 1730.0;"), { { TEXT("P"), P } }));
+		const FPin A = G.Image(TEXT("GrungeLarge"), Texture(TEXT("T_Grunge")), G.Code(TEXT("Large"), CMOT_Float2, TEXT("return P.xy / 2300.0;"), { { TEXT("P"), P } }));
+		const FPin B = G.Image(TEXT("GrungeSmall"), Texture(TEXT("T_Grunge")), G.Code(TEXT("Small"), CMOT_Float2, TEXT("return P.xy / 560.0;"), { { TEXT("P"), P } }));
+		const FPin K = G.Code(TEXT("Patches, road, drifts"), CMOT_Float3, SandMask, { { TEXT("A"), A }, { TEXT("B"), B }, { TEXT("VC"), VC } });
+		FGraph::Set(G.Out()->BaseColor, G.Code(TEXT("Colour"), CMOT_Float3, SandColour, { { TEXT("BC"), BC }, { TEXT("Wide"), Wide }, { TEXT("K"), K }, { TEXT("VC"), VC }, { TEXT("Tint"), G.Colour(TEXT("Tint"), FLinearColor::White) } }));
+		FGraph::Set(G.Out()->Roughness, G.Code(TEXT("Roughness"), CMOT_Float1, TEXT("return saturate(ORM.g + K.z * 0.05 - K.y * 0.08);"), { { TEXT("ORM"), ORM }, { TEXT("K"), K } }));
+		FGraph::Set(G.Out()->Specular, G.Number(TEXT("Specular"), 0.28f));
+		FGraph::Set(G.Out()->Normal, G.Code(TEXT("Normal"), CMOT_Float3, TEXT("return normalize(float3(N.xy * lerp(1.0, 0.6, K.y), N.z));"), { { TEXT("N"), N }, { TEXT("K"), K } }));
+		FGraph::Set(G.Out()->AmbientOcclusion, { ORM.Node, 1 });
+		Finish(M);
+	}
+
+	// Palm fronds, scrub and awnings: thin things that glow when the sun is behind them.
+	{
+		UMaterial* M = Begin(TEXT("M_Thin"));
+		M->TwoSided = true;
+		M->SetShadingModel(MSM_TwoSidedFoliage);
+		UMaterialEditingLibrary::SetBaseMaterialUsage(M, MATUSAGE_InstancedStaticMeshes);
+		FGraph G(M);
+		const FPin Gr = G.Image(TEXT("Grunge"), Texture(TEXT("T_Grunge")), G.Code(TEXT("Patch position"), CMOT_Float2, TEXT("return float2(P.x + P.z * 0.3, P.y - P.z * 0.4) / 170.0;"), { { TEXT("P"), G.Position() } }));
+		const FPin C = G.Code(TEXT("Colour"), CMOT_Float3, TEXT("return Tint * lerp(0.6, 1.35, Gr.g) * lerp(0.55, 1.0, VC.r);"), { { TEXT("Tint"), G.Colour(TEXT("Tint"), FLinearColor(0.2f, 0.2f, 0.1f)) }, { TEXT("Gr"), Gr }, { TEXT("VC"), G.Colours() } });
+		FGraph::Set(G.Out()->BaseColor, C);
+		FGraph::Set(G.Out()->SubsurfaceColor, G.Times(C, G.Number(TEXT("Through"), 0.55f)));
+		FGraph::Set(G.Out()->Roughness, G.Number(TEXT("Roughness"), 0.75f));
+		FGraph::Set(G.Out()->Specular, G.Number(TEXT("Specular"), 0.25f));
 		Finish(M);
 	}
 
@@ -439,31 +499,118 @@ void FBWSetup::BuildMaterials()
 	auto Set = [](const TCHAR* Base) { const FString T = FString(TEXT("T_")) + Base; return TMap<FString, FString>{ { TEXT("Colour"), T + TEXT("_BC") }, { TEXT("ORM"), T + TEXT("_ORM") }, { TEXT("Normal"), T + TEXT("_N") } }; };
 	auto Scan = [this](const TCHAR* Base, const FLinearColor& C) { const float* Gain = ScanGain.Find(Base); const float K = Gain ? *Gain : 1.f; return FLinearColor(C.R * K, C.G * K, C.B * K); };
 
-	Instance(TEXT("MI_Wood"), TEXT("M_SurfaceClean"), { { TEXT("Tile"), 0.7f }, { TEXT("Wet"), 0.5f } }, { { TEXT("Tint"), Scan(TEXT("Wood"), FLinearColor::White) } }, Set(TEXT("Wood")));
-	Instance(TEXT("MI_Concrete"), TEXT("M_SurfaceClean"), { { TEXT("Tile"), 0.5f }, { TEXT("Grime"), 1.1f } }, { { TEXT("Tint"), Scan(TEXT("Concrete"), Grey(1.05f)) } }, Set(TEXT("Concrete")));
-	Instance(TEXT("MI_Steel"), TEXT("M_Surface"), { { TEXT("Tile"), 0.8f }, { TEXT("Rust"), 0.55f } }, {}, Set(TEXT("Steel")));
-	Instance(TEXT("MI_Rubber"), TEXT("M_SurfaceClean"), { { TEXT("Tile"), 1.f }, { TEXT("Roughness"), 1.5f }, { TEXT("Grime"), 0.8f } }, { { TEXT("Tint"), FLinearColor(0.022f, 0.022f, 0.023f) } }, Set(TEXT("Paint")));
-	Instance(TEXT("MI_Cladding"), TEXT("M_Surface"), { { TEXT("Tile"), 0.4f }, { TEXT("Rust"), 0.7f } }, { { TEXT("Tint"), FLinearColor(0.30f, 0.34f, 0.36f) } }, Set(TEXT("Paint")));
-	Instance(TEXT("MI_Fabric"), TEXT("M_SurfaceClean"), { { TEXT("Tile"), 2.f }, { TEXT("Roughness"), 1.7f } }, { { TEXT("Tint"), FLinearColor(0.36f, 0.34f, 0.29f) } }, Set(TEXT("Paint")));
-	Instance(TEXT("MI_Plastic"), TEXT("M_SurfaceClean"), { { TEXT("Tile"), 1.f }, { TEXT("Grime"), 0.6f } }, { { TEXT("Tint"), FLinearColor(0.62f, 0.13f, 0.02f) } }, Set(TEXT("Paint")));
-	Instance(TEXT("MI_Dark"), TEXT("M_Surface"), { { TEXT("Tile"), 0.6f }, { TEXT("Rust"), 0.35f } }, { { TEXT("Tint"), FLinearColor(0.035f, 0.037f, 0.04f) } }, Set(TEXT("Paint")));
-	Instance(TEXT("MI_Hull"), TEXT("M_Surface"), { { TEXT("Tile"), 0.3f }, { TEXT("Rust"), 0.6f } }, { { TEXT("Tint"), FLinearColor(0.035f, 0.05f, 0.09f) } }, Set(TEXT("Paint")));
+	// The same things look different in a wet harbour and a dry town, so shared ones come in two weathers.
+	const FLinearColor DesertDirt(0.33f, 0.235f, 0.145f);
+	struct FLook { const TCHAR* Name; const TCHAR* Texture; float Tile; FLinearColor Tint; float Rough; float Rust; float Grime; float Wet; };
+	const FLook Shared[] = {
+		{ TEXT("Wood"),     TEXT("Wood"),     0.7f, FLinearColor::White,                 1.f,  0.f,   1.f,  0.5f },
+		{ TEXT("Concrete"), TEXT("Concrete"), 0.5f, Grey(1.05f),                         1.f,  0.f,   1.1f, 0.35f },
+		{ TEXT("Steel"),    TEXT("Steel"),    0.8f, FLinearColor::White,                 1.f,  0.55f, 1.f,  0.35f },
+		{ TEXT("Rubber"),   TEXT("Paint"),    1.f,  FLinearColor(0.022f, 0.022f, 0.023f), 1.5f, 0.f,   0.8f, 0.35f },
+		{ TEXT("Cladding"), TEXT("Paint"),    0.4f, FLinearColor(0.30f, 0.34f, 0.36f),    1.f,  0.7f,  1.f,  0.35f },
+		{ TEXT("Fabric"),   TEXT("Paint"),    2.f,  FLinearColor(0.36f, 0.34f, 0.29f),    1.7f, 0.f,   1.f,  0.35f },
+		{ TEXT("Plastic"),  TEXT("Paint"),    1.f,  FLinearColor(0.62f, 0.13f, 0.02f),    1.f,  0.f,   0.6f, 0.35f },
+		{ TEXT("Dark"),     TEXT("Paint"),    0.6f, FLinearColor(0.035f, 0.037f, 0.04f),  1.f,  0.35f, 1.f,  0.35f },
+		{ TEXT("Hull"),     TEXT("Paint"),    0.3f, FLinearColor(0.035f, 0.05f, 0.09f),   1.f,  0.6f,  1.f,  0.35f },
+	};
+	for (const FLook& L : Shared)
+	{
+		const TCHAR* Master = L.Rust > 0.f ? TEXT("M_Surface") : TEXT("M_SurfaceClean");
+		TMap<FString, float> Wet = { { TEXT("Tile"), L.Tile }, { TEXT("Roughness"), L.Rough }, { TEXT("Grime"), L.Grime }, { TEXT("Wet"), L.Wet } };
+		if (L.Rust > 0.f) { Wet.Add(TEXT("Rust"), L.Rust); }
+		TMap<FString, float> Dry = Wet;
+		Dry[TEXT("Wet")] = 0.f;
+		Dry.Add(TEXT("Dust"), 0.5f);
+		const FString Name = FString(TEXT("MI_")) + L.Name;
+		const bool bCloth = !FCString::Strcmp(L.Name, TEXT("Fabric"));
+		Instance(Name, Master, Wet, { { TEXT("Tint"), Scan(L.Texture, L.Tint) } }, Set(L.Texture));
+		Instance(Name + TEXT("_Dry"), Master, Dry, { { TEXT("Tint"), Scan(L.Texture, bCloth ? FLinearColor(0.40f, 0.33f, 0.23f) : L.Tint) }, { TEXT("Dirt"), DesertDirt } }, Set(L.Texture));
+	}
+
+	// Only found in the desert. The last number is how much dust lies on it.
+	const FLook Desert[] = {
+		{ TEXT("Rock"),       TEXT("Rock"),     0.9f, FLinearColor::White,                 1.f,  0.f,   0.7f, 0.35f },
+		{ TEXT("RockFar"),    TEXT("Rock"),     1.f,  FLinearColor(1.05f, 0.98f, 0.92f),   1.f,  0.f,   0.4f, 0.f },
+		{ TEXT("Bark"),       TEXT("Wood"),     0.8f, FLinearColor(0.80f, 0.66f, 0.52f),   1.f,  0.f,   1.f,  0.2f },
+		{ TEXT("Brick"),      TEXT("Plaster"),  1.f,  FLinearColor(0.62f, 0.44f, 0.32f),   1.f,  0.f,   1.f,  0.55f },
+		{ TEXT("Clay"),       TEXT("Concrete"), 1.2f, FLinearColor(1.35f, 0.55f, 0.28f),   0.8f, 0.f,   0.8f, 0.55f },
+		{ TEXT("FruitA"),     TEXT("Paint"),    2.f,  FLinearColor(0.55f, 0.20f, 0.02f),   0.8f, 0.f,   0.2f, 0.1f },
+		{ TEXT("FruitB"),     TEXT("Paint"),    2.f,  FLinearColor(0.40f, 0.33f, 0.06f),   0.8f, 0.f,   0.2f, 0.1f },
+		{ TEXT("Plastic2"),   TEXT("Paint"),    1.f,  FLinearColor(0.05f, 0.10f, 0.15f),   1.f,  0.f,   0.7f, 0.55f },
+		{ TEXT("PaintRust"),  TEXT("Paint"),    0.5f, FLinearColor(0.33f, 0.27f, 0.20f),   1.f,  0.9f,  1.f,  0.55f },
+		{ TEXT("White"),      TEXT("Paint"),    0.6f, FLinearColor(0.66f, 0.63f, 0.57f),   1.f,  0.25f, 1.f,  0.55f },
+		{ TEXT("SignShop"),   TEXT("Paint"),    0.6f, FLinearColor(0.07f, 0.15f, 0.085f),  1.f,  0.35f, 1.f,  0.55f },
+		{ TEXT("SignGarage"), TEXT("Paint"),    0.6f, FLinearColor(0.17f, 0.045f, 0.03f),  1.f,  0.4f,  1.f,  0.55f },
+		{ TEXT("SignFuel"),   TEXT("Paint"),    0.6f, FLinearColor(0.62f, 0.58f, 0.50f),   1.f,  0.3f,  1.f,  0.55f },
+		{ TEXT("TrimRed"),    TEXT("Paint"),    0.8f, FLinearColor(0.30f, 0.05f, 0.032f),  1.f,  0.5f,  1.f,  0.55f },
+		{ TEXT("TrimBlue"),   TEXT("Wood"),     0.9f, FLinearColor(0.22f, 0.75f, 1.15f),   1.f,  0.f,   0.7f, 0.45f },
+		{ TEXT("TrimGreen"),  TEXT("Wood"),     0.9f, FLinearColor(0.35f, 0.85f, 0.55f),   1.f,  0.f,   0.7f, 0.45f },
+		{ TEXT("TrimBrown"),  TEXT("Wood"),     0.9f, FLinearColor(0.62f, 0.42f, 0.30f),   1.f,  0.f,   0.7f, 0.45f },
+	};
+	for (const FLook& L : Desert)
+	{
+		TMap<FString, float> Dry = { { TEXT("Tile"), L.Tile }, { TEXT("Roughness"), L.Rough }, { TEXT("Grime"), L.Grime }, { TEXT("Wet"), 0.f }, { TEXT("Dust"), L.Wet } };
+		if (L.Rust > 0.f) { Dry.Add(TEXT("Rust"), L.Rust); }
+		Instance(FString(TEXT("MI_")) + L.Name, L.Rust > 0.f ? TEXT("M_Surface") : TEXT("M_SurfaceClean"), Dry, { { TEXT("Tint"), Scan(L.Texture, L.Tint) }, { TEXT("Dirt"), DesertDirt } }, Set(L.Texture));
+	}
+	for (const TPair<const TCHAR*, FLinearColor>& L : {
+		TPair<const TCHAR*, FLinearColor>(TEXT("Palm"), FLinearColor(0.085f, 0.125f, 0.03f)), TPair<const TCHAR*, FLinearColor>(TEXT("PalmDead"), FLinearColor(0.27f, 0.185f, 0.085f)),
+		TPair<const TCHAR*, FLinearColor>(TEXT("Scrub"), FLinearColor(0.21f, 0.18f, 0.085f)), TPair<const TCHAR*, FLinearColor>(TEXT("ClothRed"), FLinearColor(0.36f, 0.065f, 0.035f)),
+		TPair<const TCHAR*, FLinearColor>(TEXT("ClothGreen"), FLinearColor(0.10f, 0.20f, 0.115f)), TPair<const TCHAR*, FLinearColor>(TEXT("ClothBlue"), FLinearColor(0.05f, 0.13f, 0.24f)) })
+	{
+		Instance(FString(TEXT("MI_")) + L.Key, TEXT("M_Thin"), {}, { { TEXT("Tint"), L.Value } }, {});
+	}
+	Instance(TEXT("MI_Sand"), TEXT("M_Sand"), {}, { { TEXT("Tint"), Scan(TEXT("Sand"), FLinearColor::White) } }, Set(TEXT("Sand")));
+	Instance(TEXT("MI_SkyDesert"), TEXT("M_Sky"), { { TEXT("Brightness"), 1.05f } }, {}, { { TEXT("Sky"), TEXT("T_SkyDesert") } });
+
+	// Quad bikes.
+	const FLook Bike[] = {
+		{ TEXT("QuadDark"),   TEXT("Paint"), 1.f,  FLinearColor(0.026f, 0.026f, 0.027f), 1.1f, 0.f, 0.8f, 0.25f },
+		{ TEXT("QuadMetal"),  TEXT("Steel"), 1.4f, FLinearColor(1.1f, 1.1f, 1.08f),      0.9f, 0.f, 0.6f, 0.15f },
+		{ TEXT("QuadRubber"), TEXT("Paint"), 1.2f, FLinearColor(0.024f, 0.023f, 0.022f), 1.8f, 0.f, 1.2f, 0.35f },
+		{ TEXT("QuadSeat"),   TEXT("Paint"), 2.f,  FLinearColor(0.034f, 0.032f, 0.030f), 1.3f, 0.f, 0.6f, 0.2f },
+		{ TEXT("QuadCan"),    TEXT("Paint"), 1.f,  FLinearColor(0.11f, 0.12f, 0.055f),   1.1f, 0.f, 0.9f, 0.3f },
+	};
+	auto MakeBike = [&](const FString& Name, const FLook& L)
+	{
+		Instance(Name, TEXT("M_SurfaceMoving"), { { TEXT("Tile"), L.Tile }, { TEXT("Roughness"), L.Rough }, { TEXT("Grime"), L.Grime }, { TEXT("Wet"), 0.f }, { TEXT("Dust"), L.Wet } }, { { TEXT("Tint"), Scan(L.Texture, L.Tint) }, { TEXT("Dirt"), DesertDirt } }, Set(L.Texture));
+	};
+	for (const FLook& L : Bike) { MakeBike(FString(TEXT("MI_")) + L.Name, L); }
+	const FLinearColor BikePaint[] = { FLinearColor(0.38f, 0.035f, 0.022f), FLinearColor(0.035f, 0.09f, 0.24f), FLinearColor(0.44f, 0.24f, 0.035f), FLinearColor(0.085f, 0.105f, 0.055f) };
+	for (int32 i = 0; i < 4; ++i)
+	{
+		const FLook L = { TEXT("QuadPaint"), TEXT("Paint"), 0.7f, BikePaint[i], 0.72f, 0.f, 0.7f, 0.2f };
+		MakeBike(FString::Printf(TEXT("MI_QuadPaint_%d"), i), L);
+		if (i == 0) { MakeBike(TEXT("MI_QuadPaint"), L); }		// what the model wears until the game picks a colour
+	}
+	Instance(TEXT("MI_QuadTail"), TEXT("M_Flat"), { { TEXT("Roughness"), 0.25f } }, { { TEXT("Tint"), FLinearColor(0.35f, 0.01f, 0.008f) }, { TEXT("Glow"), FLinearColor(0.5f, 0.01f, 0.008f) } }, {});
+	Instance(TEXT("MI_QuadDial"), TEXT("M_Flat"), { { TEXT("Roughness"), 0.2f } }, { { TEXT("Tint"), FLinearColor(0.01f, 0.012f, 0.01f) } }, {});
+
 	Instance(TEXT("MI_Ground"), TEXT("M_Ground"), {}, { { TEXT("Tint"), Scan(TEXT("Concrete"), FLinearColor::White) } }, Set(TEXT("Concrete")));
 	Instance(TEXT("MI_Fence"), TEXT("M_Fence"), {}, {}, {});
 	Instance(TEXT("MI_Glass"), TEXT("M_Flat"), { { TEXT("Roughness"), 0.08f } }, { { TEXT("Tint"), FLinearColor(0.01f, 0.012f, 0.014f) } }, {});
 	Instance(TEXT("MI_Lamp"), TEXT("M_Flat"), { { TEXT("Roughness"), 0.3f } }, { { TEXT("Tint"), FLinearColor(0.9f, 0.9f, 0.85f) }, { TEXT("Glow"), FLinearColor(6.f, 5.2f, 4.f) } }, {});
 	Instance(TEXT("MI_Brass"), TEXT("M_Flat"), { { TEXT("Roughness"), 0.28f }, { TEXT("Metal"), 1.f } }, { { TEXT("Tint"), FLinearColor(0.72f, 0.46f, 0.18f) } }, {});
 
-	const TArray<TSharedPtr<FJsonValue>>& Tints = Manifest->GetObjectField(TEXT("level"))->GetArrayField(TEXT("tints"));
+	const TArray<TSharedPtr<FJsonValue>>& Tints = List(TEXT("tints"));
 	for (int32 i = 0; i <= Tints.Num(); ++i)
 	{
 		FLinearColor C(0.30f, 0.32f, 0.33f);
 		if (i < Tints.Num()) { const TArray<TSharedPtr<FJsonValue>>& V = Tints[i]->AsArray(); C = FLinearColor(V[0]->AsNumber(), V[1]->AsNumber(), V[2]->AsNumber()); }
 		const FString Tail = i < Tints.Num() ? FString::Printf(TEXT("_%d"), i) : FString();
 		Instance(TEXT("MI_Paint") + Tail, TEXT("M_Surface"), { { TEXT("Tile"), 0.5f } }, { { TEXT("Tint"), C } }, Set(TEXT("Paint")));
+		Instance(TEXT("MI_Paint") + Tail + TEXT("_Dry"), TEXT("M_Surface"), { { TEXT("Tile"), 0.5f }, { TEXT("Rust"), 0.9f }, { TEXT("Wet"), 0.f }, { TEXT("Dust"), 0.55f } }, { { TEXT("Tint"), C }, { TEXT("Dirt"), DesertDirt } }, Set(TEXT("Paint")));
 		TMap<FString, FString> Far = Set(TEXT("Paint"));
 		Far[TEXT("Normal")] = TEXT("T_Corrugated_N");
 		Instance(TEXT("MI_PaintFar") + Tail, TEXT("M_SurfaceClean"), { { TEXT("Tile"), 0.9f }, { TEXT("Grime"), 1.3f } }, { { TEXT("Tint"), C } }, Far);
+	}
+	const TArray<TSharedPtr<FJsonValue>>& Plasters = List(TEXT("plasters"));
+	for (int32 i = 0; i <= Plasters.Num(); ++i)
+	{
+		FLinearColor C = FLinearColor::White;
+		if (i < Plasters.Num()) { const TArray<TSharedPtr<FJsonValue>>& V = Plasters[i]->AsArray(); C = FLinearColor(V[0]->AsNumber(), V[1]->AsNumber(), V[2]->AsNumber()); }
+		const FString Tail = i < Plasters.Num() ? FString::Printf(TEXT("_%d"), i) : FString();
+		Instance(TEXT("MI_Plaster") + Tail, TEXT("M_SurfaceClean"), { { TEXT("Tile"), 0.6667f }, { TEXT("Grime"), 0.9f }, { TEXT("Wet"), 0.f }, { TEXT("Dust"), 0.6f } }, { { TEXT("Tint"), Scan(TEXT("Plaster"), C) }, { TEXT("Dirt"), DesertDirt } }, Set(TEXT("Plaster")));
 	}
 	for (const TCHAR* W : { TEXT("Carbine"), TEXT("SMG"), TEXT("DMR") })
 	{

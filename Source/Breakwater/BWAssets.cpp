@@ -94,6 +94,20 @@ void UBWAssets::Initialize(FSubsystemCollectionBase& Collection)
 	CountdownBeep = Sound(TEXT("S_Beep"));
 	MatchEnd = Sound(TEXT("S_MatchEnd"));
 
+	QuadBody = Load<UStaticMesh>(AssetPath(TEXT("Vehicles"), TEXT("SM_QuadBody")));
+	QuadBars = Load<UStaticMesh>(AssetPath(TEXT("Vehicles"), TEXT("SM_QuadBars")));
+	QuadWheelFront = Load<UStaticMesh>(AssetPath(TEXT("Vehicles"), TEXT("SM_QuadWheelF")));
+	QuadWheelBack = Load<UStaticMesh>(AssetPath(TEXT("Vehicles"), TEXT("SM_QuadWheelR")));
+	for (int32 i = 0; i < 4; ++i)
+	{
+		if (UMaterialInterface* Paint = Load<UMaterialInterface>(AssetPath(TEXT("Materials"), FString::Printf(TEXT("MI_QuadPaint_%d"), i)))) { QuadPaints.Add(Paint); }
+	}
+	Ride = Load<UAnimSequence>(AssetPath(TEXT("Animation"), TEXT("A_TP_Ride")));
+	QuadEngine = Sound(TEXT("S_QuadEngine"));
+	QuadSkid = Sound(TEXT("S_QuadSkid"));
+	QuadStart = Sound(TEXT("S_QuadStart"));
+	QuadHit = Sound(TEXT("S_QuadHit"));
+
 	FxQuad = Load<UStaticMesh>(AssetPath(TEXT("Effects"), TEXT("SM_FxQuad")));
 	FxTracer = Load<UStaticMesh>(AssetPath(TEXT("Effects"), TEXT("SM_FxTracer")));
 	FxCasing = Load<UStaticMesh>(AssetPath(TEXT("Effects"), TEXT("SM_Casing")));
@@ -119,6 +133,7 @@ void UBWAssets::Initialize(FSubsystemCollectionBase& Collection)
 	};
 	NearFalloff = MakeFalloff(200.f, 2600.f);
 	GunFalloff = MakeFalloff(600.f, 12000.f);
+	VehicleFalloff = MakeFalloff(450.f, 6500.f);
 
 	if (Missing > 0)
 	{

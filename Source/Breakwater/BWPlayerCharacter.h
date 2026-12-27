@@ -18,6 +18,8 @@ public:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult) override;
+	virtual void EnterQuad(ABWQuad* InQuad) override;
+	virtual void LeaveQuad(const FVector& Carry) override;
 
 	/** Look input after sensitivity, in degrees. Feeds the weapon sway. */
 	void AddLook(float Yaw, float Pitch);
@@ -40,6 +42,7 @@ protected:
 private:
 	void UpdateCamera(float DeltaSeconds);
 	void UpdateViewmodel(float DeltaSeconds);
+	void ShowOwnBody(bool bShow);
 
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UCameraComponent> Camera;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<USkeletalMeshComponent> Arms;
@@ -65,6 +68,7 @@ private:
 	FVector Kick = FVector::ZeroVector;				// back, up (deg), roll (deg)
 	FVector KickVelocity = FVector::ZeroVector;
 	FRotator ViewPunch = FRotator::ZeroRotator;
+	float ChaseDistance = 300.f;					// third-person camera on a quad bike
 	float RecoilDebt = 0.f;							// pitch the gun has pushed up and may settle back
 	int32 ShotsInString = 0;
 };

@@ -19,7 +19,7 @@ public:
 	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 
 	/** Shared with the results screen. */
-	static void PaintStandings(FBWDraw& D, const ABWPlayerController& Player, float X, float Y, float W);
+	static void PaintStandings(FBWDraw& D, const ABWPlayerController& Player, float X, float Y, float W, float MaxHeight);
 
 private:
 	void PaintVitals(FBWDraw& D, const ABWPlayerController& Player) const;
@@ -29,6 +29,8 @@ private:
 	void PaintScore(FBWDraw& D, const ABWPlayerController& Player) const;
 	void PaintRadar(FBWDraw& D, const ABWPlayerController& Player) const;
 	void PaintFeed(FBWDraw& D, const ABWPlayerController& Player) const;
+	void PaintNames(FBWDraw& D, const ABWPlayerController& Player) const;
+	void PaintRiding(FBWDraw& D, const ABWPlayerController& Player) const;
 	void PaintDeath(FBWDraw& D, const ABWPlayerController& Player) const;
 
 	TWeakObjectPtr<ABWPlayerController> Owner;

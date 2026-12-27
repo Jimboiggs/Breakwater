@@ -6,6 +6,7 @@
 #include "BWTypes.h"
 #include "BWCharacter.generated.h"
 
+class ABWQuad;
 class UBWAssets;
 class UBWSoldierAnim;
 class UStaticMeshComponent;
@@ -29,6 +30,7 @@ public:
 
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
+	virtual FVector GetVelocity() const override;
 
 	// ---- State
 	bool IsAlive() const { return bAlive; }
@@ -43,6 +45,16 @@ public:
 	FVector GetEyeLocation() const;
 	FVector GetChestLocation() const;
 	float SecondsSinceShot() const;
+
+	// ---- Sides
+	int32 Team = BWTeam::None;
+	bool IsEnemyOf(const ABWCharacter* Other) const { return Other && Other != this && (Team == BWTeam::None || Team != Other->Team); }
+
+	// ---- Quad bikes. Call these on the bike (Mount, Dismount); it calls back here.
+	bool IsRiding() const { return Quad != nullptr; }
+	ABWQuad* GetQuad() const { return Quad; }
+	virtual void EnterQuad(ABWQuad* InQuad);
+	virtual void LeaveQuad(const FVector& Carry);
 
 	// ---- Movement
 	void SetWantsSprint(bool bWants) { bWantsSprint = bWants; }
@@ -65,7 +77,7 @@ public:
 	virtual float GetSpread() const;
 
 	// ---- Damage
-	void ReceiveHit(float Damage, EBWHitZone Zone, ABWCharacter* Shooter, const FHitResult& Hit, const FVector& Direction);
+	void ReceiveHit(float Damage, EBWHitZone Zone, ABWCharacter* Shooter, const FHitResult& Hit, const FVector& Direction, EBWCause Cause = EBWCause::Bullet);
 	static EBWHitZone ZoneForBone(FName Bone);
 
 	/** Changes how much damage this character deals (bot difficulty). */
@@ -90,12 +102,13 @@ protected:
 	void StopSlide();
 	bool CanFire() const;
 	void FireShot();
-	void Die(ABWCharacter* Killer, const FHitResult& Hit, const FVector& Direction, bool bHeadshot);
+	void Die(ABWCharacter* Killer, const FHitResult& Hit, const FVector& Direction, bool bHeadshot, EBWCause Cause);
 	UBWSoldierAnim* GetSoldierAnim() const;
 
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> GunMesh;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> MagMesh;
 	UPROPERTY() TObjectPtr<const UBWAssets> Assets;
+	UPROPERTY() TObjectPtr<ABWQuad> Quad;
 
 	static constexpr float MaxHealth = 100.f;
 	static constexpr float RegenDelay = 4.5f;

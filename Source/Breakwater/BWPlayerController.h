@@ -8,6 +8,7 @@
 class ABWCharacter;
 class ABWPlayerCharacter;
 class ABWPlayerState;
+class ABWQuad;
 class SBWHud;
 class SBWMenu;
 class UInputAction;
@@ -22,6 +23,9 @@ struct FBWKillEntry
 	bool bHeadshot = false;
 	bool bPlayerKiller = false;
 	bool bPlayerVictim = false;
+	int32 KillerTeam = BWTeam::None;
+	int32 VictimTeam = BWTeam::None;
+	EBWCause Cause = EBWCause::Bullet;
 	double Time = 0.0;
 };
 
@@ -50,6 +54,8 @@ struct FBWHudFeed
 	FString KilledBy;
 	EBWWeapon KilledWith = EBWWeapon::Carbine;
 	bool bKilledByHead = false;
+	EBWCause KilledCause = EBWCause::Bullet;
+	EBWCause LastKillCause = EBWCause::Bullet;
 	bool bDead = false;
 	bool bScoreboard = false;
 };
@@ -71,7 +77,7 @@ public:
 	// ---- Called by the game mode and the character
 	void OnPhaseChanged(EBWMatchPhase Phase);
 	void OnLandedHit(bool bKilled, bool bHeadshot);
-	void OnKillReported(const ABWPlayerState* Killer, const ABWPlayerState* Victim, EBWWeapon Weapon, bool bHeadshot);
+	void OnKillReported(const ABWPlayerState* Killer, const ABWPlayerState* Victim, EBWWeapon Weapon, bool bHeadshot, EBWCause Cause);
 	void OnKilledBy(ABWCharacter* Killer, ABWCharacter* Body);
 	void OnGunfire(ABWCharacter* Source, bool bSuppressed);
 	void OnHurt(const FVector& From);
@@ -87,6 +93,11 @@ public:
 
 	ABWPlayerCharacter* GetFighter() const;
 	const FBWHudFeed& GetFeed() const { return Feed; }
+	/** The quad bike you could get on right now, if any. */
+	ABWQuad* GetQuadInReach() const { return QuadInReach.Get(); }
+	/** Which entry in FBWData::Maps we are standing in, or -1. */
+	int32 GetCurrentMap() const;
+	static bool IsMapBuilt(int32 Index);
 
 private:
 	void BuildInput();
@@ -100,6 +111,8 @@ private:
 	void OnJump();
 	void OnCrouch();
 	void OnReload();
+	void OnInteract();
+	void DriveQuad(float DeltaTime);
 	void OnNextWeapon();
 	void OnPickWeapon(int32 Slot);
 	void OnScoreboard(const FInputActionValue& Value);
@@ -124,6 +137,7 @@ private:
 	UPROPERTY() TObjectPtr<UInputAction> JumpAction;
 	UPROPERTY() TObjectPtr<UInputAction> CrouchAction;
 	UPROPERTY() TObjectPtr<UInputAction> ReloadAction;
+	UPROPERTY() TObjectPtr<UInputAction> InteractAction;
 	UPROPERTY() TObjectPtr<UInputAction> NextAction;
 	UPROPERTY() TArray<TObjectPtr<UInputAction>> PickActions;
 	UPROPERTY() TObjectPtr<UInputAction> ScoreAction;
@@ -135,6 +149,10 @@ private:
 	FBWHudFeed Feed;
 	TWeakObjectPtr<ABWCharacter> KillerPawn;
 	TWeakObjectPtr<ABWCharacter> DeadBody;
+	TWeakObjectPtr<ABWQuad> QuadInReach;
+	float LastLookTime = -10.f;
+	int32 TravelIn = 0;				// frames left before we open another map, so the loading page gets drawn
+	bool bAutoStart = false;
 
 	FVector2D PadLook = FVector2D::ZeroVector;
 	float PadRamp = 0.f;

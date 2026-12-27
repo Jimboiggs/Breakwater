@@ -46,6 +46,13 @@ public:
 
 	UPROPERTY(Config) EBWDifficulty Difficulty;
 	UPROPERTY(Config) EBWWeapon Loadout;
+	UPROPERTY(Config) EBWMode Mode;
+	UPROPERTY(Config) int32 Map;
 	UPROPERTY(Config) int32 BotCount;
 	UPROPERTY(Config) int32 ScoreLimit;
+	UPROPERTY(Config) int32 TeamSize;
+	UPROPERTY(Config) int32 TeamScoreLimit;
+
+	/** Set while a different map loads, so the match starts by itself once we get there. */
+	bool bStartOnLoad = false;
 };

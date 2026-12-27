@@ -136,11 +136,13 @@ void FBWSetup::ImportTextures()
 	Check(Made == All.Num(), FString::Printf(TEXT("%d of %d textures"), Made, All.Num()));
 	Note(Scans > 0 ? FString::Printf(TEXT("%d downloaded Poly Haven scans are in use"), Scans) : FString(TEXT("Using the bundled concrete, rust and wood (no downloaded scans found)")));
 
-	FImage Sky;
-	if (Check(FImageUtils::LoadImage(*(Source / TEXT("Sky/T_Sky.hdr")), Sky), TEXT("Sky photograph loads")))
+	for (const TSharedPtr<FJsonValue>& Value : List(TEXT("skies")))
 	{
+		const FString Name = Value->AsString();
+		FImage Sky;
+		if (!Check(FImageUtils::LoadImage(*(Source / TEXT("Sky") / Name + TEXT(".hdr")), Sky), Name + TEXT(": photograph loads"))) { continue; }
 		if (Sky.Format != ERawImageFormat::RGBA16F) { Sky.ChangeFormat(ERawImageFormat::RGBA16F, EGammaSpace::Linear); }
-		UTextureCube* Cube = Create<UTextureCube>(TEXT("Textures"), TEXT("T_Sky"));
+		UTextureCube* Cube = Create<UTextureCube>(TEXT("Textures"), Name);
 		Cube->PreEditChange(nullptr);
 		Cube->Source.Init(Sky);			// one wide slice in a cube texture is read as latitude/longitude
 		Cube->SRGB = false;
@@ -149,7 +151,7 @@ void FBWSetup::ImportTextures()
 		Cube->MipGenSettings = TMGS_NoMipmaps;
 		Cube->MaxTextureSize = 1024;
 		Cube->PostEditChange();
-		Check(Save(Cube), TEXT("Sky cube map"));
+		Check(Save(Cube), Name + TEXT(": cube map"));
 	}
 	Flush();
 }
@@ -266,7 +268,8 @@ void FBWSetup::ImportMeshes()
 		UBodySetup* Body = Mesh->GetBodySetup();
 		Body->Modify();
 		Body->RemoveSimpleCollision();
-		Body->CollisionTraceFlag = CTF_UseSimpleAndComplex;
+		const bool bExact = M->GetBoolField(TEXT("exact"));		// open ground: the shape you see is the shape you walk on
+		Body->CollisionTraceFlag = bExact ? CTF_UseComplexAsSimple : CTF_UseSimpleAndComplex;
 		for (const TSharedPtr<FJsonValue>& B : M->GetArrayField(TEXT("boxes")))
 		{
 			const TArray<TSharedPtr<FJsonValue>>& V = B->AsArray();

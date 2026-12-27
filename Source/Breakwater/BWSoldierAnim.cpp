@@ -5,6 +5,7 @@
 #include "AnimationRuntime.h"
 #include "BWAssets.h"
 #include "BWCharacter.h"
+#include "BWQuad.h"
 
 // Ground speed of each clip as captured, in cm/s. The stride is retimed so the feet match the real speed.
 static constexpr float WalkClipSpeed = 150.f;
@@ -38,6 +39,7 @@ void UBWSoldierAnim::NativeUpdateAnimation(float DeltaSeconds)
 			Current.Sprint = W.Sprint;
 			Current.Crouch = W.Crouch;
 			Current.Reload = W.Reload;
+			Current.Ride = Assets->Ride;
 			bWeaponDirty = false;
 		}
 	}
@@ -45,7 +47,11 @@ void UBWSoldierAnim::NativeUpdateAnimation(float DeltaSeconds)
 	const ABWCharacter* Owner = Cast<ABWCharacter>(TryGetPawnOwner());
 	if (!Owner || DeltaSeconds <= 0.f) { return; }
 
-	const FVector Velocity = Owner->GetVelocity();
+	const ABWQuad* Quad = Owner->GetQuad();
+	Current.RideWeight = FMath::FInterpTo(Current.RideWeight, Quad ? 1.f : 0.f, DeltaSeconds, 11.f);
+	if (Quad) { Current.RidePhase = FMath::Clamp(Quad->GetSteer() * 0.5f + 0.5f, 0.f, 1.f); }
+
+	const FVector Velocity = Quad ? FVector::ZeroVector : Owner->GetVelocity();
 	const FVector Local = Owner->GetActorRotation().UnrotateVector(Velocity);
 	const float Speed = Local.Size2D();
 	SmoothedSpeed = FMath::FInterpTo(SmoothedSpeed, Speed, DeltaSeconds, 12.f);
@@ -176,6 +182,9 @@ bool FBWSoldierAnimProxy::Evaluate(FPoseContext& Output)
 	Pose[Spine1].SetRotation((NewPelvis.Inverse() * NewSpine1).GetNormalized());
 	Pose[Spine2].SetRotation((NewSpine1.Inverse() * NewSpine2).GetNormalized());
 	Pose[Spine3].SetRotation((NewSpine2.Inverse() * NewSpine3).GetNormalized());
+
+	// Sitting on a quad bike replaces the lot.
+	if (State.Ride && State.RideWeight > 0.002f) { Blend(State.Ride, State.RidePhase * State.Ride->GetPlayLength() * 0.999f, State.RideWeight); }
 
 	Pose.NormalizeRotations();
 	return true;

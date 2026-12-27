@@ -54,6 +54,10 @@ struct FBWDraw
 	{
 		FSlateDrawElement::MakeBox(Out, Layer, Box(X, Y, W, H), FCoreStyle::Get().GetBrush("WhiteBrush"), ESlateDrawEffect::None, Tint(C));
 	}
+	void Image(const FSlateBrush* Brush, float X, float Y, float W, float H, float Opacity = 1.f)
+	{
+		if (Brush) { FSlateDrawElement::MakeBox(Out, Layer, Box(X, Y, W, H), Brush, ESlateDrawEffect::None, Tint(FLinearColor(1.f, 1.f, 1.f, Opacity))); }
+	}
 	void Gradient(float X, float Y, float W, float H, const FLinearColor& A, const FLinearColor& B, bool bHorizontal)
 	{
 		TArray<FSlateGradientStop> Stops;

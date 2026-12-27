@@ -29,7 +29,7 @@ public:
 	void ImportMeshes();
 	void ImportCharacters();
 	void ImportSounds();
-	void BuildMap();
+	void BuildMaps();
 	void CheckShaders();
 
 	// Report -------------------------------------------------------------------------------------------------
@@ -41,6 +41,8 @@ public:
 	int32 Passes = 0;
 
 private:
+	void BuildMap(const FJson& Level);
+
 	// Helpers ------------------------------------------------------------------------------------------------
 	const TArray<TSharedPtr<FJsonValue>>& List(const TCHAR* Name) const;
 	bool Save(UObject* Asset);
@@ -71,3 +73,5 @@ inline FVector ReadVector(const FJson& Object, const TCHAR* Name)
 	const TArray<TSharedPtr<FJsonValue>>& A = Object->GetArrayField(Name);
 	return FVector(A[0]->AsNumber(), A[1]->AsNumber(), A[2]->AsNumber());
 }
+
+inline FLinearColor ReadColour(const FJson& Object, const TCHAR* Name) { return FLinearColor(ReadVector(Object, Name)); }

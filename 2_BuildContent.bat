@@ -1,18 +1,18 @@
 @echo off
 setlocal
-title Breakwater - building content and the map
+title Breakwater - building content and the maps
 cd /d "%~dp0"
 call "%~dp0Tools\FindEngine.bat"
 if not defined UE goto failed
 if not exist "%~dp0Binaries\Win64\UnrealEditor-Breakwater.dll" goto nocode
 
-echo This imports the models, textures, animations and sounds, then builds the map.
+echo This imports the models, textures, animations and sounds, then builds the two maps.
 echo It replaces the generated folders inside Content, including any changes you made to them in the editor.
 echo The first run is slow and I have not been able to time it. As long as text keeps scrolling, it is working.
 echo.
 pause
 
-for %%D in (Weapons Animation Characters Audio Effects Materials Textures Environment Maps) do if exist "%~dp0Content\%%D" rmdir /s /q "%~dp0Content\%%D"
+for %%D in (Weapons Animation Characters Audio Effects Materials Textures Environment Vehicles Maps) do if exist "%~dp0Content\%%D" rmdir /s /q "%~dp0Content\%%D"
 if exist "%~dp0SetupReport.txt" del "%~dp0SetupReport.txt"
 
 "%UE%\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "%~dp0Breakwater.uproject" -run=BWSetup -unattended -nopause -nosplash -AllowCommandletRendering -stdout -abslog="%~dp0ContentLog.txt"

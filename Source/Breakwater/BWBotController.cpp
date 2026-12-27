@@ -1,5 +1,6 @@
 #include "BWBotController.h"
 #include "BWGameMode.h"
+#include "BWQuad.h"
 #include "BWYard.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -67,7 +68,7 @@ void ABWBotController::Look()
 
 	for (ABWCharacter* Other : Mode->GetFighters())
 	{
-		if (!Other || Other == Body || !Other->IsAlive()) { continue; }
+		if (!Other || !Other->IsAlive() || !Other->IsEnemyOf(Body)) { continue; }
 		const FSighting* Known = FindSighting(Other);
 		const bool bTracked = Known && Known->bVisible;
 		if (CanSee(Other, bTracked))
@@ -88,6 +89,19 @@ void ABWBotController::OnNoise(ABWCharacter* Source, const FVector& Location)
 	if (!Body || !Body->IsAlive() || !Source || Target.IsValid()) { return; }
 	const float Now = GetWorld()->GetTimeSeconds();
 	const float Distance = FVector::Dist(Body->GetActorLocation(), Location);
+	if (!Source->IsEnemyOf(Body))
+	{
+		// A team mate is shooting at somebody. Go and help, if it is near enough to matter.
+		const ABWBotController* Friend = Cast<ABWBotController>(Source->GetController());
+		const ABWCharacter* Theirs = Friend ? Friend->GetTarget() : nullptr;
+		if (Plan == EPlan::Roam && Distance < 3000.f && Source->SecondsSinceShot() < 0.2f && FMath::FRand() < 0.04f + Skill().Aggression * 0.08f)
+		{
+			Curiosity = Theirs ? Theirs->GetActorLocation() + FMath::VRand() * FVector(400.f, 400.f, 0.f) : Location + Source->GetActorForwardVector() * 700.f;
+			SetPlan(EPlan::Investigate);
+			NextThink = Now + FMath::FRandRange(0.1f, 0.35f);
+		}
+		return;
+	}
 	const FVector Guess = Location + FMath::VRand() * FVector(1.f, 1.f, 0.f) * Distance * 0.12f;
 	// Not every shot is worth walking towards.
 	const bool bInterested = Distance < 1200.f || FMath::FRand() < 0.10f + Skill().Aggression * 0.12f;
@@ -101,7 +115,7 @@ void ABWBotController::OnNoise(ABWCharacter* Source, const FVector& Location)
 
 void ABWBotController::OnShotBy(ABWCharacter* Attacker)
 {
-	if (!Body || !Attacker || !Attacker->IsAlive()) { return; }
+	if (!Body || !Attacker || !Attacker->IsAlive() || !Attacker->IsEnemyOf(Body)) { return; }
 	const float Now = GetWorld()->GetTimeSeconds();
 	FSighting& S = Remember(Attacker);
 	S.LastSeen = Now;
@@ -349,9 +363,64 @@ void ABWBotController::Think()
 
 // ---------------------------------------------------------------- acting
 
+bool ABWBotController::DodgeQuads(FVector& Direction)
+{
+	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
+	if (!Mode) { return false; }
+	const float Now = GetWorld()->GetTimeSeconds();
+	const FVector Me = Body->GetActorLocation();
+	bool bDanger = false;
+	for (const ABWQuad* Quad : Mode->GetQuads())
+	{
+		if (!Quad) { continue; }
+		const FVector Offset = Me - Quad->GetActorLocation();
+		const float Speed = Quad->GetSpeed();
+		if (Speed > 330.f)
+		{
+			// Will it pass within reach of me in the next second or so?
+			const FVector Way = Quad->GetVelocity().GetSafeNormal2D();
+			const float Ahead = Offset.Dot(Way);
+			const FVector Miss = (Offset - Way * Ahead) * FVector(1.f, 1.f, 0.f);
+			if (Ahead > -60.f && Ahead < Speed * 1.25f && Miss.Size2D() < 175.f)
+			{
+				bDanger = true;
+				if (NoticedQuad < 0.f) { NoticedQuad = Now; }
+				// Sharper bots start moving sooner. Everyone can still be caught out at close range.
+				if (Now - NoticedQuad > Skill().ReactionTime * 0.8f)
+				{
+					const FVector Right = FVector::CrossProduct(FVector::UpVector, Way);
+					Direction = (Right * (Miss.Dot(Right) >= 0.f ? 1.f : -1.f) + Way * 0.15f).GetSafeNormal2D();
+					return true;
+				}
+			}
+		}
+		else if (!Direction.IsNearlyZero())
+		{
+			// A parked bike is just something to walk round.
+			const float Distance = Offset.Size2D();
+			if (Distance < 190.f && Distance > 1.f && Direction.Dot(-Offset) > 0.f)
+			{
+				const FVector Out = Offset.GetSafeNormal2D();
+				const FVector Round = FVector::CrossProduct(FVector::UpVector, Out);
+				Direction = (Round * (Direction.Dot(Round) >= 0.f ? 1.f : -1.f) + Out * 0.4f).GetSafeNormal2D();
+			}
+		}
+	}
+	if (!bDanger) { NoticedQuad = -1.f; }
+	return false;
+}
+
 void ABWBotController::Steer(float DeltaSeconds)
 {
 	const float Now = GetWorld()->GetTimeSeconds();
+	FVector Away = FVector::ZeroVector;
+	if (DodgeQuads(Away))
+	{
+		Body->SetWantsSprint(false);
+		Body->AddMovementInput(Away, 1.f);
+		LastProgressTime = Now;
+		return;
+	}
 	if (!Path.IsValidIndex(PathIndex))
 	{
 		Path.Reset();
@@ -390,12 +459,13 @@ void ABWBotController::Steer(float DeltaSeconds)
 		for (const ABWCharacter* Other : Mode->GetFighters())
 		{
 			if (!Other || Other == Body || !Other->IsAlive()) { continue; }
-			const FVector Away = Me - Other->GetActorLocation();
-			const float Distance = Away.Size2D();
-			if (Distance < 110.f && Distance > 1.f) { Direction += Away.GetSafeNormal2D() * (1.f - Distance / 110.f); }
+			const FVector Gap = Me - Other->GetActorLocation();
+			const float Distance = Gap.Size2D();
+			if (Distance < 110.f && Distance > 1.f) { Direction += Gap.GetSafeNormal2D() * (1.f - Distance / 110.f); }
 		}
 	}
 	Direction = Direction.GetSafeNormal2D();
+	DodgeQuads(Direction);
 	Body->SetWantsSprint(bPathSprint && !Body->IsReloading() && (!Target.IsValid() || Plan == EPlan::Retreat));
 	Body->AddMovementInput(Direction, 1.f);
 }

@@ -45,7 +45,7 @@ int32 UBWSetupCommandlet::Main(const FString& Params)
 		Setup.ImportCharacters();
 		Setup.ImportSounds();
 	}
-	Setup.BuildMap();
+	Setup.BuildMaps();
 	Setup.CheckShaders();
 
 	Setup.Head(TEXT("Result"));

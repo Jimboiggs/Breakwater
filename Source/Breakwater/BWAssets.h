@@ -53,6 +53,7 @@ public:
 	/** 3D sound at a point. Handles pitch variation and falloff. */
 	void PlayAt(const UObject* WorldContext, USoundWave* Sound, const FVector& Location, float Volume = 1.f, float Pitch = 1.f, bool bLoud = false) const;
 	void Play2D(const UObject* WorldContext, USoundWave* Sound, float Volume = 1.f, float Pitch = 1.f) const;
+	USoundAttenuation* GetVehicleFalloff() const { return VehicleFalloff; }
 	USoundWave* RandomOf(const TArray<TObjectPtr<USoundWave>>& Sounds) const;
 
 	UPROPERTY() TArray<FBWWeaponAssets> Weapons;
@@ -79,6 +80,17 @@ public:
 	UPROPERTY() TObjectPtr<USoundWave> CountdownBeep;
 	UPROPERTY() TObjectPtr<USoundWave> MatchEnd;
 
+	UPROPERTY() TObjectPtr<UStaticMesh> QuadBody;
+	UPROPERTY() TObjectPtr<UStaticMesh> QuadBars;
+	UPROPERTY() TObjectPtr<UStaticMesh> QuadWheelFront;
+	UPROPERTY() TObjectPtr<UStaticMesh> QuadWheelBack;
+	UPROPERTY() TArray<TObjectPtr<UMaterialInterface>> QuadPaints;
+	UPROPERTY() TObjectPtr<UAnimSequence> Ride;
+	UPROPERTY() TObjectPtr<USoundWave> QuadEngine;
+	UPROPERTY() TObjectPtr<USoundWave> QuadSkid;
+	UPROPERTY() TObjectPtr<USoundWave> QuadStart;
+	UPROPERTY() TObjectPtr<USoundWave> QuadHit;
+
 	UPROPERTY() TObjectPtr<UStaticMesh> FxQuad;
 	UPROPERTY() TObjectPtr<UStaticMesh> FxTracer;
 	UPROPERTY() TObjectPtr<UStaticMesh> FxCasing;
@@ -94,4 +106,5 @@ private:
 
 	UPROPERTY() TObjectPtr<USoundAttenuation> NearFalloff;
 	UPROPERTY() TObjectPtr<USoundAttenuation> GunFalloff;
+	UPROPERTY() TObjectPtr<USoundAttenuation> VehicleFalloff;
 };

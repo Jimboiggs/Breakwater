@@ -85,6 +85,34 @@ const FBWBotSkill& FBWData::Skill(EBWDifficulty Difficulty)
 	return Table[FMath::Clamp<int32>((int32)Difficulty, 0, UE_ARRAY_COUNT(Table) - 1)];
 }
 
+const FBWModeInfo& FBWData::Mode(EBWMode Mode)
+{
+	static const FBWModeInfo Table[] = {
+		{ TEXT("FREE-FOR-ALL"), TEXT("Everyone is an enemy. Most eliminations wins.") },
+		{ TEXT("TEAM DEATHMATCH"), TEXT("Two sides, one shared score. You can't hurt your own team.") },
+	};
+	return Table[FMath::Clamp<int32>((int32)Mode, 0, UE_ARRAY_COUNT(Table) - 1)];
+}
+
+const TArray<FBWMapInfo>& FBWData::Maps()
+{
+	static const TArray<FBWMapInfo> Table = {
+		{ TEXT("Breakwater"), TEXT("TERMINAL 4"), TEXT("Container yard on the docks. Tight lanes, hard corners and long sight lines down the middle.") },
+		{ TEXT("Saltwell"), TEXT("SALTWELL"), TEXT("Small desert town. Open streets, houses to clear, and quad bikes to ride.") },
+	};
+	return Table;
+}
+
+const FBWMapInfo& FBWData::Map(int32 Index)
+{
+	return Maps()[FMath::Clamp(Index, 0, Maps().Num() - 1)];
+}
+
+const TCHAR* FBWData::TeamName(int32 Team)
+{
+	return Team == BWTeam::Home ? TEXT("WARDENS") : Team == BWTeam::Away ? TEXT("RAIDERS") : TEXT("");
+}
+
 const TArray<FString>& FBWData::Callsigns()
 {
 	static const TArray<FString> Names = {

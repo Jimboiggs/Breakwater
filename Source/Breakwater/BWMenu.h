@@ -13,7 +13,8 @@ enum class EBWMenuPage : uint8
 	Settings,
 	Controls,
 	Pause,
-	Results
+	Results,
+	Loading
 };
 
 /** One menu for everything, driven the same way by mouse, keyboard or controller. */
@@ -55,12 +56,15 @@ private:
 	void Adjust(int32 Direction);
 	void Click(bool bSelect) const;
 	int32 ItemAt(const FGeometry& Geometry, const FVector2D& ScreenPosition) const;
-	float RowHeight() const { return Page == EBWMenuPage::Settings ? 46.f : 56.f; }
+	float RowHeight() const { return Page == EBWMenuPage::Settings ? 46.f : 55.f; }
 	float ListTop() const { return Page == EBWMenuPage::Results ? 800.f : Page == EBWMenuPage::Settings ? 236.f : 380.f; }
 	void PaintControls(FBWDraw& D) const;
+	void PaintMapCard(FBWDraw& D, const ABWPlayerController& Player) const;
+	void LoadPictures();
 
 	TWeakObjectPtr<ABWPlayerController> Owner;
 	TArray<FItem> Items;
+	TArray<TSharedPtr<FSlateBrush>> Pictures;		// one per map, from Content/UI
 	EBWMenuPage Page = EBWMenuPage::Main;
 	EBWMenuPage Parent = EBWMenuPage::Main;
 	int32 Selected = 0;

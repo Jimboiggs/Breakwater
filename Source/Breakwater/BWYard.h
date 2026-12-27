@@ -19,7 +19,7 @@ struct FBWMapBlock
 	UPROPERTY(EditAnywhere) bool bTall = true;
 };
 
-/** Describes the playable yard: its edges, where fights happen, where people spawn and what the minimap shows. */
+/** Describes a map: its edges, where fights happen, where people spawn and what the minimap shows. */
 UCLASS()
 class BREAKWATER_API ABWYard : public AActor
 {
@@ -31,6 +31,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Yard") FVector2D HalfExtent = FVector2D(3000.f, 2300.f);
 	UPROPERTY(EditAnywhere, Category = "Yard") TArray<FVector> Hotspots;
 	UPROPERTY(EditAnywhere, Category = "Yard") TArray<FTransform> Spawns;
+	UPROPERTY(EditAnywhere, Category = "Yard") TArray<FTransform> Quads;		// where quad bikes wait
 	UPROPERTY(EditAnywhere, Category = "Yard") TArray<FBWMapBlock> Blocks;
 	UPROPERTY(EditAnywhere, Category = "Yard") FTransform MenuCamera;
 

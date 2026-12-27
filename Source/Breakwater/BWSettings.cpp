@@ -32,8 +32,12 @@ void UBWSettings::SetToDefaults()
 	bShowFps = false;
 	Difficulty = EBWDifficulty::Regular;
 	Loadout = EBWWeapon::Carbine;
+	Mode = EBWMode::FreeForAll;
+	Map = 0;
 	BotCount = 7;
 	ScoreLimit = 30;
+	TeamSize = 4;
+	TeamScoreLimit = 50;
 }
 
 static void SetCVar(const TCHAR* Name, float Value)

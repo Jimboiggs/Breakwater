@@ -2,11 +2,14 @@
 #include "Animation/AnimSequence.h"
 #include "BWAssets.h"
 #include "BWPlayerController.h"
+#include "BWQuad.h"
 #include "BWSettings.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "CollisionQueryParams.h"
+#include "CollisionShape.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -68,6 +71,7 @@ float ABWPlayerCharacter::GetCurrentFOV() const
 {
 	const UBWSettings* Settings = UBWSettings::Get();
 	const float Base = Settings ? Settings->FieldOfView : 90.f;
+	if (Quad) { return Base + 9.f * FMath::Clamp(Quad->GetSpeed() / FBWQuadMotion::TopSpeed, 0.f, 1.f); }
 	// Weapon zoom is authored for a 90 degree view; keep the same magnification at other settings.
 	const float Zoomed = 2.f * FMath::RadiansToDegrees(FMath::Atan(FMath::Tan(FMath::DegreesToRadians(GetSpec().AimFOV * 0.5f)) * FMath::Tan(FMath::DegreesToRadians(Base * 0.5f))));
 	return FMath::Lerp(Base + SprintAlpha * 3.f + SlideAlpha * 4.f, Zoomed, AimAlpha);
@@ -165,15 +169,36 @@ void ABWPlayerCharacter::OnHealthChanged(float Delta, const FVector& From)
 	if (Assets) { Assets->Play2D(this, Assets->Hurt, 0.7f, FMath::FRandRange(0.94f, 1.06f)); }
 }
 
-void ABWPlayerCharacter::OnDied(ABWCharacter* Killer)
+void ABWPlayerCharacter::ShowOwnBody(bool bShow)
 {
-	Arms->SetVisibility(false, true);
-	// Your own body becomes visible to the death camera.
+	Arms->SetVisibility(!bShow, true);
 	for (UPrimitiveComponent* Part : TArray<UPrimitiveComponent*>{ GetMesh(), GunMesh, MagMesh })
 	{
-		Part->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::None);
-		Part->SetOwnerNoSee(false);
+		Part->SetFirstPersonPrimitiveType(bShow ? EFirstPersonPrimitiveType::None : EFirstPersonPrimitiveType::WorldSpaceRepresentation);
+		Part->SetOwnerNoSee(!bShow);
 	}
+}
+
+void ABWPlayerCharacter::OnDied(ABWCharacter* Killer)
+{
+	ShowOwnBody(true);		// for the death camera
+}
+
+void ABWPlayerCharacter::EnterQuad(ABWQuad* InQuad)
+{
+	Super::EnterQuad(InQuad);
+	ShowOwnBody(true);
+	ChaseDistance = 220.f;
+	AimAlpha = SprintAlpha = SlideAlpha = 0.f;
+	RecoilDebt = 0.f;
+}
+
+void ABWPlayerCharacter::LeaveQuad(const FVector& Carry)
+{
+	Super::LeaveQuad(Carry);
+	if (!IsAlive()) { return; }
+	ShowOwnBody(false);
+	EquipAlpha = 0.f;
 }
 
 void ABWPlayerCharacter::Landed(const FHitResult& Hit)
@@ -186,6 +211,13 @@ void ABWPlayerCharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	if (!IsAlive()) { return; }
+	if (IsRiding())
+	{
+		DamageFlash = FMath::FInterpTo(DamageFlash, 0.f, DeltaSeconds, 3.f);
+		ViewPunch = FMath::RInterpTo(ViewPunch, FRotator::ZeroRotator, DeltaSeconds, 11.f);
+		LookDelta = FVector2D::ZeroVector;
+		return;
+	}
 
 	const FBWWeaponSpec& Spec = GetSpec();
 	const float AimStep = DeltaSeconds / Spec.AimTime;
@@ -250,6 +282,24 @@ void ABWPlayerCharacter::UpdateCamera(float DeltaSeconds)
 void ABWPlayerCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
 {
 	Super::CalcCamera(DeltaTime, OutResult);
+	if (Quad)
+	{
+		// Chase camera: behind and above, pulled in when something is in the way.
+		const FRotator View = GetController() ? GetController()->GetControlRotation() : Quad->GetActorRotation();
+		const float Fast = FMath::Clamp(Quad->GetSpeed() / FBWQuadMotion::TopSpeed, 0.f, 1.f);
+		const FVector Focus = Quad->GetActorLocation() + FVector(0.f, 0.f, 135.f);
+		const float Wanted = 400.f + 70.f * Fast;
+		FHitResult Hit;
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(BWChaseCamera), false, this);
+		Params.AddIgnoredActor(Quad);
+		float Room = Wanted;
+		if (GetWorld()->SweepSingleByObjectType(Hit, Focus, Focus - View.Vector() * Wanted, FQuat::Identity, FCollisionObjectQueryParams(ECC_TO_BITFIELD(ECC_WorldStatic) | ECC_TO_BITFIELD(ECC_WorldDynamic)), FCollisionShape::MakeSphere(18.f), Params)) { Room = FMath::Max(60.f, Wanted * Hit.Time); }
+		ChaseDistance = Room < ChaseDistance ? Room : FMath::FInterpTo(ChaseDistance, Room, DeltaTime, 5.f);
+		OutResult.Location = Focus - View.Vector() * ChaseDistance;
+		OutResult.Rotation = (View.Quaternion() * FRotator(ViewPunch.Pitch * 0.3f, 0.f, ViewPunch.Roll * 0.6f + Quad->GetSteer() * Fast * 2.2f).Quaternion()).Rotator();
+		OutResult.FOV = GetCurrentFOV();
+		return;
+	}
 	// Shakes are visual only. Bullets still follow the control rotation.
 	const float Strafe = GetVelocity().Dot(GetActorRightVector()) / WalkSpeed;
 	const float Steady = FMath::Lerp(1.f, 0.3f, AimAlpha);

@@ -1,6 +1,7 @@
 #include "BWCharacter.h"
 #include "BWAssets.h"
 #include "BWGameMode.h"
+#include "BWQuad.h"
 #include "BWSoldierAnim.h"
 #include "Breakwater.h"
 #include "Components/CapsuleComponent.h"
@@ -135,14 +136,53 @@ void ABWCharacter::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	if (!bAlive) { return; }
 
-	UpdateMovement(DeltaSeconds);
-	UpdateWeapon(DeltaSeconds);
-	UpdateFootsteps(DeltaSeconds);
+	if (!IsRiding())
+	{
+		UpdateMovement(DeltaSeconds);
+		UpdateWeapon(DeltaSeconds);
+		UpdateFootsteps(DeltaSeconds);
+	}
 
 	if (Health < MaxHealth && GetWorld()->GetTimeSeconds() - LastHurtTime > RegenDelay)
 	{
 		Health = FMath::Min(MaxHealth, Health + RegenRate * DeltaSeconds);
 	}
+}
+
+// ---------------------------------------------------------------- riding
+
+FVector ABWCharacter::GetVelocity() const
+{
+	return Quad ? Quad->GetVelocity() : Super::GetVelocity();
+}
+
+void ABWCharacter::EnterQuad(ABWQuad* InQuad)
+{
+	StopSlide();
+	UnCrouch();
+	SetTrigger(false);
+	bWantsAim = false;
+	bSprinting = false;
+	bReloading = false;
+	if (UBWSoldierAnim* Anim = GetSoldierAnim()) { Anim->StopReload(); }
+	Quad = InQuad;
+	bUseControllerRotationYaw = false;
+	GetCharacterMovement()->StopMovementImmediately();
+	GetCharacterMovement()->DisableMovement();
+	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	AddTickPrerequisiteActor(InQuad);
+}
+
+void ABWCharacter::LeaveQuad(const FVector& Carry)
+{
+	if (Quad) { RemoveTickPrerequisiteActor(Quad); }
+	Quad = nullptr;
+	if (!bAlive) { return; }
+	bUseControllerRotationYaw = true;
+	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	GetCharacterMovement()->SetMovementMode(MOVE_Falling);
+	GetCharacterMovement()->Velocity = Carry * 0.55f;
+	EquipEndTime = GetWorld()->GetTimeSeconds() + EquipTime;		// the gun comes back off your shoulder
 }
 
 // ---------------------------------------------------------------- movement
@@ -172,7 +212,7 @@ void ABWCharacter::UpdateMovement(float DeltaSeconds)
 
 void ABWCharacter::PressCrouch()
 {
-	if (!bAlive) { return; }
+	if (!bAlive || IsRiding()) { return; }
 	UCharacterMovementComponent* Move = GetCharacterMovement();
 	const float Now = GetWorld()->GetTimeSeconds();
 	if (bSliding)
@@ -212,7 +252,7 @@ void ABWCharacter::StopSlide()
 
 void ABWCharacter::PressJump()
 {
-	if (!bAlive) { return; }
+	if (!bAlive || IsRiding()) { return; }
 	if (bSliding) { StopSlide(); }
 	if (IsCrouched())
 	{
@@ -323,7 +363,7 @@ FTransform ABWCharacter::GetEjectTransform() const
 bool ABWCharacter::CanFire() const
 {
 	const float Now = GetWorld()->GetTimeSeconds();
-	return bAlive && !bReloading && !IsEquipping() && Now >= NextShotTime && Now >= SprintEndTime + GetSpec().SprintToFireTime && !bSprinting;
+	return bAlive && !IsRiding() && !bReloading && !IsEquipping() && Now >= NextShotTime && Now >= SprintEndTime + GetSpec().SprintToFireTime && !bSprinting;
 }
 
 void ABWCharacter::UpdateWeapon(float DeltaSeconds)
@@ -389,7 +429,7 @@ void ABWCharacter::UpdateWeapon(float DeltaSeconds)
 void ABWCharacter::StartReload()
 {
 	const FBWWeaponSpec& Spec = GetSpec();
-	if (!bAlive || bReloading || IsEquipping() || GetAmmo() >= Spec.MagazineSize || (GetReserve() <= 0 && !HasInfiniteReserve())) { return; }
+	if (!bAlive || IsRiding() || bReloading || IsEquipping() || GetAmmo() >= Spec.MagazineSize || (GetReserve() <= 0 && !HasInfiniteReserve())) { return; }
 	bReloading = true;
 	bReloadWasEmpty = GetAmmo() <= 0;
 	ReloadSoundStep = 0;
@@ -437,9 +477,12 @@ void ABWCharacter::FireShot()
 				: ZoneForBone(Hit.BoneName);
 			float Damage = Spec.DamageAt(FVector::Dist(Origin, Hit.ImpactPoint)) * DamageScale;
 			Damage *= Zone == EBWHitZone::Head ? Spec.HeadMultiplier : Zone == EBWHitZone::Limb ? Spec.LimbMultiplier : 1.f;
-			if (Effects) { Effects->Impact(Hit, Direction, EBWSurface::Flesh); }
-			if (Assets) { Assets->PlayAt(this, Assets->RandomOf(Assets->ImpactFlesh), Hit.ImpactPoint, 0.7f); }
-			Victim->ReceiveHit(Damage, Zone, this, Hit, Direction);
+			if (Victim->IsEnemyOf(this))		// rounds stop on a team mate without hurting them
+			{
+				if (Effects) { Effects->Impact(Hit, Direction, EBWSurface::Flesh); }
+				if (Assets) { Assets->PlayAt(this, Assets->RandomOf(Assets->ImpactFlesh), Hit.ImpactPoint, 0.7f); }
+				Victim->ReceiveHit(Damage, Zone, this, Hit, Direction);
+			}
 		}
 		else
 		{
@@ -490,9 +533,9 @@ EBWHitZone ABWCharacter::ZoneForBone(FName Bone)
 	return EBWHitZone::Limb;
 }
 
-void ABWCharacter::ReceiveHit(float Damage, EBWHitZone Zone, ABWCharacter* Shooter, const FHitResult& Hit, const FVector& Direction)
+void ABWCharacter::ReceiveHit(float Damage, EBWHitZone Zone, ABWCharacter* Shooter, const FHitResult& Hit, const FVector& Direction, EBWCause Cause)
 {
-	if (!bAlive || IsProtected() || Damage <= 0.f) { return; }
+	if (!bAlive || IsProtected() || Damage <= 0.f || (Shooter && !IsEnemyOf(Shooter))) { return; }
 	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
 	if (Mode && !Mode->IsPlaying()) { return; }
 
@@ -508,10 +551,10 @@ void ABWCharacter::ReceiveHit(float Damage, EBWHitZone Zone, ABWCharacter* Shoot
 	const bool bKilled = Health <= 0.f;
 	OnHealthChanged(-Damage, Shooter ? Shooter->GetActorLocation() : GetActorLocation() - Direction * 100.f);
 	if (ABWGameMode* MutableMode = GetWorld()->GetAuthGameMode<ABWGameMode>()) { MutableMode->ReportHit(Shooter, this, bKilled, Zone == EBWHitZone::Head); }
-	if (bKilled) { Die(Shooter, Hit, Direction, Zone == EBWHitZone::Head); }
+	if (bKilled) { Die(Shooter, Hit, Direction, Zone == EBWHitZone::Head, Cause); }
 }
 
-void ABWCharacter::Die(ABWCharacter* Killer, const FHitResult& Hit, const FVector& Direction, bool bHeadshot)
+void ABWCharacter::Die(ABWCharacter* Killer, const FHitResult& Hit, const FVector& Direction, bool bHeadshot, EBWCause Cause)
 {
 	bAlive = false;
 	Health = 0.f;
@@ -519,6 +562,7 @@ void ABWCharacter::Die(ABWCharacter* Killer, const FHitResult& Hit, const FVecto
 	bSprinting = false;
 	StopSlide();
 	const FVector Carry = GetVelocity();
+	if (Quad) { Quad->Dismount(); }
 
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	GetCharacterMovement()->StopMovementImmediately();
@@ -535,11 +579,17 @@ void ABWCharacter::Die(ABWCharacter* Killer, const FHitResult& Hit, const FVecto
 		Body->WakeAllRigidBodies();
 		Body->SetAllPhysicsLinearVelocity(Carry);
 		const FName Bone = Hit.BoneName.IsNone() ? FName(TEXT("spine_02")) : Hit.BoneName;
-		Body->AddImpulse(Direction * 260.f, Bone, true);
+		if (Cause == EBWCause::Quad)
+		{
+			// Thrown by the bike: the whole body goes, then tumbles.
+			Body->SetAllPhysicsLinearVelocity(Direction * 780.f);
+			Body->AddImpulse(Direction * 420.f, TEXT("pelvis"), true);
+		}
+		else { Body->AddImpulse(Direction * 260.f, Bone, true); }
 	}
 	else { Body->SetVisibility(false, true); }
 
 	OnDied(Killer);
 	SetLifeSpan(12.f);
-	if (ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>()) { Mode->ReportKill(Killer, this, bHeadshot); }
+	if (ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>()) { Mode->ReportKill(Killer, this, bHeadshot, Cause); }
 }

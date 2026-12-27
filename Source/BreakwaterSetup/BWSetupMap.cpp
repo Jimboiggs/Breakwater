@@ -30,14 +30,22 @@
 #include "Sound/SoundWave.h"
 #include "UObject/Package.h"
 
-void FBWSetup::BuildMap()
+void FBWSetup::BuildMaps()
 {
-	Head(TEXT("Map"));
+	for (const TSharedPtr<FJsonValue>& Level : List(TEXT("levels"))) { BuildMap(Level->AsObject()); }
+}
 
-	UPackage* Package = CreatePackage(TEXT("/Game/Maps/Breakwater"));
+void FBWSetup::BuildMap(const FJson& Level)
+{
+	const FString LevelName = Level->GetStringField(TEXT("name"));
+	const bool bDry = Level->GetBoolField(TEXT("dry"));
+	auto Number = [&Level](const TCHAR* Name) { return (float)Level->GetNumberField(Name); };
+	Head(TEXT("Map: ") + LevelName);
+
+	UPackage* Package = CreatePackage(*(TEXT("/Game/Maps/") + LevelName));
 	Package->FullyLoad();
 	Package->ThisContainsMap();
-	if (FindObject<UWorld>(Package, TEXT("Breakwater")))
+	if (FindObject<UWorld>(Package, *LevelName))
 	{
 		Check(false, TEXT("The old map is still there. Delete Content\\Maps and run this again."));
 		return;
@@ -48,13 +56,12 @@ void FBWSetup::BuildMap()
 	Factory->bInformEngineOfWorld = true;
 	Factory->bCreateWorldPartition = false;
 	Factory->FeatureLevel = GMaxRHIFeatureLevel;
-	UWorld* World = CastChecked<UWorld>(Factory->FactoryCreateNew(UWorld::StaticClass(), Package, TEXT("Breakwater"), RF_Public | RF_Standalone, nullptr, GWarn));
+	UWorld* World = CastChecked<UWorld>(Factory->FactoryCreateNew(UWorld::StaticClass(), Package, *LevelName, RF_Public | RF_Standalone, nullptr, GWarn));
 	World->AddToRoot();
 	GEditor->GetEditorWorldContext(true).SetCurrentWorld(World);
 	GWorld = World;
 	World->UpdateWorldComponents(true, false);
 
-	const FJson Level = Manifest->GetObjectField(TEXT("level"));
 	TSet<FString> Metal;
 	for (const TSharedPtr<FJsonValue>& V : List(TEXT("metal"))) { Metal.Add(V->AsString()); }
 
@@ -73,9 +80,25 @@ void FBWSetup::BuildMap()
 		return C;
 	};
 
-	// Everything in the yard, and the stacks beyond it.
+	// A shared model wears its dusty clothes in dry places, and its paint or plaster takes the colour the map asks for.
+	auto Dress = [&](UStaticMeshComponent* C, int32 Tint)
+	{
+		for (int32 i = 0; i < C->GetNumMaterials(); ++i)
+		{
+			const UMaterialInterface* Now = C->GetMaterial(i);
+			if (!Now) { continue; }
+			FString Want = Now->GetName();
+			if (Tint >= 0 && (Want == TEXT("MI_Paint") || Want == TEXT("MI_Plaster"))) { Want += FString::Printf(TEXT("_%d"), Tint); }
+			UMaterialInterface* Look = bDry ? Material(Want + TEXT("_Dry")) : nullptr;
+			if (!Look && Want != Now->GetName()) { Look = Material(Want); }
+			if (Look) { C->SetMaterial(i, Look); }
+		}
+	};
+
+	// Everything you can touch, and what stands beyond the edge.
 	const TArray<TSharedPtr<FJsonValue>>& Props = Level->GetArrayField(TEXT("props"));
-	TMap<int32, TArray<FTransform>> Far;
+	struct FCrowd { FString Mesh; int32 Tint = -1; TArray<FTransform> At; };
+	TMap<FString, FCrowd> Far;
 	for (const TSharedPtr<FJsonValue>& Value : Props)
 	{
 		const FJson P = Value->AsObject();
@@ -83,47 +106,50 @@ void FBWSetup::BuildMap()
 		const FVector At(P->GetNumberField(TEXT("x")), P->GetNumberField(TEXT("y")), P->GetNumberField(TEXT("z")));
 		const float Yaw = P->GetNumberField(TEXT("yaw"));
 		const int32 Tint = P->GetIntegerField(TEXT("tint"));
-		if (P->GetBoolField(TEXT("far"))) { Far.FindOrAdd(Tint).Add(FTransform(FRotator(0.f, Yaw, 0.f), At)); continue; }
+		const FVector Size = P->HasField(TEXT("scale")) ? ReadVector(P, TEXT("scale")) : FVector::OneVector;
+		if (P->GetBoolField(TEXT("far")))
+		{
+			FCrowd& Crowd = Far.FindOrAdd(FString::Printf(TEXT("%s_%d"), *Name.Mid(3), Tint));
+			Crowd.Mesh = Name;
+			Crowd.Tint = Tint;
+			Crowd.At.Add(FTransform(FRotator(0.f, Yaw, 0.f), At, Size));
+			continue;
+		}
 
 		UStaticMesh* Mesh = MeshOf(Name);
 		if (!Mesh) { ++Unknown; continue; }
 		UStaticMeshComponent* C = Place(Mesh, At, Yaw, FString::Printf(TEXT("%s_%03d"), *Name.Mid(3), Placed), TEXT("Yard"));
 		C->SetCollisionProfileName(P->GetBoolField(TEXT("solid")) ? TEXT("BlockAll") : TEXT("NoCollision"));
 		if (Metal.Contains(Name)) { C->ComponentTags.Add(TEXT("Metal")); }
-		if (Tint >= 0)
-		{
-			UMaterialInterface* Paint = Material(FString::Printf(TEXT("MI_Paint_%d"), Tint));
-			for (int32 i = 0; Paint && i < C->GetNumMaterials(); ++i)
-			{
-				if (C->GetMaterial(i) && C->GetMaterial(i)->GetName() == TEXT("MI_Paint")) { C->SetMaterial(i, Paint); }
-			}
-		}
+		if (P->HasField(TEXT("scale"))) { C->SetWorldScale3D(Size); }
+		Dress(C, Tint);
 	}
-	int32 Stacked = 0;
-	if (UStaticMesh* Mesh = MeshOf(TEXT("SM_ContainerFar")))
+	int32 Crowded = 0;
+	for (const auto& Entry : Far)		// things nobody can walk up to, or walks straight through, are drawn in batches
 	{
-		for (const auto& Group : Far)
-		{
-			AActor* Actor = World->SpawnActor<AActor>();
-			Actor->SetActorLabel(FString::Printf(TEXT("FarStacks_%d"), Group.Key));
-			Actor->SetFolderPath(TEXT("Backdrop"));
-			UInstancedStaticMeshComponent* C = NewObject<UInstancedStaticMeshComponent>(Actor, TEXT("Stacks"), RF_Transactional);
-			C->SetMobility(EComponentMobility::Static);
-			C->SetStaticMesh(Mesh);
-			C->SetMaterial(0, Material(FString::Printf(TEXT("MI_PaintFar_%d"), Group.Key)));
-			C->SetCollisionProfileName(TEXT("NoCollision"));
-			Actor->SetRootComponent(C);
-			Actor->AddInstanceComponent(C);
-			C->RegisterComponent();
-			C->AddInstances(Group.Value, false);
-			Stacked += Group.Value.Num();
-		}
+		const FCrowd& Crowd = Entry.Value;
+		UStaticMesh* Mesh = MeshOf(Crowd.Mesh);
+		if (!Mesh) { ++Unknown; continue; }
+		AActor* Actor = World->SpawnActor<AActor>();
+		Actor->SetActorLabel(TEXT("Many_") + Entry.Key);
+		Actor->SetFolderPath(TEXT("Backdrop"));
+		UInstancedStaticMeshComponent* C = NewObject<UInstancedStaticMeshComponent>(Actor, TEXT("Many"), RF_Transactional);
+		C->SetMobility(EComponentMobility::Static);
+		C->SetStaticMesh(Mesh);
+		if (Crowd.Mesh == TEXT("SM_ContainerFar")) { C->SetMaterial(0, Material(FString::Printf(TEXT("MI_PaintFar_%d"), Crowd.Tint))); }
+		else { Dress(C, Crowd.Tint); }
+		C->SetCollisionProfileName(TEXT("NoCollision"));
+		Actor->SetRootComponent(C);
+		Actor->AddInstanceComponent(C);
+		C->RegisterComponent();
+		C->AddInstances(Crowd.At, false);
+		Crowded += Crowd.At.Num();
 	}
-	else { ++Unknown; }
-	Check(Unknown == 0, FString::Printf(TEXT("%d props placed, %d distant containers, %d unknown"), Placed, Stacked, Unknown));
+	Check(Unknown == 0, FString::Printf(TEXT("%d props placed, %d more in batches, %d unknown"), Placed, Crowded, Unknown));
 
 	// Water and sky.
-	if (UStaticMesh* Plane = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane")))
+	UStaticMesh* Plane = Level->GetBoolField(TEXT("water")) ? LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane")) : nullptr;
+	if (Plane)
 	{
 		UStaticMeshComponent* Water = Place(Plane, FVector(0.f, 32000.f, -160.f), 0.f, TEXT("Water"), TEXT("Backdrop"));
 		Water->SetWorldScale3D(FVector(1100.f, 599.f, 1.f));
@@ -135,6 +161,7 @@ void FBWSetup::BuildMap()
 	{
 		UStaticMeshComponent* Sky = Place(Dome, FVector::ZeroVector, 0.f, TEXT("Sky"), TEXT("Backdrop"));
 		Sky->SetWorldScale3D(FVector(900.f));
+		Sky->SetMaterial(0, Material(Level->GetStringField(TEXT("sky"))));
 		Sky->SetCollisionProfileName(TEXT("NoCollision"));
 		Sky->SetCastShadow(false);
 		Sky->bAffectDynamicIndirectLighting = false;
@@ -153,7 +180,8 @@ void FBWSetup::BuildMap()
 		const FVector Tint = ReadVector(D, TEXT("tint"));
 		const FString Look = FString::Printf(TEXT("MI_%s_%d"), *Shape, FMath::RoundToInt32(Tint.X * 100.0));
 		UMaterialInterface* Paint = Material(Look);
-		if (!Paint) { Paint = Instance(Look, TEXT("M_Stencil"), {}, { { TEXT("Tint"), FLinearColor(Tint) } }, { { TEXT("Shape"), Shape } }); }
+		const float Rough = Shape == TEXT("D_Tracks") ? 0.95f : Shape == TEXT("D_Oil") ? 0.3f : 0.6f;
+		if (!Paint) { Paint = Instance(Look, TEXT("M_Stencil"), { { TEXT("Roughness"), Rough } }, { { TEXT("Tint"), FLinearColor(Tint) } }, { { TEXT("Shape"), Shape } }); }
 
 		// Decals project along +X. Local Z runs across the picture and local Y runs down it.
 		const double A = FMath::DegreesToRadians(D->GetNumberField(TEXT("yaw")));
@@ -167,7 +195,7 @@ void FBWSetup::BuildMap()
 		Actor->SetFolderPath(TEXT("Decals"));
 		UDecalComponent* C = Actor->GetDecal();
 		C->SetWorldRotation(Turn);
-		C->DecalSize = FVector(bFloor ? 12.0 : 9.0, D->GetNumberField(TEXT("h")) * 0.5, D->GetNumberField(TEXT("w")) * 0.5);
+		C->DecalSize = FVector(bFloor ? (bDry ? 20.0 : 12.0) : 9.0, D->GetNumberField(TEXT("h")) * 0.5, D->GetNumberField(TEXT("w")) * 0.5);
 		C->FadeScreenSize = 0.006f;
 		C->SetDecalMaterial(Paint);
 		C->MarkRenderStateDirty();
@@ -175,7 +203,7 @@ void FBWSetup::BuildMap()
 	}
 	Check(Painted == Decals.Num(), FString::Printf(TEXT("%d painted markings"), Painted));
 
-	// Morning sun over the water, with ray-traced shadows.
+	// Sun, with ray-traced shadows.
 	const FVector ToSun = ReadVector(Level, TEXT("sun")).GetSafeNormal();
 	{
 		ADirectionalLight* Sun = World->SpawnActor<ADirectionalLight>(FVector(0.f, 0.f, 3000.f), (-ToSun).Rotation());
@@ -183,16 +211,16 @@ void FBWSetup::BuildMap()
 		Sun->SetActorRotation((-ToSun).Rotation());		// again, because lights are born with a tilt that spawning adds to
 		UDirectionalLightComponent* L = CastChecked<UDirectionalLightComponent>(Sun->GetLightComponent());
 		L->SetMobility(EComponentMobility::Movable);
-		L->SetIntensity(7.5f);
-		L->SetLightColor(FLinearColor(1.f, 0.80f, 0.58f));
-		L->LightSourceAngle = 1.2f;
+		L->SetIntensity(Number(TEXT("sunpower")));
+		L->SetLightColor(ReadColour(Level, TEXT("suncolour")));
+		L->LightSourceAngle = Number(TEXT("sunwidth"));
 		L->DynamicShadowDistanceMovableLight = 7000.f;
 		L->DynamicShadowCascades = 3;
 		L->CascadeDistributionExponent = 2.2f;
 		L->ShadowBias = 0.4f;
 		L->SamplesPerPixel = 1;
 	}
-	UTextureCube* SkyMap = Find<UTextureCube>(TEXT("Textures"), TEXT("T_Sky"));
+	UTextureCube* SkyMap = Find<UTextureCube>(TEXT("Textures"), Level->GetStringField(TEXT("skymap")));
 	{
 		ASkyLight* Sky = World->SpawnActor<ASkyLight>(FVector(0.f, 0.f, 2600.f), FRotator::ZeroRotator);
 		Sky->SetActorLabel(TEXT("SkyLight"));
@@ -201,27 +229,29 @@ void FBWSetup::BuildMap()
 		L->SourceType = SLS_SpecifiedCubemap;
 		L->Cubemap = SkyMap;
 		L->CubemapResolution = 256;
-		L->SetIntensity(0.9f);
-		L->SetLightColor(FLinearColor(1.f, 0.93f, 0.83f));
+		L->SetIntensity(Number(TEXT("skypower")));
+		L->SetLightColor(ReadColour(Level, TEXT("skycolour")));
 		L->bLowerHemisphereIsBlack = true;
-		L->LowerHemisphereColor = FLinearColor(0.05f, 0.05f, 0.045f);
+		L->LowerHemisphereColor = ReadColour(Level, TEXT("lower"));
 	}
 	{
-		AExponentialHeightFog* Fog = World->SpawnActor<AExponentialHeightFog>(FVector(0.f, 0.f, -160.f), FRotator::ZeroRotator);
+		const FJson Air = Level->GetObjectField(TEXT("fog"));
+		AExponentialHeightFog* Fog = World->SpawnActor<AExponentialHeightFog>(FVector(0.f, 0.f, Air->GetNumberField(TEXT("z"))), FRotator::ZeroRotator);
 		UExponentialHeightFogComponent* F = Fog->GetComponent();
-		F->SetFogDensity(0.012f);
-		F->SetFogHeightFalloff(0.08f);
-		F->SetFogInscatteringColor(FLinearColor(0.40f, 0.41f, 0.42f));
-		F->SetDirectionalInscatteringColor(FLinearColor(0.80f, 0.55f, 0.32f));
+		F->SetFogDensity(Air->GetNumberField(TEXT("density")));
+		F->SetFogHeightFalloff(Air->GetNumberField(TEXT("falloff")));
+		F->SetFogInscatteringColor(ReadColour(Air, TEXT("colour")));
+		F->SetDirectionalInscatteringColor(ReadColour(Air, TEXT("glow")));
 		F->SetDirectionalInscatteringExponent(6.f);
 		F->SetDirectionalInscatteringStartDistance(1500.f);
-		F->SetStartDistance(600.f);
-		F->SetFogMaxOpacity(0.8f);
+		F->SetStartDistance(Air->GetNumberField(TEXT("start")));
+		F->SetFogMaxOpacity(Air->GetNumberField(TEXT("opacity")));
 		F->SetFogCutoffDistance(70000.f);		// leaves the sky photograph alone
 	}
-	for (const float X : { 2100.f, 900.f, -300.f, -1500.f })		// lamps over the warehouse doors
+	for (const TSharedPtr<FJsonValue>& V : Level->GetArrayField(TEXT("lamps")))		// over doors and work benches
 	{
-		ASpotLight* Lamp = World->SpawnActor<ASpotLight>(FVector(X, -2030.f, 575.f), FRotator(-90.f, 0.f, 0.f));
+		const TArray<TSharedPtr<FJsonValue>>& L3 = V->AsArray();
+		ASpotLight* Lamp = World->SpawnActor<ASpotLight>(FVector(L3[0]->AsNumber(), L3[1]->AsNumber(), L3[2]->AsNumber()), FRotator(-90.f, 0.f, 0.f));
 		Lamp->SetActorLabel(TEXT("DoorLamp"));
 		Lamp->SetActorRotation(FRotator(-90.f, 0.f, 0.f));
 		Lamp->SetFolderPath(TEXT("Lights"));
@@ -242,13 +272,16 @@ void FBWSetup::BuildMap()
 		Volume->SetActorLabel(TEXT("Look"));
 		Volume->bUnbound = true;
 		FPostProcessSettings& S = Volume->Settings;
+		const FVector Exposure = ReadVector(Level, TEXT("exposure"));		// darkest, brightest, bias
+		const float Saturation = Number(TEXT("saturation"));
+		const float Contrast = Number(TEXT("contrast"));
 #define BW_SET(Name, Value) S.bOverride_##Name = true; S.Name = Value
 		BW_SET(DynamicGlobalIlluminationMethod, EDynamicGlobalIlluminationMethod::Lumen);
 		BW_SET(ReflectionMethod, EReflectionMethod::Lumen);
 		BW_SET(AutoExposureMethod, AEM_Histogram);
-		BW_SET(AutoExposureMinBrightness, -0.6f);
-		BW_SET(AutoExposureMaxBrightness, 1.0f);
-		BW_SET(AutoExposureBias, 0.7f);
+		BW_SET(AutoExposureMinBrightness, (float)Exposure.X);
+		BW_SET(AutoExposureMaxBrightness, (float)Exposure.Y);
+		BW_SET(AutoExposureBias, (float)Exposure.Z);
 		BW_SET(AutoExposureSpeedUp, 3.f);
 		BW_SET(AutoExposureSpeedDown, 1.4f);
 		BW_SET(BloomIntensity, 0.45f);
@@ -258,10 +291,10 @@ void FBWSetup::BuildMap()
 		BW_SET(LensFlareIntensity, 0.f);
 		BW_SET(MotionBlurAmount, 0.22f);
 		BW_SET(MotionBlurMax, 3.f);
-		BW_SET(ColorSaturation, FVector4(0.93, 0.93, 0.93, 1.0));
-		BW_SET(ColorContrast, FVector4(1.06, 1.06, 1.06, 1.0));
-		BW_SET(ColorGainHighlights, FVector4(1.03, 1.0, 0.95, 1.0));
-		BW_SET(ColorGainShadows, FVector4(0.96, 1.0, 1.04, 1.0));
+		BW_SET(ColorSaturation, FVector4(Saturation, Saturation, Saturation, 1.0));
+		BW_SET(ColorContrast, FVector4(Contrast, Contrast, Contrast, 1.0));
+		BW_SET(ColorGainHighlights, FVector4(ReadVector(Level, TEXT("high")), 1.0));
+		BW_SET(ColorGainShadows, FVector4(ReadVector(Level, TEXT("low")), 1.0));
 		BW_SET(LumenSceneLightingQuality, 0.75f);
 		BW_SET(LumenFinalGatherQuality, 0.75f);
 		BW_SET(LumenReflectionQuality, 0.75f);
@@ -269,14 +302,14 @@ void FBWSetup::BuildMap()
 #undef BW_SET
 	}
 
-	if (USoundWave* Harbour = Find<USoundWave>(TEXT("Audio"), TEXT("S_HarbourLoop")))
+	if (USoundWave* Background = Find<USoundWave>(TEXT("Audio"), Level->GetStringField(TEXT("sound"))))
 	{
 		AAmbientSound* Bed = World->SpawnActor<AAmbientSound>();
-		Bed->SetActorLabel(TEXT("Harbour"));
+		Bed->SetActorLabel(TEXT("Background sound"));
 		UAudioComponent* C = Bed->GetAudioComponent();
-		C->SetSound(Harbour);
+		C->SetSound(Background);
 		C->bAllowSpatialization = false;
-		C->VolumeMultiplier = 0.4f;
+		C->VolumeMultiplier = Number(TEXT("volume"));
 		C->bAutoActivate = true;
 	}
 
@@ -287,13 +320,15 @@ void FBWSetup::BuildMap()
 	Yard->HalfExtent = FVector2D(Half[0]->AsNumber(), Half[1]->AsNumber());
 	for (const TSharedPtr<FJsonValue>& V : Level->GetArrayField(TEXT("hotspots")))
 	{
-		Yard->Hotspots.Add(FVector(V->AsArray()[0]->AsNumber(), V->AsArray()[1]->AsNumber(), 0.0));
+		Yard->Hotspots.Add(FVector(V->AsArray()[0]->AsNumber(), V->AsArray()[1]->AsNumber(), V->AsArray()[2]->AsNumber()));
 	}
-	for (const TSharedPtr<FJsonValue>& V : Level->GetArrayField(TEXT("spawns")))
+	auto ReadSpot = [](const TSharedPtr<FJsonValue>& V)
 	{
 		const FJson S = V->AsObject();
-		Yard->Spawns.Add(FTransform(FRotator(0.0, S->GetNumberField(TEXT("yaw")), 0.0), FVector(S->GetNumberField(TEXT("x")), S->GetNumberField(TEXT("y")), 0.0)));
-	}
+		return FTransform(FRotator(0.0, S->GetNumberField(TEXT("yaw")), 0.0), FVector(S->GetNumberField(TEXT("x")), S->GetNumberField(TEXT("y")), S->GetNumberField(TEXT("z"))));
+	};
+	for (const TSharedPtr<FJsonValue>& V : Level->GetArrayField(TEXT("spawns"))) { Yard->Spawns.Add(ReadSpot(V)); }
+	for (const TSharedPtr<FJsonValue>& V : Level->GetArrayField(TEXT("quads"))) { Yard->Quads.Add(ReadSpot(V)); }
 	for (const TSharedPtr<FJsonValue>& V : Level->GetArrayField(TEXT("blocks")))
 	{
 		const FJson B = V->AsObject();
@@ -303,10 +338,10 @@ void FBWSetup::BuildMap()
 		Block.Yaw = B->GetNumberField(TEXT("yaw"));
 		Block.bTall = B->GetBoolField(TEXT("tall"));
 	}
-	const FVector Eye(-1900.0, 650.0, 175.0);
-	Yard->MenuCamera = FTransform((FVector(400.0, -250.0, 120.0) - Eye).Rotation(), Eye);
+	const FVector Eye = ReadVector(Level, TEXT("eye"));
+	Yard->MenuCamera = FTransform((ReadVector(Level, TEXT("look")) - Eye).Rotation(), Eye);
 	Yard->RerunConstructionScripts();
-	Check(Yard->Spawns.Num() >= 12 && Yard->Hotspots.Num() >= 8, FString::Printf(TEXT("Yard: %d spawn points, %d hotspots, %d minimap blocks"), Yard->Spawns.Num(), Yard->Hotspots.Num(), Yard->Blocks.Num()));
+	Check(Yard->Spawns.Num() >= 12 && Yard->Hotspots.Num() >= 8, FString::Printf(TEXT("Yard: %d spawn points, %d hotspots, %d quad bikes, %d minimap blocks"), Yard->Spawns.Num(), Yard->Hotspots.Num(), Yard->Quads.Num(), Yard->Blocks.Num()));
 	if (Yard->Spawns.Num())
 	{
 		World->SpawnActor<APlayerStart>(Yard->Spawns[0].GetLocation() + FVector(0.f, 0.f, 95.f), Yard->Spawns[0].Rotator());
@@ -318,8 +353,9 @@ void FBWSetup::BuildMap()
 
 	World->UpdateWorldComponents(true, false);
 
-	// A last look with real collision queries: spawn points must have floor under them and room to stand.
+	// A last look with real collision queries: spawn points must have floor under them and room to stand, bikes room to park.
 	int32 Blocked = 0;
+	int32 Boxed = 0;
 	if (FPhysScene* Physics = World->GetPhysicsScene()) { Physics->Flush(); }
 	for (const FTransform& S : Yard->Spawns)
 	{
@@ -327,12 +363,23 @@ void FBWSetup::BuildMap()
 		const FVector P = S.GetLocation();
 		const FCollisionObjectQueryParams Solid(ECC_WorldStatic);
 		const bool bFloor = World->LineTraceSingleByObjectType(Floor, P + FVector(0.f, 0.f, 150.f), P - FVector(0.f, 0.f, 50.f), Solid);
-		const bool bClear = !World->OverlapAnyTestByObjectType(P + FVector(0.f, 0.f, 96.f), FQuat::Identity, Solid, FCollisionShape::MakeCapsule(34.f, 88.f));
-		if (!bFloor || !bClear || FMath::Abs(Floor.ImpactPoint.Z) > 5.0) { ++Blocked; }
+		const bool bClear = !World->OverlapAnyTestByObjectType(P + FVector(0.f, 0.f, 96.f), FQuat::Identity, Solid, FCollisionShape::MakeCapsule(34.f, 86.f));
+		if (!bFloor || !bClear || FMath::Abs(Floor.ImpactPoint.Z - P.Z) > 5.0) { ++Blocked; }
+	}
+	for (const FTransform& Q : Yard->Quads)
+	{
+		FHitResult Floor;
+		const FVector P = Q.GetLocation();
+		const FCollisionObjectQueryParams Solid(ECC_WorldStatic);
+		const bool bFloor = World->LineTraceSingleByObjectType(Floor, P + FVector(0.f, 0.f, 150.f), P - FVector(0.f, 0.f, 50.f), Solid);
+		const bool bClear = !World->OverlapAnyTestByObjectType(P + FVector(0.f, 0.f, 72.f), Q.GetRotation(), Solid, FCollisionShape::MakeBox(FVector(95.f, 58.f, 40.f)));
+		if (!bFloor || !bClear || FMath::Abs(Floor.ImpactPoint.Z - P.Z) > 5.0) { ++Boxed; }
 	}
 	Check(FVector::DotProduct(ToSun, FVector::UpVector) > 0.2, TEXT("Sun is above the horizon"));
 	Check(Blocked == 0, FString::Printf(TEXT("%d of %d spawn points are clear"), Yard->Spawns.Num() - Blocked, Yard->Spawns.Num()));
 
-	Check(Save(World), TEXT("Map saved"));
+	if (Yard->Quads.Num()) { Check(Boxed == 0, FString::Printf(TEXT("%d of %d quad bikes have room"), Yard->Quads.Num() - Boxed, Yard->Quads.Num())); }
+
+	Check(Save(World), LevelName + TEXT(" saved"));
 	Flush();
 }

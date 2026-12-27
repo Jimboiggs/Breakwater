@@ -7,6 +7,7 @@
 #include "BWGameMode.generated.h"
 
 class ABWCharacter;
+class ABWQuad;
 class ABWYard;
 
 UCLASS()
@@ -21,6 +22,7 @@ public:
 	int32 Streak = 0;
 	int32 BestStreak = 0;
 	EBWWeapon Weapon = EBWWeapon::Carbine;
+	int32 Team = BWTeam::None;
 
 	void ResetMatch()
 	{
@@ -28,7 +30,10 @@ public:
 	}
 };
 
-/** Free-for-all: everyone against everyone, most kills wins, the dead come back after a short wait. */
+/**
+ * Runs a match. Free-for-all: most kills wins. Team deathmatch: two sides share a score and can't hurt their own.
+ * Either way the dead come back after a short wait.
+ */
 UCLASS()
 class BREAKWATER_API ABWGameMode : public AGameModeBase
 {
@@ -50,14 +55,19 @@ public:
 	float GetCountdown() const;
 	float GetRespawnRemaining(const AController* Who) const;
 	const FBWMatchOptions& GetOptions() const { return Options; }
+	bool IsTeamGame() const { return Options.Mode == EBWMode::TeamDeathmatch; }
+	int32 GetTeamScore(int32 Team) const { return Team == BWTeam::Home || Team == BWTeam::Away ? TeamScores[Team] : 0; }
+	/** 1 the player won, 0 a draw, -1 the player lost. */
+	int32 GetPlayerResult() const;
 
 	/** Everyone in the match, best first. */
 	TArray<ABWPlayerState*> GetStandings() const;
 	const TArray<TObjectPtr<ABWCharacter>>& GetFighters() const { return Fighters; }
+	const TArray<TObjectPtr<ABWQuad>>& GetQuads() const { return Quads; }
 
 	// ---- Reports from characters
 	void ReportHit(ABWCharacter* Shooter, ABWCharacter* Victim, bool bKilled, bool bHeadshot);
-	void ReportKill(ABWCharacter* Killer, ABWCharacter* Victim, bool bHeadshot);
+	void ReportKill(ABWCharacter* Killer, ABWCharacter* Victim, bool bHeadshot, EBWCause Cause);
 	void ReportNoise(ABWCharacter* Source, const FVector& Location, float Radius);
 	void ReportBulletPath(ABWCharacter* Shooter, const FVector& From, const FVector& To);
 
@@ -72,6 +82,7 @@ private:
 	void FinishMatch();
 	void ClearFighters();
 	void SpawnBots();
+	void SpawnQuads();
 	void SpawnFighter(AController* Who);
 	FTransform ChooseSpawn(const AController* Who);
 
@@ -79,10 +90,13 @@ private:
 	UPROPERTY() TArray<TObjectPtr<ABWCharacter>> Fighters;
 	UPROPERTY() TArray<TObjectPtr<AController>> Bots;
 	UPROPERTY() TObjectPtr<ABWYard> Yard;
+	UPROPERTY() TArray<TObjectPtr<ABWQuad>> Quads;
 
 	TArray<FPendingSpawn> Pending;
 	TArray<float> SpawnLastUsed;
 	EBWMatchPhase Phase = EBWMatchPhase::Menu;
 	float PhaseEndTime = 0.f;
 	int32 LastBeep = 0;
+	int32 TeamScores[2] = {};
+	bool bSwapSides = false;
 };

@@ -31,6 +31,44 @@ enum class EBWMatchPhase : uint8
 	Finished
 };
 
+UENUM(BlueprintType)
+enum class EBWMode : uint8
+{
+	FreeForAll,
+	TeamDeathmatch,
+	Count UMETA(Hidden)
+};
+
+/** What did the damage. */
+UENUM(BlueprintType)
+enum class EBWCause : uint8
+{
+	Bullet,
+	Quad
+};
+
+/** Team numbers. You are always on Home in a team game; in free-for-all nobody is on a team. */
+namespace BWTeam
+{
+	static constexpr int32 None = -1;
+	static constexpr int32 Home = 0;
+	static constexpr int32 Away = 1;
+}
+
+struct BREAKWATER_API FBWModeInfo
+{
+	const TCHAR* Name;
+	const TCHAR* Description;
+};
+
+/** A place to fight. Level is the file in Content/Maps. */
+struct BREAKWATER_API FBWMapInfo
+{
+	const TCHAR* Level;
+	const TCHAR* Name;
+	const TCHAR* Description;
+};
+
 /** Everything that makes one gun feel different from another. Edit the table in BWTypes.cpp to rebalance. */
 struct BREAKWATER_API FBWWeaponSpec
 {
@@ -97,6 +135,10 @@ struct BREAKWATER_API FBWData
 	static const FBWWeaponSpec& Weapon(EBWWeapon Weapon);
 	static const FBWBotSkill& Skill(EBWDifficulty Difficulty);
 	static const TArray<FString>& Callsigns();
+	static const FBWModeInfo& Mode(EBWMode Mode);
+	static const TArray<FBWMapInfo>& Maps();
+	static const FBWMapInfo& Map(int32 Index);
+	static const TCHAR* TeamName(int32 Team);
 };
 
 /** Match options picked in the menu. */
@@ -105,7 +147,9 @@ struct BREAKWATER_API FBWMatchOptions
 {
 	GENERATED_BODY()
 
-	UPROPERTY() int32 BotCount = 7;
+	UPROPERTY() EBWMode Mode = EBWMode::FreeForAll;
+	UPROPERTY() int32 BotCount = 7;			// free-for-all
+	UPROPERTY() int32 TeamSize = 4;			// team games, counting you
 	UPROPERTY() int32 ScoreLimit = 30;
 	UPROPERTY() float TimeLimit = 600.f;
 	UPROPERTY() float RespawnDelay = 3.f;

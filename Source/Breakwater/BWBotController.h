@@ -37,6 +37,7 @@ public:
 	void SetSkill(EBWDifficulty InDifficulty) { Difficulty = InDifficulty; }
 	void OnNoise(ABWCharacter* Source, const FVector& Location);
 	void OnShotBy(ABWCharacter* Attacker);
+	ABWCharacter* GetTarget() const { return Target.Get(); }
 
 	int32 Outfit = 0;
 
@@ -76,6 +77,7 @@ private:
 	void Steer(float DeltaSeconds);
 	void Aim(float DeltaSeconds);
 	void Shoot(float DeltaSeconds);
+	bool DodgeQuads(FVector& Direction);
 
 	UPROPERTY() TObjectPtr<ABWCharacter> Body;
 	TWeakObjectPtr<ABWCharacter> Target;
@@ -95,6 +97,7 @@ private:
 	float NextCrouchChoice = 0.f;
 	float PlanStarted = 0.f;
 	float PauseUntil = 0.f;
+	float NoticedQuad = -1.f;
 
 	FVector2D AimOffset = FVector2D::ZeroVector;
 	FVector2D AimDrift = FVector2D::ZeroVector;
