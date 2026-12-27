@@ -9,6 +9,7 @@ Packaged/
 *.slnx
 *Log.txt
 SetupReport.txt
+Tools/EnginePath.txt
 # made by 2_BuildContent.bat
 Content/Weapons/
 Content/Animation/
