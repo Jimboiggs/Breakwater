@@ -1,7 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "GameFramework/Actor.h"
+#include "BWExplosive.h"
 #include "BWQuadMotion.h"
 #include "BWQuad.generated.h"
 
@@ -10,12 +10,36 @@ class UAudioComponent;
 class UBoxComponent;
 class UStaticMeshComponent;
 
+/** The shape and feel of one kind of vehicle. The table is in BWQuad.cpp. */
+struct FBWRideSpec
+{
+	const TCHAR* Name = TEXT("QUAD");
+	FVector2D WheelAt[4] = { { 64.0, -43.0 }, { 64.0, 43.0 }, { -62.0, -43.0 }, { -62.0, 43.0 } };	// front left, front right, back left, back right
+	float WheelFront = 29.f;		// radius
+	float WheelBack = 29.f;
+	FVector HullHalf = FVector(88.f, 50.f, 30.f);
+	float HullHeight = 64.f;
+	FVector BarsAt = FVector(38.f, 0.f, 84.f);
+	FVector Column = FVector(-0.4226f, 0.f, 0.9063f);	// what the bars or the wheel turn about
+	float BarsLock = 24.f;			// degrees
+	FVector Seat = FVector(0.f, 0.f, 91.f);		// from the ground under the middle to the rider's capsule centre
+	float Reach = 230.f;
+	float CameraHeight = 135.f;
+	float CameraBack = 400.f;
+	float Lean = 1.f;
+	float SoundPitch = 1.f;
+	float Toughness = 240.f;
+	float BlastScale = 1.2f;
+	FVector Heart = FVector(5.f, 0.f, 70.f);
+	FBWQuadMotion Motion;
+};
+
 /**
- * A quad bike. Walk up, get on, drive. Anyone in front of it when it is moving gets run over.
+ * Something to drive: a quad bike or an airport tug. Walk up, get on, drive. Anyone in front of it when it is moving gets run over.
  * It is moved by FBWQuadMotion rather than the physics engine, so it always behaves the same.
  */
 UCLASS()
-class BREAKWATER_API ABWQuad : public AActor
+class BREAKWATER_API ABWQuad : public ABWExplosive
 {
 	GENERATED_BODY()
 
@@ -25,7 +49,11 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 	virtual FVector GetVelocity() const override { return FVector(Motion.VX, Motion.VY, Motion.VZ); }
 
-	void SetHome(const FTransform& Where, int32 PaintIndex);
+	void SetHome(const FTransform& Where, EBWRide InKind, int32 PaintIndex);
+	EBWRide GetKind() const { return Kind; }
+	const FBWRideSpec& GetSpec() const { return SpecOf(Kind); }
+	static const FBWRideSpec& SpecOf(EBWRide Kind);
+	virtual void Restore() override;
 	void GoHome();
 
 	/** Throttle and steering run -1 to 1. Call every frame while driving. */
@@ -40,11 +68,12 @@ public:
 	float GetForwardSpeed() const { return Motion.Forward(); }
 	float GetSpeed() const { return Motion.Speed(); }
 	float GetSteer() const { return Motion.Steer; }
+	float GetTopSpeed() const { return Motion.TopSpeed; }
 	bool IsAirborne() const { return Motion.bAirborne; }
 
-	static constexpr float ReachDistance = 230.f;
-	/** From the bike's origin on the ground to where a rider's capsule centre goes. */
-	static constexpr float RiderHeight = 91.f;
+protected:
+	virtual void OnBlown() override;
+	virtual void GetPanels(TArray<UStaticMeshComponent*>& Out) const override;
 
 private:
 	void Step(float Dt);
@@ -63,6 +92,7 @@ private:
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UAudioComponent> Engine;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UAudioComponent> Skid;
 
+	EBWRide Kind = EBWRide::Quad;
 	FBWQuadMotion Motion;
 	FTransform Home;
 	TWeakObjectPtr<ABWCharacter> Driver;

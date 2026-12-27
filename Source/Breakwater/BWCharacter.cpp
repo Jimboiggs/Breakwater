@@ -1,9 +1,13 @@
 #include "BWCharacter.h"
 #include "BWAssets.h"
+#include "BWExplosive.h"
 #include "BWGameMode.h"
+#include "BWGrenade.h"
 #include "BWQuad.h"
 #include "BWSoldierAnim.h"
 #include "Breakwater.h"
+#include "CollisionQueryParams.h"
+#include "CollisionShape.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -50,6 +54,9 @@ ABWCharacter::ABWCharacter(const FObjectInitializer& ObjectInitializer)
 	};
 	GunMesh = MakeGunPart(TEXT("Gun"), TEXT("weapon"));
 	MagMesh = MakeGunPart(TEXT("Magazine"), TEXT("mag"));
+	ActionMesh = MakeGunPart(TEXT("Action"), TEXT("weapon"));
+	HandGrenade = MakeGunPart(TEXT("HandGrenade"), TEXT("item"));
+	HandGrenade->SetVisibility(false);
 
 	UCharacterMovementComponent* Move = GetCharacterMovement();
 	Move->MaxWalkSpeed = WalkSpeed;
@@ -98,7 +105,13 @@ void ABWCharacter::BeginPlay()
 		Ammo[i] = FBWData::Weapon((EBWWeapon)i).MagazineSize;
 		Reserve[i] = FBWData::Weapon((EBWWeapon)i).ReserveAmmo;
 	}
+	if (Assets) { HandGrenade->SetStaticMesh(Assets->Grenade); }
 	EquipWeapon(Weapon, true);
+}
+
+float ABWCharacter::Clock() const
+{
+	return GetWorld()->GetTimeSeconds();
 }
 
 UBWSoldierAnim* ABWCharacter::GetSoldierAnim() const
@@ -139,7 +152,10 @@ void ABWCharacter::Tick(float DeltaSeconds)
 	if (!IsRiding())
 	{
 		UpdateMovement(DeltaSeconds);
+		UpdateThrow();
+		if (!bAlive) { return; }		// held on to it too long
 		UpdateWeapon(DeltaSeconds);
+		UpdateAction();
 		UpdateFootsteps(DeltaSeconds);
 	}
 
@@ -164,6 +180,7 @@ void ABWCharacter::EnterQuad(ABWQuad* InQuad)
 	bWantsAim = false;
 	bSprinting = false;
 	bReloading = false;
+	EndThrow();
 	if (UBWSoldierAnim* Anim = GetSoldierAnim()) { Anim->StopReload(); }
 	Quad = InQuad;
 	bUseControllerRotationYaw = false;
@@ -201,7 +218,7 @@ void ABWCharacter::UpdateMovement(float DeltaSeconds)
 
 	// Sprinting needs forward movement, and shooting, aiming or reloading cancels it.
 	const bool bMovingForward = Move->GetCurrentAcceleration().GetSafeNormal2D().Dot(Facing) > 0.5f;
-	const bool bCanSprint = bWantsSprint && bMovingForward && !bSliding && !bTrigger && !bWantsAim && !IsCrouched() && Move->IsMovingOnGround();
+	const bool bCanSprint = bWantsSprint && bMovingForward && !bSliding && !bTrigger && !bWantsAim && !IsThrowing() && !IsCrouched() && Move->IsMovingOnGround();
 	if (bSprinting && !bCanSprint) { SprintEndTime = Now; }
 	bSprinting = bCanSprint;
 
@@ -299,12 +316,16 @@ void ABWCharacter::EquipWeapon(EBWWeapon InWeapon, bool bInstant)
 	bReloading = false;
 	bTriggerConsumed = bTrigger;
 	Bloom = 0.f;
+	CycleStart = -100.f;
+	EndThrow();
 	EquipEndTime = GetWorld()->GetTimeSeconds() + (bInstant ? 0.f : EquipTime);
 	if (Assets)
 	{
 		const FBWWeaponAssets& W = Assets->Weapon(Weapon);
 		GunMesh->SetStaticMesh(W.Body);
 		MagMesh->SetStaticMesh(W.Magazine);
+		ActionMesh->SetStaticMesh(W.Action);
+		ActionMesh->SetRelativeTransform(GetActionPose());
 	}
 	if (UBWSoldierAnim* Anim = GetSoldierAnim())
 	{
@@ -335,8 +356,8 @@ float ABWCharacter::GetSpread() const
 	const FBWWeaponSpec& Spec = GetSpec();
 	const float Speed = GetVelocity().Size2D();
 	const float Moving = FMath::Clamp(Speed / WalkSpeed, 0.f, 1.3f);
-	if (IsAiming()) { return Spec.AimSpread + Moving * 0.12f; }
-	float Spread = Spec.HipSpread + Spec.MoveSpread * Moving + Bloom;
+	if (IsAiming()) { return Spec.AimSpread + Spec.PelletSpread + Moving * 0.12f; }
+	float Spread = Spec.HipSpread + Spec.PelletSpread + Spec.MoveSpread * Moving + Bloom;
 	if (IsCrouched() && !bSliding) { Spread *= 0.75f; }
 	if (GetCharacterMovement()->IsFalling()) { Spread += 2.5f; }
 	return Spread;
@@ -363,7 +384,7 @@ FTransform ABWCharacter::GetEjectTransform() const
 bool ABWCharacter::CanFire() const
 {
 	const float Now = GetWorld()->GetTimeSeconds();
-	return bAlive && !IsRiding() && !bReloading && !IsEquipping() && Now >= NextShotTime && Now >= SprintEndTime + GetSpec().SprintToFireTime && !bSprinting;
+	return bAlive && !IsRiding() && !bReloading && !IsThrowing() && !IsEquipping() && Now >= NextShotTime && Now >= SprintEndTime + GetSpec().SprintToFireTime && !bSprinting;
 }
 
 void ABWCharacter::UpdateWeapon(float DeltaSeconds)
@@ -429,8 +450,9 @@ void ABWCharacter::UpdateWeapon(float DeltaSeconds)
 void ABWCharacter::StartReload()
 {
 	const FBWWeaponSpec& Spec = GetSpec();
-	if (!bAlive || IsRiding() || bReloading || IsEquipping() || GetAmmo() >= Spec.MagazineSize || (GetReserve() <= 0 && !HasInfiniteReserve())) { return; }
+	if (!bAlive || IsRiding() || bReloading || IsThrowing() || IsEquipping() || GetAmmo() >= Spec.MagazineSize || (GetReserve() <= 0 && !HasInfiniteReserve())) { return; }
 	bReloading = true;
+	CycleStart = -100.f;
 	bReloadWasEmpty = GetAmmo() <= 0;
 	ReloadSoundStep = 0;
 	ReloadStartTime = GetWorld()->GetTimeSeconds();
@@ -459,17 +481,34 @@ void ABWCharacter::FireShot()
 	FVector Origin;
 	FRotator Rotation;
 	GetShotView(Origin, Rotation);
-	const FVector Direction = FMath::VRandCone(Rotation.Vector(), FMath::DegreesToRadians(GetSpread()));
-	const FVector End = Origin + Direction * 20000.f;
-
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(BWShot), true, this);	// true: test real triangles, so shots pass under trailers and between pallets
-	FHitResult Hit;
-	const bool bHit = World->LineTraceSingleByChannel(Hit, Origin, End, ECC_BWBullet, Params);
-	const FVector ImpactPoint = bHit ? Hit.ImpactPoint : End;
-
 	ABWEffects* Effects = ABWEffects::Get(this);
-	if (bHit)
+	FVector ImpactPoint = Origin + Rotation.Vector() * 20000.f;
+
+	// Pellets that land on the same person count as one hit.
+	struct FWound
 	{
+		ABWCharacter* Victim = nullptr;
+		float Damage = 0.f;
+		EBWHitZone Zone = EBWHitZone::Limb;
+		FHitResult Hit;
+		FVector Direction = FVector::ForwardVector;
+	};
+	TArray<FWound, TInlineAllocator<4>> Wounds;
+
+	for (int32 Pellet = 0; Pellet < Spec.Pellets; ++Pellet)
+	{
+		const FVector Direction = FMath::VRandCone(Rotation.Vector(), FMath::DegreesToRadians(GetSpread()));
+		const FVector End = Origin + Direction * 20000.f;
+		FHitResult Hit;
+		if (!World->LineTraceSingleByChannel(Hit, Origin, End, ECC_BWBullet, Params))
+		{
+			if (Pellet == 0) { ImpactPoint = End; }
+			else if (Pellet < 4 && Effects) { Effects->Tracer(GetMuzzleTransform().GetLocation(), End); }
+			continue;
+		}
+		if (Pellet == 0) { ImpactPoint = Hit.ImpactPoint; }
+		else if (Pellet < 4 && Effects) { Effects->Tracer(GetMuzzleTransform().GetLocation(), Hit.ImpactPoint); }
 		if (ABWCharacter* Victim = Cast<ABWCharacter>(Hit.GetActor()))
 		{
 			const EBWHitZone Zone = Hit.BoneName.IsNone()
@@ -480,16 +519,31 @@ void ABWCharacter::FireShot()
 			if (Victim->IsEnemyOf(this))		// rounds stop on a team mate without hurting them
 			{
 				if (Effects) { Effects->Impact(Hit, Direction, EBWSurface::Flesh); }
-				if (Assets) { Assets->PlayAt(this, Assets->RandomOf(Assets->ImpactFlesh), Hit.ImpactPoint, 0.7f); }
-				Victim->ReceiveHit(Damage, Zone, this, Hit, Direction);
+				FWound* Known = Wounds.FindByPredicate([Victim](const FWound& W) { return W.Victim == Victim; });
+				FWound& Wound = Known ? *Known : Wounds.AddDefaulted_GetRef();
+				Wound.Damage += Damage;
+				if (!Known || Zone < Wound.Zone)		// the zones run from worst to least
+				{
+					Wound.Zone = Zone;
+					Wound.Hit = Hit;
+					Wound.Direction = Direction;
+				}
+				Wound.Victim = Victim;
 			}
 		}
 		else
 		{
 			const EBWSurface Surface = SurfaceOf(Hit);
+			if (ABWExplosive* Tank = Cast<ABWExplosive>(Hit.GetActor())) { Tank->Damage(Spec.DamageAt(FVector::Dist(Origin, Hit.ImpactPoint)) * 0.75f, this); }
 			if (Effects) { Effects->Impact(Hit, Direction, Surface); }
-			if (Assets) { Assets->PlayAt(this, Assets->RandomOf(Surface == EBWSurface::Metal ? Assets->ImpactMetal : Assets->ImpactConcrete), Hit.ImpactPoint, 0.55f); }
+			if (Assets && Pellet % 3 == 0) { Assets->PlayAt(this, Assets->RandomOf(Surface == EBWSurface::Metal ? Assets->ImpactMetal : Assets->ImpactConcrete), Hit.ImpactPoint, 0.55f); }
 		}
+	}
+
+	for (const FWound& Wound : Wounds)
+	{
+		if (Assets) { Assets->PlayAt(this, Assets->RandomOf(Assets->ImpactFlesh), Wound.Hit.ImpactPoint, 0.7f); }
+		Wound.Victim->ReceiveHit(Wound.Damage, Wound.Zone, this, Wound.Hit, Wound.Direction);
 	}
 
 	const FTransform Muzzle = GetMuzzleTransform();
@@ -497,7 +551,7 @@ void ABWCharacter::FireShot()
 	{
 		Effects->MuzzleFlash(Muzzle, IsPlayerControlled() ? 0.75f : 1.1f, Spec.bSuppressed);
 		Effects->Tracer(Muzzle.GetLocation(), ImpactPoint);
-		Effects->EjectCasing(GetEjectTransform(), GetVelocity());
+		if (Spec.CycleTime <= 0.f) { Effects->EjectCasing(GetEjectTransform(), GetVelocity()); }		// a bolt action throws its case when the bolt comes back
 	}
 
 	if (Assets)
@@ -514,13 +568,176 @@ void ABWCharacter::FireShot()
 	}
 
 	Bloom = FMath::Min(Bloom + Spec.SpreadPerShot, 4.f);
+	if (Spec.CycleTime > 0.f && GetAmmo() > 0)
+	{
+		CycleStart = World->GetTimeSeconds() + 0.14f;
+		CycleSoundStep = 0;
+	}
 	if (UBWSoldierAnim* Anim = GetSoldierAnim()) { Anim->AddKick(1.f); }
 	if (ABWGameMode* Mode = World->GetAuthGameMode<ABWGameMode>())
 	{
-		Mode->ReportNoise(this, GetActorLocation(), Spec.bSuppressed ? 1900.f : 5200.f);
+		Mode->ReportNoise(this, GetActorLocation(), Spec.NoiseRadius);
 		Mode->ReportBulletPath(this, Origin, ImpactPoint);
 	}
 	OnShotFired();
+}
+
+// ---------------------------------------------------------------- bolts and slides
+
+float ABWCharacter::GetCycleAlpha() const
+{
+	const float Length = GetSpec().CycleTime;
+	const float Since = Clock() - CycleStart;
+	return Length > 0.f && Since >= 0.f && Since < Length ? Since / Length : -1.f;
+}
+
+FTransform ABWCharacter::GetActionPose() const
+{
+	const FBWWeaponSpec& Spec = GetSpec();
+	FTransform Pose(Spec.ActionAt);
+	if (Spec.Action == EBWAction::Slide)
+	{
+		const float Since = SecondsSinceShot();
+		float Back = Since < 0.03f ? Since / 0.03f : FMath::Clamp(1.f - (Since - 0.03f) / 0.06f, 0.f, 1.f);
+		if (GetAmmo() <= 0 && Since >= 0.03f && (!bReloading || GetReloadAlpha() < 0.82f)) { Back = 1.f; }
+		Pose.AddToTranslation(FVector(-4.1f * Back, 0.f, 0.f));
+	}
+	else if (Spec.Action == EBWAction::Bolt)
+	{
+		float T = GetCycleAlpha();
+		if (bReloading && bReloadWasEmpty) { T = FMath::GetMappedRangeValueClamped(FVector2D(0.70f, 0.97f), FVector2D(0.f, 1.f), GetReloadAlpha()); }
+		if (T >= 0.f)
+		{
+			auto Ease = [T](float A, float B) { const float X = FMath::Clamp((T - A) / (B - A), 0.f, 1.f); return X * X * (3.f - 2.f * X); };
+			const float Lift = Ease(0.16f, 0.30f) * (1.f - Ease(0.74f, 0.88f));
+			const float Back = Ease(0.30f, 0.48f) * (1.f - Ease(0.55f, 0.74f));
+			Pose.SetRotation(FQuat(FVector::ForwardVector, FMath::DegreesToRadians(58.f * Lift)));
+			Pose.AddToTranslation(FVector(-8.6f * Back, 0.f, 0.f));
+		}
+	}
+	return Pose;
+}
+
+void ABWCharacter::UpdateAction()
+{
+	const FBWWeaponSpec& Spec = GetSpec();
+	if (Spec.Action == EBWAction::None) { return; }
+	ActionMesh->SetRelativeTransform(GetActionPose());
+	const float Alpha = GetCycleAlpha();
+	if (Alpha >= 0.f && CycleSoundStep < 2 && Alpha >= (CycleSoundStep == 0 ? 0.26f : 0.62f))
+	{
+		if (Assets) { Assets->PlayAt(this, CycleSoundStep == 0 ? Assets->BoltBack : Assets->BoltForward, GetEyeLocation() - FVector(0.f, 0.f, 20.f), IsPlayerControlled() ? 0.85f : 0.5f); }
+		if (CycleSoundStep == 0)
+		{
+			if (ABWEffects* Effects = ABWEffects::Get(this)) { Effects->EjectCasing(GetEjectTransform(), GetVelocity()); }
+		}
+		++CycleSoundStep;
+	}
+}
+
+// ---------------------------------------------------------------- grenades
+
+void ABWCharacter::PressGrenade()
+{
+	if (!bAlive || IsRiding() || IsThrowing() || Grenades <= 0 || IsEquipping()) { return; }
+	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
+	if (!Mode || !Mode->IsPlaying()) { return; }
+	bReloading = false;
+	CycleStart = -100.f;
+	bSprinting = false;
+	if (UBWSoldierAnim* Anim = GetSoldierAnim()) { Anim->StopReload(); }
+	ThrowStart = Clock();
+	TossStart = -1.f;
+	ThrowPhase = 0.f;
+	bGrenadeHeld = true;
+	bThrown = false;
+	PlannedThrow = FVector::ZeroVector;
+	HandGrenade->SetVisibility(true);
+	if (Assets) { Assets->PlayAt(this, Assets->GrenadePin, GetEyeLocation(), IsPlayerControlled() ? 0.8f : 0.45f); }
+	OnThrowStarted();
+}
+
+void ABWCharacter::ReleaseGrenade()
+{
+	bGrenadeHeld = false;
+}
+
+void ABWCharacter::ThrowGrenade(const FVector& Velocity)
+{
+	PressGrenade();
+	if (!IsThrowing()) { return; }
+	PlannedThrow = Velocity;
+	bGrenadeHeld = false;
+}
+
+void ABWCharacter::UpdateThrow()
+{
+	if (!IsThrowing()) { return; }
+	const float Now = Clock();
+	if (TossStart < 0.f)
+	{
+		ThrowPhase = HoldPhase * FMath::Clamp((Now - ThrowStart) / PinTime, 0.f, 1.f);
+		if (!bGrenadeHeld && Now - ThrowStart >= PinTime)
+		{
+			TossStart = Now;
+			if (Assets) { Assets->PlayAt(this, Assets->GrenadeThrow, GetEyeLocation(), 0.5f); }
+		}
+		else if (GetCookTime() >= ABWGrenade::Fuse)
+		{
+			LetGo();		// it goes off in your hand
+			EndThrow();
+			return;
+		}
+	}
+	if (TossStart >= 0.f)
+	{
+		ThrowPhase = HoldPhase + (1.f - HoldPhase) * (Now - TossStart) / TossTime;
+		if (!bThrown && ThrowPhase >= TossPhase) { LetGo(); }
+		if (ThrowPhase >= 1.f) { EndThrow(); }
+	}
+}
+
+void ABWCharacter::LetGo()
+{
+	const float Cooked = GetCookTime();
+	bThrown = true;
+	--Grenades;
+	HandGrenade->SetVisibility(false);
+	FVector Eye;
+	FRotator View;
+	GetShotView(Eye, View);
+	const FVector Forward = View.Vector();
+	FVector Velocity = PlannedThrow;
+	if (Velocity.IsZero())
+	{
+		Velocity = Forward * ThrowSpeed + FVector(0.f, 0.f, 210.f) + GetVelocity() * 0.6f;
+		if (TossStart < 0.f) { Velocity = FVector::ZeroVector; }
+	}
+	// Start as far in front as there is room for, so it can't begin inside a wall.
+	const FVector Wanted = Eye + Forward * 45.f - FRotationMatrix(View).GetUnitAxis(EAxis::Y) * 12.f;
+	FHitResult Hit;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(BWThrow), false, this);
+	const bool bBlocked = GetWorld()->SweepSingleByObjectType(Hit, Eye, Wanted, FQuat::Identity, FCollisionObjectQueryParams(ECC_TO_BITFIELD(ECC_WorldStatic) | ECC_TO_BITFIELD(ECC_WorldDynamic)), FCollisionShape::MakeSphere(ABWGrenade::Radius + 1.f), Params);
+	if (ABWGrenade* Live = GetWorld()->SpawnActor<ABWGrenade>(bBlocked ? Hit.Location : Wanted, View)) { Live->Launch(this, Velocity, ABWGrenade::Fuse - Cooked); }
+}
+
+void ABWCharacter::EndThrow()
+{
+	if (!IsThrowing()) { return; }
+	// Shot with the pin already out: it drops at your feet, still burning.
+	if (!bAlive && !bThrown && Clock() - ThrowStart > PinTime)
+	{
+		TossStart = -1.f;
+		PlannedThrow = FVector(0.f, 0.f, 60.f);
+		LetGo();
+	}
+	ThrowStart = -1.f;
+	TossStart = -1.f;
+	ThrowPhase = 0.f;
+	bGrenadeHeld = false;
+	HandGrenade->SetVisibility(false);
+	if (bTrigger) { bTriggerConsumed = !GetSpec().bAutomatic; }
+	OnThrowEnded();
 }
 
 // ---------------------------------------------------------------- damage
@@ -535,7 +752,7 @@ EBWHitZone ABWCharacter::ZoneForBone(FName Bone)
 
 void ABWCharacter::ReceiveHit(float Damage, EBWHitZone Zone, ABWCharacter* Shooter, const FHitResult& Hit, const FVector& Direction, EBWCause Cause)
 {
-	if (!bAlive || IsProtected() || Damage <= 0.f || (Shooter && !IsEnemyOf(Shooter))) { return; }
+	if (!bAlive || IsProtected() || Damage <= 0.f || (Shooter && Shooter != this && !IsEnemyOf(Shooter))) { return; }
 	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
 	if (Mode && !Mode->IsPlaying()) { return; }
 
@@ -563,6 +780,7 @@ void ABWCharacter::Die(ABWCharacter* Killer, const FHitResult& Hit, const FVecto
 	StopSlide();
 	const FVector Carry = GetVelocity();
 	if (Quad) { Quad->Dismount(); }
+	EndThrow();
 
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	GetCharacterMovement()->StopMovementImmediately();
@@ -584,6 +802,12 @@ void ABWCharacter::Die(ABWCharacter* Killer, const FHitResult& Hit, const FVecto
 			// Thrown by the bike: the whole body goes, then tumbles.
 			Body->SetAllPhysicsLinearVelocity(Direction * 780.f);
 			Body->AddImpulse(Direction * 420.f, TEXT("pelvis"), true);
+		}
+		else if (Cause == EBWCause::Grenade || Cause == EBWCause::Vehicle)
+		{
+			Body->SetAllPhysicsLinearVelocity(Direction * 620.f + Carry * 0.5f);
+			Body->AddImpulse(Direction * 380.f, TEXT("spine_02"), true);
+			Body->AddImpulse(FMath::VRand() * 300.f, TEXT("calf_l"), true);
 		}
 		else { Body->AddImpulse(Direction * 260.f, Bone, true); }
 	}

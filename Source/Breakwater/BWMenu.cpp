@@ -17,6 +17,13 @@ using namespace BWColour;
 static constexpr float ListLeft = 120.f;
 static constexpr float ListWidth = 620.f;
 
+/** The next number along in a list, wrapping round. */
+static int32 Cycle(const TArray<int32>& Choices, int32 Now, int32 Way)
+{
+	const int32 Here = FMath::Max(0, Choices.IndexOfByKey(Now));
+	return Choices[(Here + Way + Choices.Num()) % Choices.Num()];
+}
+
 void SBWMenu::Construct(const FArguments& InArgs)
 {
 	Owner = InArgs._Owner;
@@ -91,6 +98,18 @@ void SBWMenu::Build()
 			[Number, Min, Max, Step](int32 Way) { *Number = FMath::Clamp(FMath::RoundToFloat((*Number + Way * Step) / Step) * Step, Min, Max); });
 	};
 
+	auto Guns = [&Option, S]
+	{
+		// You carry two different guns, so each row steps over whatever the other one holds.
+		auto Step = [](EBWWeapon& Mine, EBWWeapon Other, int32 Way)
+		{
+			const int32 Count = (int32)EBWWeapon::Count;
+			do { Mine = (EBWWeapon)(((int32)Mine + Way + Count) % Count); } while (Mine == Other);
+		};
+		Option(TEXT("Weapon"), TEXT(""), [S] { return FString(FBWData::Weapon(S->Loadout).DisplayName); }, [S, Step](int32 Way) { Step(S->Loadout, S->Sidearm, Way); });
+		Option(TEXT("Second weapon"), TEXT(""), [S] { return FString(FBWData::Weapon(S->Sidearm).DisplayName); }, [S, Step](int32 Way) { Step(S->Sidearm, S->Loadout, Way); });
+	};
+
 	switch (Page)
 	{
 	case EBWMenuPage::Main:
@@ -105,7 +124,7 @@ void SBWMenu::Build()
 			Selected = Here;
 		});
 		Option(TEXT("Map"), TEXT(""), [S] { return FString(FBWData::Map(S->Map).Name); }, [S](int32 Way) { const int32 Count = FBWData::Maps().Num(); S->Map = (S->Map + Way + Count) % Count; });
-		Option(TEXT("Weapon"), TEXT("What you spawn with. You can swap at any time in a match."), [S] { return FString(FBWData::Weapon(S->Loadout).DisplayName); }, [S](int32 Way) { S->Loadout = (EBWWeapon)(((int32)S->Loadout + Way + (int32)EBWWeapon::Count) % (int32)EBWWeapon::Count); });
+		Guns();
 		Option(TEXT("Bot skill"), TEXT("Changes how fast they react, how well they aim and how hard they hit."), [S] { return FString(FBWData::Skill(S->Difficulty).Name); }, [S](int32 Way) { S->Difficulty = (EBWDifficulty)(((int32)S->Difficulty + Way + (int32)EBWDifficulty::Count) % (int32)EBWDifficulty::Count); });
 		if (S->Mode == EBWMode::TeamDeathmatch)
 		{
@@ -117,19 +136,61 @@ void SBWMenu::Build()
 			Option(TEXT("Opponents"), TEXT("Bots in the match. Fewer is easier on a laptop."), [S] { return FString::FromInt(S->BotCount); }, [S](int32 Way) { S->BotCount = FMath::Clamp(S->BotCount + Way, 1, 11); });
 			Option(TEXT("Score to win"), TEXT("The match also ends after ten minutes."), [S] { return FString::FromInt(S->ScoreLimit); }, [S](int32 Way) { S->ScoreLimit = FMath::Clamp(S->ScoreLimit + Way * 5, 5, 100); });
 		}
-		Button(TEXT("Settings"), TEXT("Graphics, sensitivity, sound."), [this] { Go(EBWMenuPage::Settings); });
+		Button(TEXT("Graphics"), TEXT("Quality, ray tracing, resolution, window."), [this] { Go(EBWMenuPage::Graphics); });
+		Button(TEXT("Settings"), TEXT("Sensitivity, aim, sound."), [this] { Go(EBWMenuPage::Settings); });
 		Button(TEXT("Controls"), TEXT("Every button, for keyboard and controller."), [this] { Go(EBWMenuPage::Controls); });
 		Button(TEXT("Quit"), TEXT("Back to the desktop."), [Player] { UKismetSystemLibrary::QuitGame(Player, Player, EQuitPreference::Quit, false); });
 		break;
 
-	case EBWMenuPage::Settings:
+	case EBWMenuPage::Graphics:
 	{
 		auto Look = [S] { S->ApplyLook(); };
-		Option(TEXT("Ray tracing"), TEXT("Balanced traces reflections, bounce light and sun shadows, and is tuned for a 4 GB laptop RTX card. High needs a stronger card."),
-			[S] { static const TCHAR* Names[] = { TEXT("OFF"), TEXT("BALANCED"), TEXT("HIGH") }; return FString(Names[FMath::Clamp((int32)S->RayTracing, 0, 2)]); },
-			[S, Look](int32 Way) { S->RayTracing = (EBWRayTracing)(((int32)S->RayTracing + Way + (int32)EBWRayTracing::Count) % (int32)EBWRayTracing::Count); Look(); });
-		Option(TEXT("Render resolution"), TEXT("Lower is faster. The picture is rebuilt to full size from previous frames."), [S] { return FString::Printf(TEXT("%d%%"), S->ResolutionScale); }, [S, Look](int32 Way) { S->ResolutionScale = FMath::Clamp(S->ResolutionScale + Way * 4, 42, 100); Look(); });
+		// Touching one thing means it is no longer one of the presets.
+		auto Level = [&Option, S, Look](const TCHAR* Label, const TCHAR* Hint, int32* Number, TArray<FString> Names)
+		{
+			Option(Label, Hint, [Number, Names] { return Names[FMath::Clamp(*Number, 0, Names.Num() - 1)]; }, [Number, Names, S, Look](int32 Way)
+			{
+				*Number = FMath::Clamp(*Number + Way, 0, Names.Num() - 1);
+				S->Preset = EBWPreset::Custom;
+				Look();
+			});
+		};
+		const TArray<FString> Four = { TEXT("LOW"), TEXT("MEDIUM"), TEXT("HIGH"), TEXT("ULTRA") };
+		Option(TEXT("Quality"), TEXT("Sets most of this page in one go. Medium is meant for 4 GB laptop RTX cards, Low for older or built-in graphics."),
+			[S] { static const TCHAR* Names[] = { TEXT("LOW"), TEXT("MEDIUM"), TEXT("HIGH"), TEXT("ULTRA"), TEXT("CUSTOM") }; return FString(Names[FMath::Clamp((int32)S->Preset, 0, 4)]); },
+			[S, Look](int32 Way) { S->UsePreset(S->Preset == EBWPreset::Custom ? EBWPreset::Medium : (EBWPreset)(((int32)S->Preset + Way + 4) % 4)); Look(); });
+		Option(TEXT("Lighting"), UBWSettings::CanTraceRays() ? TEXT("Off is fastest. Software adds bounce light. The RT levels trace shadows, reflections and light in hardware.") : TEXT("This graphics card can't trace rays in hardware, so the choice is Off or Software."),
+			[S] { static const TCHAR* Names[] = { TEXT("OFF"), TEXT("SOFTWARE"), TEXT("RT BALANCED"), TEXT("RT HIGH"), TEXT("RT ULTRA") }; return FString(Names[FMath::Clamp((int32)S->RayTracing, 0, 4)]); },
+			[S, Look](int32 Way)
+			{
+				const int32 Count = UBWSettings::CanTraceRays() ? (int32)EBWRayTracing::Count : 2;
+				S->RayTracing = (EBWRayTracing)(((int32)S->RayTracing + Way + Count) % Count);
+				S->Preset = EBWPreset::Custom;
+				Look();
+			});
+		Option(TEXT("Render resolution"), TEXT("The biggest lever for speed. The picture is rebuilt to full size from previous frames."), [S] { return FString::Printf(TEXT("%d%%"), S->ResolutionScale); }, [S, Look](int32 Way) { S->ResolutionScale = FMath::Clamp(S->ResolutionScale + Way * 3, 34, 100); S->Preset = EBWPreset::Custom; Look(); });
+		Option(TEXT("Dynamic resolution"), TEXT("Drops the render resolution for a moment whenever a busy scene would fall below this frame rate."),
+			[S] { return S->TargetRate > 0 ? FString::Printf(TEXT("HOLD %d FPS"), S->TargetRate) : FString(TEXT("OFF")); },
+			[S, Look](int32 Way) { S->TargetRate = Cycle({ 0, 30, 45, 60, 90, 120, 144 }, S->TargetRate, Way); Look(); });
+		Level(TEXT("Smoothing"), TEXT("TSR is the sharpest and the most work. FXAA is the cheapest and looks best near 100% render resolution."), &S->AntiAliasing, { TEXT("FXAA"), TEXT("TAA"), TEXT("TSR"), TEXT("TSR HIGH") });
+		Level(TEXT("Textures"), TEXT("Uses video memory. Medium is meant for 4 GB cards."), &S->Textures, Four);
+		Level(TEXT("Shadows"), TEXT("Sun shadows are traced when ray tracing is on. This covers everything else."), &S->Shadows, Four);
+		Level(TEXT("Detail distance"), TEXT("How far away things keep their full shape."), &S->Distance, Four);
+		Level(TEXT("Grass"), TEXT("How thickly grass and flowers grow."), &S->Foliage, Four);
+		Level(TEXT("Effects"), TEXT("Smoke, sparks and debris. Ultra adds light shafts in the air."), &S->Effects, Four);
+		Level(TEXT("Post-processing"), TEXT("Glow, soft corners and lens quality."), &S->PostProcess, Four);
+		Option(TEXT("Motion blur"), TEXT(""), [S] { return FString(S->bMotionBlur ? TEXT("ON") : TEXT("OFF")); }, [S, Look](int32) { S->bMotionBlur = !S->bMotionBlur; Look(); });
+		Option(TEXT("Frame rate cap"), TEXT("A cap keeps a laptop cooler and quieter."), [S] { return S->RateCap > 0 ? FString::FromInt(S->RateCap) : FString(TEXT("NONE")); }, [S](int32 Way) { S->RateCap = Cycle({ 0, 30, 45, 60, 75, 90, 120, 144, 165, 240 }, S->RateCap, Way); S->ApplyDisplay(); });
+		Option(TEXT("Vertical sync"), TEXT("Stops tearing, at the cost of a little delay."), [S] { return FString(S->bSync ? TEXT("ON") : TEXT("OFF")); }, [S](int32) { S->bSync = !S->bSync; S->ApplyDisplay(); });
+		Option(TEXT("Window"), TEXT(""), [S] { return FString(S->bWindowed ? TEXT("WINDOW") : TEXT("FULL SCREEN")); }, [S](int32) { S->bWindowed = !S->bWindowed; S->ApplyDisplay(); });
 		Option(TEXT("Brightness"), TEXT(""), [S] { return FString::Printf(TEXT("%.0f%%"), S->Brightness * 100.f); }, [S, Look](int32 Way) { S->Brightness = FMath::Clamp(S->Brightness + Way * 0.05f, 0.7f, 1.3f); Look(); });
+		Toggle(TEXT("Show frame rate"), TEXT(""), &S->bShowFps);
+		Button(TEXT("Pick for me"), TEXT("Tests this PC and chooses a quality level. The screen may freeze for a moment."), [S, Look] { S->DetectPreset(); Look(); });
+		Button(TEXT("Back"), TEXT(""), [this] { Back(); });
+		break;
+	}
+
+	case EBWMenuPage::Settings:
 		Slider(TEXT("Field of view"), TEXT("Measured across the screen."), &S->FieldOfView, 70.f, 115.f, 1.f, TEXT("d"));
 		Slider(TEXT("Mouse sensitivity"), TEXT(""), &S->MouseSensitivity, 0.1f, 5.f, 0.05f, TEXT("f"));
 		Slider(TEXT("Controller sensitivity"), TEXT(""), &S->PadSensitivity, 0.3f, 3.f, 0.05f, TEXT("f"));
@@ -139,10 +200,8 @@ void SBWMenu::Build()
 		Toggle(TEXT("Vibration"), TEXT("Controller only."), &S->bVibration);
 		Toggle(TEXT("Toggle aim"), TEXT("Keyboard and mouse: click once to aim instead of holding."), &S->bToggleAim);
 		Option(TEXT("Volume"), TEXT(""), [S] { return FString::Printf(TEXT("%.0f%%"), S->MasterVolume * 100.f); }, [S, Player](int32 Way) { S->MasterVolume = FMath::Clamp(S->MasterVolume + Way * 0.05f, 0.f, 1.f); S->ApplyVolume(Player); });
-		Toggle(TEXT("Show frame rate"), TEXT(""), &S->bShowFps);
 		Button(TEXT("Back"), TEXT(""), [this] { Back(); });
 		break;
-	}
 
 	case EBWMenuPage::Controls:
 		Button(TEXT("Back"), TEXT(""), [this] { Back(); });
@@ -150,7 +209,9 @@ void SBWMenu::Build()
 
 	case EBWMenuPage::Pause:
 		Button(TEXT("Resume"), TEXT(""), [Player] { Player->Resume(); });
-		Button(TEXT("Settings"), TEXT("Graphics, sensitivity, sound."), [this] { Go(EBWMenuPage::Settings); });
+		Guns();
+		Button(TEXT("Graphics"), TEXT("Quality, ray tracing, resolution, window."), [this] { Go(EBWMenuPage::Graphics); });
+		Button(TEXT("Settings"), TEXT("Sensitivity, aim, sound."), [this] { Go(EBWMenuPage::Settings); });
 		Button(TEXT("Controls"), TEXT("Every button, for keyboard and controller."), [this] { Go(EBWMenuPage::Controls); });
 		Button(TEXT("Restart match"), TEXT("Scores go back to zero."), [Player] { Player->StartMatch(); });
 		Button(TEXT("Leave match"), TEXT("Back to the main menu."), [Player] { Player->QuitToMenu(); });
@@ -286,27 +347,29 @@ void SBWMenu::PaintControls(FBWDraw& D) const
 		{ TEXT("Fire"), TEXT("Left mouse"), TEXT("RT") },
 		{ TEXT("Aim"), TEXT("Right mouse"), TEXT("LT") },
 		{ TEXT("Reload"), TEXT("R"), TEXT("X") },
-		{ TEXT("Swap weapon"), TEXT("Q, wheel, 1 2 3"), TEXT("Y") },
+		{ TEXT("Swap between your two guns"), TEXT("Q or mouse wheel"), TEXT("Y") },
+		{ TEXT("Pick any gun"), TEXT("1 to 8"), TEXT("In the pause menu") },
+		{ TEXT("Grenade: hold to cook, let go to throw"), TEXT("G"), TEXT("RB") },
 		{ TEXT("Sprint"), TEXT("Left Shift (hold)"), TEXT("Click left stick") },
 		{ TEXT("Crouch, or slide from a sprint"), TEXT("C or Left Ctrl"), TEXT("B") },
 		{ TEXT("Jump"), TEXT("Space"), TEXT("A") },
-		{ TEXT("Get on or off a quad bike"), TEXT("F"), TEXT("D-pad up") },
-		{ TEXT("Quad: drive and steer"), TEXT("W A S D"), TEXT("RT, LT and left stick") },
-		{ TEXT("Quad: handbrake"), TEXT("Space"), TEXT("A") },
+		{ TEXT("Get on or off a vehicle"), TEXT("F"), TEXT("D-pad up") },
+		{ TEXT("Drive and steer"), TEXT("W A S D"), TEXT("RT, LT and left stick") },
+		{ TEXT("Handbrake"), TEXT("Space"), TEXT("A") },
 		{ TEXT("Scoreboard"), TEXT("Tab (hold)"), TEXT("View (hold)") },
 		{ TEXT("Pause"), TEXT("Esc or P"), TEXT("Menu") },
 	};
 	const float X = 660.f;
-	float Y = 250.f;
-	D.Text(TEXT("KEYBOARD AND MOUSE"), X + 480.f, Y - 40.f, 18.f, Dim, 0.f, false);
-	D.Text(TEXT("CONTROLLER"), X + 800.f, Y - 40.f, 18.f, Dim, 0.f, false);
+	float Y = 226.f;
+	D.Text(TEXT("KEYBOARD AND MOUSE"), X + 480.f, Y - 34.f, 18.f, Dim, 0.f, false);
+	D.Text(TEXT("CONTROLLER"), X + 800.f, Y - 34.f, 18.f, Dim, 0.f, false);
 	for (const TCHAR* const (&Row)[3] : Rows)
 	{
-		D.Rect(X, Y, 1080.f, 42.f, FLinearColor(0.012f, 0.014f, 0.016f, 0.72f));
-		D.Text(Row[0], X + 18.f, Y + 7.f, 24.f, White, 0.f, false);
-		D.Text(Row[1], X + 480.f, Y + 7.f, 24.f, White);
-		D.Text(Row[2], X + 800.f, Y + 7.f, 24.f, White);
-		Y += 46.f;
+		D.Rect(X, Y, 1080.f, 39.f, FLinearColor(0.012f, 0.014f, 0.016f, 0.72f));
+		D.Text(Row[0], X + 18.f, Y + 5.f, 23.f, White, 0.f, false);
+		D.Text(Row[1], X + 480.f, Y + 5.f, 23.f, White);
+		D.Text(Row[2], X + 800.f, Y + 5.f, 23.f, White);
+		Y += 43.f;
 	}
 }
 
@@ -378,9 +441,9 @@ int32 SBWMenu::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry
 		D.Text(Line, ListLeft + 4.f, 200.f, 27.f, Dim, 0.f, false);
 		SBWHud::PaintStandings(D, *Player, ListLeft, 256.f, 860.f, 520.f);
 	}
-	else if (Page == EBWMenuPage::Settings || Page == EBWMenuPage::Controls)
+	else if (Page == EBWMenuPage::Settings || Page == EBWMenuPage::Graphics || Page == EBWMenuPage::Controls)
 	{
-		D.Text(Page == EBWMenuPage::Settings ? TEXT("SETTINGS") : TEXT("CONTROLS"), ListLeft, 110.f, 66.f, White);
+		D.Text(Page == EBWMenuPage::Settings ? TEXT("SETTINGS") : Page == EBWMenuPage::Graphics ? TEXT("GRAPHICS") : TEXT("CONTROLS"), ListLeft, 96.f, 66.f, White);
 	}
 	else
 	{
@@ -393,7 +456,7 @@ int32 SBWMenu::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry
 
 	// Rows
 	const float Row = RowHeight();
-	const float TextSize = Row < 50.f ? 27.f : 34.f;
+	const float TextSize = Row < 42.f ? 24.f : Row < 47.f ? 27.f : Row < 50.f ? 30.f : 34.f;
 	for (int32 i = 0; i < Items.Num(); ++i)
 	{
 		const FItem& Item = Items[i];
@@ -402,14 +465,14 @@ int32 SBWMenu::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry
 		const float Slide = bHere ? 12.f : 0.f;
 		if (bHere)
 		{
-			D.Gradient(ListLeft - 20.f, Y, ListWidth, Row - 6.f, FLinearColor(Accent.R, Accent.G, Accent.B, 0.34f), FLinearColor(Accent.R, Accent.G, Accent.B, 0.f), true);
-			D.Rect(ListLeft - 20.f, Y, 4.f, Row - 6.f, Accent);
+			D.Gradient(ListLeft - 20.f, Y, ListWidth, Row - 4.f, FLinearColor(Accent.R, Accent.G, Accent.B, 0.34f), FLinearColor(Accent.R, Accent.G, Accent.B, 0.f), true);
+			D.Rect(ListLeft - 20.f, Y, 4.f, Row - 4.f, Accent);
 		}
-		D.Text(Item.Label, ListLeft + Slide, Y + (Row - 6.f - TextSize * 1.25f) * 0.5f, TextSize, bHere ? White : FLinearColor(0.70f, 0.72f, 0.72f, 1.f), 0.f, bHere || !Item.Value);
+		D.Text(Item.Label, ListLeft + Slide, Y + (Row - 4.f - TextSize * 1.25f) * 0.5f, TextSize, bHere ? White : FLinearColor(0.70f, 0.72f, 0.72f, 1.f), 0.f, bHere || !Item.Value);
 		if (Item.Value)
 		{
 			const FString Value = Item.Value();
-			D.Text(bHere ? FString::Printf(TEXT("<  %s  >"), *Value) : Value, ListLeft + ListWidth - 40.f, Y + (Row - 6.f - TextSize * 1.15f) * 0.5f, TextSize * 0.9f, bHere ? White : Dim, 1.f, bHere);
+			D.Text(bHere ? FString::Printf(TEXT("<  %s  >"), *Value) : Value, ListLeft + ListWidth - 40.f, Y + (Row - 4.f - TextSize * 1.15f) * 0.5f, TextSize * 0.9f, bHere ? White : Dim, 1.f, bHere);
 		}
 	}
 
@@ -421,6 +484,7 @@ int32 SBWMenu::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry
 		FString Hint = Items[Selected].Hint;
 		const UBWSettings* S = UBWSettings::Get();
 		if (S && Items[Selected].Label == TEXT("Weapon")) { Hint = FBWData::Weapon(S->Loadout).Description; }
+		else if (S && Items[Selected].Label == TEXT("Second weapon")) { Hint = FBWData::Weapon(S->Sidearm).Description; }
 		D.Text(Hint, ListLeft, 962.f, 23.f, Dim, 0.f, false);
 	}
 	D.Text(bGamepad || Player->IsUsingGamepad() ? TEXT("A  Select      B  Back      D-pad  Change") : TEXT("Enter  Select      Esc  Back      Left / Right  Change"), ListLeft, 1006.f, 19.f, FLinearColor(0.42f, 0.44f, 0.44f, 1.f), 0.f, false);

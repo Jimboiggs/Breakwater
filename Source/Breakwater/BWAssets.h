@@ -22,19 +22,37 @@ struct FBWWeaponAssets
 	UPROPERTY() TObjectPtr<UStaticMesh> Body;
 	UPROPERTY() TObjectPtr<UStaticMesh> Magazine;
 	UPROPERTY() TObjectPtr<UStaticMesh> Lens;
+	UPROPERTY() TObjectPtr<UStaticMesh> Action;			// slide or bolt, if it has one
 	UPROPERTY() TObjectPtr<UAnimSequence> ArmsIdle;
 	UPROPERTY() TObjectPtr<UAnimSequence> ArmsReload;
 	UPROPERTY() TObjectPtr<UAnimSequence> ArmsReloadEmpty;
+	UPROPERTY() TObjectPtr<UAnimSequence> ArmsThrow;
+	UPROPERTY() TObjectPtr<UAnimSequence> ArmsCycle;
 	UPROPERTY() TObjectPtr<UAnimSequence> Idle;
 	UPROPERTY() TObjectPtr<UAnimSequence> Walk;
 	UPROPERTY() TObjectPtr<UAnimSequence> Run;
 	UPROPERTY() TObjectPtr<UAnimSequence> Sprint;
 	UPROPERTY() TObjectPtr<UAnimSequence> Crouch;
 	UPROPERTY() TObjectPtr<UAnimSequence> Reload;
+	UPROPERTY() TObjectPtr<UAnimSequence> Throw;
 	UPROPERTY() TArray<TObjectPtr<USoundWave>> Fire;
 	UPROPERTY() TObjectPtr<USoundWave> FireDistant;
 	FVector Muzzle = FVector(61.f, 0.f, 6.2f);
 	FVector Eject = FVector(10.9f, 2.f, 6.2f);
+};
+
+/** Everything that belongs to one kind of vehicle you can drive. */
+USTRUCT()
+struct FBWRideAssets
+{
+	GENERATED_BODY()
+
+	UPROPERTY() TObjectPtr<UStaticMesh> Body;
+	UPROPERTY() TObjectPtr<UStaticMesh> Bars;
+	UPROPERTY() TObjectPtr<UStaticMesh> WheelFront;
+	UPROPERTY() TObjectPtr<UStaticMesh> WheelBack;
+	UPROPERTY() TObjectPtr<UAnimSequence> Pose;
+	UPROPERTY() TArray<TObjectPtr<UMaterialInterface>> Paints;
 };
 
 /** Loads the generated content once and keeps it referenced. Missing files are logged, never fatal. */
@@ -49,6 +67,8 @@ public:
 	static UBWAssets* Get(const UObject* WorldContext);
 
 	const FBWWeaponAssets& Weapon(EBWWeapon Weapon) const { return Weapons[FMath::Clamp((int32)Weapon, 0, Weapons.Num() - 1)]; }
+
+	const FBWRideAssets& Ride(EBWRide Kind) const { return Rides[FMath::Clamp((int32)Kind, 0, Rides.Num() - 1)]; }
 
 	/** 3D sound at a point. Handles pitch variation and falloff. */
 	void PlayAt(const UObject* WorldContext, USoundWave* Sound, const FVector& Location, float Volume = 1.f, float Pitch = 1.f, bool bLoud = false) const;
@@ -80,16 +100,22 @@ public:
 	UPROPERTY() TObjectPtr<USoundWave> CountdownBeep;
 	UPROPERTY() TObjectPtr<USoundWave> MatchEnd;
 
-	UPROPERTY() TObjectPtr<UStaticMesh> QuadBody;
-	UPROPERTY() TObjectPtr<UStaticMesh> QuadBars;
-	UPROPERTY() TObjectPtr<UStaticMesh> QuadWheelFront;
-	UPROPERTY() TObjectPtr<UStaticMesh> QuadWheelBack;
-	UPROPERTY() TArray<TObjectPtr<UMaterialInterface>> QuadPaints;
-	UPROPERTY() TObjectPtr<UAnimSequence> Ride;
+	UPROPERTY() TArray<FBWRideAssets> Rides;
 	UPROPERTY() TObjectPtr<USoundWave> QuadEngine;
 	UPROPERTY() TObjectPtr<USoundWave> QuadSkid;
 	UPROPERTY() TObjectPtr<USoundWave> QuadStart;
 	UPROPERTY() TObjectPtr<USoundWave> QuadHit;
+
+	UPROPERTY() TObjectPtr<UStaticMesh> Grenade;
+	UPROPERTY() TArray<TObjectPtr<USoundWave>> Explosions;
+	UPROPERTY() TArray<TObjectPtr<USoundWave>> GrenadeBounce;
+	UPROPERTY() TObjectPtr<USoundWave> ExplosionFar;
+	UPROPERTY() TObjectPtr<USoundWave> GrenadePin;
+	UPROPERTY() TObjectPtr<USoundWave> GrenadeThrow;
+	UPROPERTY() TObjectPtr<USoundWave> FireLoop;
+	UPROPERTY() TObjectPtr<USoundWave> BoltBack;
+	UPROPERTY() TObjectPtr<USoundWave> BoltForward;
+	UPROPERTY() TObjectPtr<UMaterialInterface> BurntMaterial;
 
 	UPROPERTY() TObjectPtr<UStaticMesh> FxQuad;
 	UPROPERTY() TObjectPtr<UStaticMesh> FxTracer;
@@ -98,6 +124,10 @@ public:
 	UPROPERTY() TObjectPtr<UMaterialInterface> SmokeMaterial;
 	UPROPERTY() TObjectPtr<UMaterialInterface> TracerMaterial;
 	UPROPERTY() TObjectPtr<UMaterialInterface> BulletHoleMaterial;
+	UPROPERTY() TObjectPtr<UMaterialInterface> BoomMaterial;
+	UPROPERTY() TObjectPtr<UMaterialInterface> FlameMaterial;
+	UPROPERTY() TObjectPtr<UMaterialInterface> ScorchMaterial;
+	UPROPERTY() TObjectPtr<UStaticMesh> FxChunk;
 
 private:
 	template <typename T> T* Load(const FString& Path);

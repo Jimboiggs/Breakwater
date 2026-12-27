@@ -39,6 +39,12 @@ void ABWPlayerController::BeginPlay()
 	if (PlayerState) { PlayerState->SetPlayerName(TEXT("You")); }
 	if (UBWSettings* Settings = UBWSettings::Get())
 	{
+		if (!Settings->bDetected)
+		{
+			Settings->DetectPreset();
+			Settings->SaveSettings();
+		}
+		Settings->ApplyDisplay();
 		Settings->ApplyLook();
 		Settings->ApplyVolume(this);
 	}
@@ -104,7 +110,8 @@ void ABWPlayerController::BuildInput()
 	ReloadAction = Make(TEXT("Reload"), EInputActionValueType::Boolean);
 	InteractAction = Make(TEXT("Interact"), EInputActionValueType::Boolean);
 	NextAction = Make(TEXT("NextWeapon"), EInputActionValueType::Boolean);
-	PickActions = { Make(TEXT("Weapon1"), EInputActionValueType::Boolean), Make(TEXT("Weapon2"), EInputActionValueType::Boolean), Make(TEXT("Weapon3"), EInputActionValueType::Boolean) };
+	GrenadeAction = Make(TEXT("Grenade"), EInputActionValueType::Boolean);
+	for (int32 i = 0; i < (int32)EBWWeapon::Count; ++i) { PickActions.Add(Make(*FString::Printf(TEXT("Weapon%d"), i + 1), EInputActionValueType::Boolean)); }
 	ScoreAction = Make(TEXT("Scoreboard"), EInputActionValueType::Boolean);
 	PauseAction = Make(TEXT("Pause"), EInputActionValueType::Boolean);
 
@@ -144,9 +151,11 @@ void ABWPlayerController::BuildInput()
 	Context->MapKey(NextAction, EKeys::MouseScrollDown);
 	Context->MapKey(NextAction, EKeys::MouseScrollUp);
 	Context->MapKey(NextAction, EKeys::Gamepad_FaceButton_Top);
-	Context->MapKey(PickActions[0], EKeys::One);
-	Context->MapKey(PickActions[1], EKeys::Two);
-	Context->MapKey(PickActions[2], EKeys::Three);
+	Context->MapKey(GrenadeAction, EKeys::G);
+	Context->MapKey(GrenadeAction, EKeys::Gamepad_RightShoulder);
+	const FKey Digits[] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six, EKeys::Seven, EKeys::Eight };
+	static_assert(UE_ARRAY_COUNT(Digits) == (int32)EBWWeapon::Count, "one number key for each gun");
+	for (int32 i = 0; i < PickActions.Num(); ++i) { Context->MapKey(PickActions[i], Digits[i]); }
 	Context->MapKey(ScoreAction, EKeys::Tab);
 	Context->MapKey(ScoreAction, EKeys::Gamepad_Special_Left);
 	Context->MapKey(PauseAction, EKeys::Escape);
@@ -171,6 +180,7 @@ void ABWPlayerController::SetupInputComponent()
 		Input->BindAction(AimAction, Event, this, &ABWPlayerController::OnAim);
 		Input->BindAction(SprintAction, Event, this, &ABWPlayerController::OnSprint);
 		Input->BindAction(ScoreAction, Event, this, &ABWPlayerController::OnScoreboard);
+		Input->BindAction(GrenadeAction, Event, this, &ABWPlayerController::OnGrenade);
 	}
 	Input->BindAction(SprintToggleAction, ETriggerEvent::Started, this, &ABWPlayerController::OnSprintToggle);
 	Input->BindAction(JumpAction, ETriggerEvent::Started, this, &ABWPlayerController::OnJump);
@@ -423,20 +433,49 @@ void ABWPlayerController::OnReload()
 void ABWPlayerController::SwitchWeapon(EBWWeapon Weapon)
 {
 	ABWPlayerCharacter* Fighter = GetFighter();
-	if (!Fighter || Fighter->GetWeapon() == Weapon || Fighter->IsEquipping()) { return; }
+	if (!Fighter || Fighter->GetWeapon() == Weapon || Fighter->IsEquipping() || Fighter->IsThrowing()) { return; }
 	Fighter->EquipWeapon(Weapon);
-	if (ABWPlayerState* State = GetPlayerState<ABWPlayerState>()) { State->Weapon = Weapon; }
 	if (const UBWAssets* Assets = UBWAssets::Get(this)) { Assets->Play2D(this, Assets->AimIn, 0.6f, 0.8f); }
 }
 
 void ABWPlayerController::OnNextWeapon()
 {
-	if (const ABWPlayerCharacter* Fighter = GetFighter()) { SwitchWeapon((EBWWeapon)(((int32)Fighter->GetWeapon() + 1) % (int32)EBWWeapon::Count)); }
+	const UBWSettings* Settings = UBWSettings::Get();
+	const ABWPlayerCharacter* Fighter = GetFighter();
+	if (Fighter && Settings) { SwitchWeapon(Fighter->GetWeapon() == Settings->Loadout ? Settings->Sidearm : Settings->Loadout); }
 }
 
 void ABWPlayerController::OnPickWeapon(int32 Slot)
 {
-	SwitchWeapon((EBWWeapon)Slot);
+	UBWSettings* Settings = UBWSettings::Get();
+	const ABWPlayerCharacter* Fighter = GetFighter();
+	const EBWWeapon Wanted = (EBWWeapon)Slot;
+	if (!Settings || !Fighter || Fighter->IsEquipping() || Fighter->IsThrowing()) { return; }
+	// You carry two. Asking for a third puts it in place of the one in your hands.
+	if (Wanted != Settings->Loadout && Wanted != Settings->Sidearm)
+	{
+		(Fighter->GetWeapon() == Settings->Sidearm ? Settings->Sidearm : Settings->Loadout) = Wanted;
+		if (ABWPlayerState* State = GetPlayerState<ABWPlayerState>()) { State->Weapon = Settings->Loadout; }
+	}
+	SwitchWeapon(Wanted);
+}
+
+void ABWPlayerController::ApplyLoadout()
+{
+	const UBWSettings* Settings = UBWSettings::Get();
+	const ABWPlayerCharacter* Fighter = GetFighter();
+	if (!Settings) { return; }
+	if (ABWPlayerState* State = GetPlayerState<ABWPlayerState>()) { State->Weapon = Settings->Loadout; }
+	if (Fighter && Fighter->GetWeapon() != Settings->Loadout && Fighter->GetWeapon() != Settings->Sidearm) { SwitchWeapon(Settings->Loadout); }
+}
+
+void ABWPlayerController::OnGrenade(const FInputActionValue& Value)
+{
+	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
+	ABWPlayerCharacter* Fighter = GetFighter();
+	if (!Fighter) { return; }
+	if (!Value.Get<bool>()) { Fighter->ReleaseGrenade(); }
+	else if (Mode && Mode->IsPlaying()) { Fighter->PressGrenade(); }
 }
 
 void ABWPlayerController::OnScoreboard(const FInputActionValue& Value)
@@ -599,6 +638,7 @@ void ABWPlayerController::OnKillReported(const ABWPlayerState* Killer, const ABW
 		Feed.KilledBy = Entry.Killer;
 		Feed.KilledWith = Weapon;
 		Feed.bKilledByHead = bHeadshot;
+		Feed.bKilledBySelf = !Killer;
 		Feed.KilledCause = Cause;
 	}
 	if (Feed.Kills.Num() > 6) { Feed.Kills.RemoveAt(0); }
@@ -627,6 +667,17 @@ void ABWPlayerController::OnGunfire(ABWCharacter* Source, bool bSuppressed)
 void ABWPlayerController::OnHurt(const FVector& From)
 {
 	Feed.Hurts.Add({ From, GetWorld()->GetRealTimeSeconds() });
+}
+
+void ABWPlayerController::OnBlast(const FVector& At, float Scale)
+{
+	ABWPlayerCharacter* Fighter = GetFighter();
+	if (!Fighter) { return; }
+	const float Distance = FVector::Dist(Fighter->GetActorLocation(), At);
+	const float Near = FMath::Square(FMath::GetMappedRangeValueClamped(FVector2D(250.f * Scale, 2800.f * Scale), FVector2D(1.f, 0.f), Distance));
+	if (Near < 0.01f) { return; }
+	Fighter->AddShake(Near);
+	Rumble(Near, 0.15f + 0.45f * Near);
 }
 
 // ---------------------------------------------------------------- menus
@@ -709,6 +760,7 @@ void ABWPlayerController::Resume()
 {
 	SetPause(false);
 	HideMenu();
+	ApplyLoadout();
 }
 
 void ABWPlayerController::QuitToMenu()

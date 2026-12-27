@@ -9,6 +9,11 @@ enum class EBWWeapon : uint8
 	Carbine,
 	SMG,
 	Marksman,
+	Rifle,
+	LMG,
+	Shotgun,
+	Sniper,
+	Pistol,
 	Count UMETA(Hidden)
 };
 
@@ -44,7 +49,26 @@ UENUM(BlueprintType)
 enum class EBWCause : uint8
 {
 	Bullet,
-	Quad
+	Quad,
+	Grenade,
+	Vehicle
+};
+
+/** Moving part drawn separately from the gun's body. */
+enum class EBWAction : uint8
+{
+	None,
+	Slide,		// kicks back with each shot and stays back when empty
+	Bolt		// worked by hand after each shot
+};
+
+/** Vehicles you can drive. */
+UENUM(BlueprintType)
+enum class EBWRide : uint8
+{
+	Quad,
+	Tug,
+	Count UMETA(Hidden)
 };
 
 /** Team numbers. You are always on Home in a team game; in free-for-all nobody is on a team. */
@@ -82,6 +106,11 @@ struct BREAKWATER_API FBWWeaponSpec
 	float RoundsPerMinute = 800.f;
 	int32 MagazineSize = 30;
 	int32 ReserveAmmo = 180;
+	int32 Pellets = 1;
+	float PelletSpread = 0.f;		// degrees the shot always opens up by, even when aiming
+	float CycleTime = 0.f;			// seconds to work the bolt between shots
+	EBWAction Action = EBWAction::None;
+	FVector ActionAt = FVector::ZeroVector;
 
 	float DamageNear = 28.f;
 	float DamageFar = 21.f;
@@ -106,6 +135,9 @@ struct BREAKWATER_API FBWWeaponSpec
 	float RecoilYaw = 0.20f;
 	float KickBack = 2.2f;			// viewmodel, cm
 	float MoveSpeedScale = 1.f;
+	float NoiseRadius = 5200.f;
+	float BotRange = 1500.f;		// how far away bots like to stand with it
+	float BotShare = 1.f;			// how often they turn up with it
 
 	FVector HipOffset = FVector(2.f, 6.8f, -5.6f);
 

@@ -7,6 +7,7 @@
 #include "BWGameMode.generated.h"
 
 class ABWCharacter;
+class ABWGrenade;
 class ABWQuad;
 class ABWYard;
 
@@ -64,11 +65,14 @@ public:
 	TArray<ABWPlayerState*> GetStandings() const;
 	const TArray<TObjectPtr<ABWCharacter>>& GetFighters() const { return Fighters; }
 	const TArray<TObjectPtr<ABWQuad>>& GetQuads() const { return Quads; }
+	/** Every grenade that has left a hand and not gone off yet. */
+	const TArray<TObjectPtr<ABWGrenade>>& GetGrenades() const { return Grenades; }
 
 	// ---- Reports from characters
 	void ReportHit(ABWCharacter* Shooter, ABWCharacter* Victim, bool bKilled, bool bHeadshot);
 	void ReportKill(ABWCharacter* Killer, ABWCharacter* Victim, bool bHeadshot, EBWCause Cause);
 	void ReportNoise(ABWCharacter* Source, const FVector& Location, float Radius);
+	void GrenadeOut(ABWGrenade* Grenade, bool bLive);
 	void ReportBulletPath(ABWCharacter* Shooter, const FVector& From, const FVector& To);
 
 private:
@@ -91,6 +95,7 @@ private:
 	UPROPERTY() TArray<TObjectPtr<AController>> Bots;
 	UPROPERTY() TObjectPtr<ABWYard> Yard;
 	UPROPERTY() TArray<TObjectPtr<ABWQuad>> Quads;
+	UPROPERTY() TArray<TObjectPtr<ABWGrenade>> Grenades;
 
 	TArray<FPendingSpawn> Pending;
 	TArray<float> SpawnLastUsed;

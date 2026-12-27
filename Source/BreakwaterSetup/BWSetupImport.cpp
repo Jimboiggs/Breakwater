@@ -115,6 +115,11 @@ void FBWSetup::ImportTextures()
 			Texture->CompressionSettings = TC_Normalmap;
 			Texture->LODGroup = TEXTUREGROUP_WorldNormalMap;
 		}
+		else if (Kind == TEXT("film"))
+		{
+			Texture->CompressionSettings = TC_BC7;		// fire bands badly in anything coarser
+			Texture->LODGroup = TEXTUREGROUP_Effects;
+		}
 		else if (Kind == TEXT("mask"))
 		{
 			Texture->CompressionSettings = TC_Masks;

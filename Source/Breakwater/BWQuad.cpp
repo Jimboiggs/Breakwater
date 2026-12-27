@@ -17,12 +17,49 @@
 #include "Materials/MaterialInterface.h"
 #include "Sound/SoundWave.h"
 
-// Where the wheels sit, matching the model: front left, front right, back left, back right.
-static const FVector2D WheelAt[4] = { { 64.0, -43.0 }, { 64.0, 43.0 }, { -62.0, -43.0 }, { -62.0, 43.0 } };
-static constexpr float WheelRadius = 29.f;
-static const FVector HullHalf(88.f, 50.f, 30.f);
-static constexpr float HullHeight = 64.f;
-static const FVector BarsAt(38.f, 0.f, 84.f);
+const FBWRideSpec& ABWQuad::SpecOf(EBWRide Kind)
+{
+	static const TArray<FBWRideSpec> Table = []
+	{
+		TArray<FBWRideSpec> T;
+		T.AddDefaulted();		// the quad bike is what the defaults describe
+
+		FBWRideSpec Tug;
+		Tug.Name = TEXT("BAGGAGE TUG");
+		Tug.WheelAt[0] = { 88.0, -54.0 };
+		Tug.WheelAt[1] = { 88.0, 54.0 };
+		Tug.WheelAt[2] = { -72.0, -56.0 };
+		Tug.WheelAt[3] = { -72.0, 56.0 };
+		Tug.WheelFront = 27.f;
+		Tug.WheelBack = 32.f;
+		Tug.HullHalf = FVector(138.f, 68.f, 34.f);
+		Tug.HullHeight = 70.f;
+		Tug.BarsAt = FVector(14.f, 0.f, 108.f);
+		Tug.Column = FVector(-0.5f, 0.f, 0.866f);
+		Tug.BarsLock = 95.f;
+		Tug.Seat = FVector(-42.f, 0.f, 96.f);
+		Tug.Reach = 270.f;
+		Tug.CameraHeight = 165.f;
+		Tug.CameraBack = 520.f;
+		Tug.Lean = 0.25f;
+		Tug.SoundPitch = 0.62f;
+		Tug.Toughness = 420.f;
+		Tug.BlastScale = 1.5f;
+		Tug.Heart = FVector(70.f, 0.f, 85.f);
+		Tug.Motion.TopSpeed = 980.f;
+		Tug.Motion.TopReverse = 380.f;
+		Tug.Motion.Pull = 620.f;
+		Tug.Motion.Brakes = 1500.f;
+		Tug.Motion.Grip = 9.f;
+		Tug.Motion.DriftGrip = 3.f;
+		Tug.Motion.TightestTurn = 260.f;
+		Tug.Motion.Cornering = 900.f;
+		T.Add(Tug);
+		return T;
+	}();
+	return Table[FMath::Clamp((int32)Kind, 0, Table.Num() - 1)];
+}
+
 static constexpr float LethalSpeed = 640.f;
 static constexpr float HarmlessSpeed = 260.f;
 static constexpr float AnswerFor = 4.f;
@@ -34,7 +71,7 @@ ABWQuad::ABWQuad()
 
 	Hull = CreateDefaultSubobject<UBoxComponent>(TEXT("Hull"));
 	RootComponent = Hull;
-	Hull->SetBoxExtent(FVector(HullHalf.X, HullHalf.Y, 1.f));
+	Hull->SetBoxExtent(FVector(80.f, 50.f, 1.f));
 	Hull->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
 	// The body blocks people and bullets. The bike's own movement uses the box above, tested by hand.
@@ -55,7 +92,6 @@ ABWQuad::ABWQuad()
 	Body->SetCanEverAffectNavigation(false);
 	Body->CanCharacterStepUpOn = ECB_No;
 	Bars = MakePart(TEXT("Bars"));
-	Bars->SetRelativeLocation(BarsAt);
 	for (int32 i = 0; i < 4; ++i) { Wheels.Add(MakePart(*FString::Printf(TEXT("Wheel%d"), i))); }
 
 	auto MakeSound = [this](const TCHAR* Name)
@@ -76,9 +112,6 @@ void ABWQuad::BeginPlay()
 	Super::BeginPlay();
 	if (const UBWAssets* Assets = UBWAssets::Get(this))
 	{
-		Body->SetStaticMesh(Assets->QuadBody);
-		Bars->SetStaticMesh(Assets->QuadBars);
-		for (int32 i = 0; i < 4; ++i) { Wheels[i]->SetStaticMesh(i < 2 ? Assets->QuadWheelFront : Assets->QuadWheelBack); }
 		Engine->SetSound(Assets->QuadEngine);
 		Skid->SetSound(Assets->QuadSkid);
 		Engine->AttenuationSettings = Assets->GetVehicleFalloff();
@@ -86,14 +119,26 @@ void ABWQuad::BeginPlay()
 	}
 }
 
-void ABWQuad::SetHome(const FTransform& Where, int32 PaintIndex)
+void ABWQuad::SetHome(const FTransform& Where, EBWRide InKind, int32 PaintIndex)
 {
 	Home = Where;
+	Kind = InKind;
+	const FBWRideSpec& Spec = GetSpec();
+	Motion = Spec.Motion;
+	Toughness = Spec.Toughness;
+	BlastScale = Spec.BlastScale;
+	Heart = Spec.Heart;
+	ReplaceAfter = 30.f;
+	Bars->SetRelativeLocation(Spec.BarsAt);
 	if (const UBWAssets* Assets = UBWAssets::Get(this))
 	{
+		const FBWRideAssets& Parts = Assets->Ride(Kind);
+		Body->SetStaticMesh(Parts.Body);
+		Bars->SetStaticMesh(Parts.Bars);
+		for (int32 i = 0; i < 4; ++i) { Wheels[i]->SetStaticMesh(i < 2 ? Parts.WheelFront : Parts.WheelBack); }
 		// The painted panels are the one slot named after the paint.
-		const int32 Slot = Body->GetMaterialIndex(TEXT("MI_QuadPaint"));
-		if (Slot != INDEX_NONE && Assets->QuadPaints.Num()) { Body->SetMaterial(Slot, Assets->QuadPaints[PaintIndex % Assets->QuadPaints.Num()]); }
+		const int32 Slot = Body->GetMaterialIndex(Kind == EBWRide::Tug ? TEXT("MI_TugPaint") : TEXT("MI_QuadPaint"));
+		if (Slot != INDEX_NONE && Parts.Paints.Num()) { Body->SetMaterial(Slot, Parts.Paints[PaintIndex % Parts.Paints.Num()]); }
 	}
 	GoHome();
 }
@@ -117,6 +162,32 @@ void ABWQuad::GoHome()
 	SetActorLocationAndRotation(FVector(Motion.X, Motion.Y, Motion.Z), FRotator(0.f, FMath::RadiansToDegrees(Motion.Yaw), 0.f), false, nullptr, ETeleportType::TeleportPhysics);
 }
 
+void ABWQuad::GetPanels(TArray<UStaticMeshComponent*>& Out) const
+{
+	Out.Add(Body);
+	Out.Add(Bars);
+	for (UStaticMeshComponent* Wheel : Wheels) { Out.Add(Wheel); }
+}
+
+void ABWQuad::OnBlown()
+{
+	// The rider is dealt with by the blast itself, a moment after this.
+	if (ABWCharacter* Rider = Driver.Get()) { Dismount(); if (Rider->IsAlive()) { Rider->LaunchCharacter(FVector(0.f, 0.f, 380.f), true, true); } }
+	Throttle = SteerInput = 0.f;
+	Motion.VX *= 0.4f;
+	Motion.VY *= 0.4f;
+	Motion.VZ = 420.f;		// it jumps
+	Motion.bAirborne = true;
+	bResting = false;
+}
+
+void ABWQuad::Restore()
+{
+	const bool bWas = IsWrecked();
+	Super::Restore();
+	if (bWas) { GoHome(); }
+}
+
 void ABWQuad::SetControls(float InThrottle, float InSteer, bool bInHandbrake)
 {
 	Throttle = FMath::Clamp(InThrottle, -1.f, 1.f);
@@ -129,8 +200,8 @@ void ABWQuad::SetControls(float InThrottle, float InSteer, bool bInHandbrake)
 
 bool ABWQuad::CanMount(const ABWCharacter* Who) const
 {
-	return Who && Who->IsAlive() && !Who->IsRiding() && !Driver.IsValid() && GetSpeed() < 450.f && FVector::Dist2D(Who->GetActorLocation(), GetActorLocation()) < ReachDistance
-		&& FMath::Abs(Who->GetActorLocation().Z - RiderHeight - GetActorLocation().Z) < 120.f;
+	return Who && Who->IsAlive() && !Who->IsRiding() && !Who->IsThrowing() && !Driver.IsValid() && !IsWrecked() && GetSpeed() < 450.f && FVector::Dist2D(Who->GetActorLocation(), GetActorLocation()) < GetSpec().Reach
+		&& FMath::Abs(Who->GetActorLocation().Z - 91.f - GetActorLocation().Z) < 120.f;
 }
 
 void ABWQuad::Mount(ABWCharacter* Who)
@@ -141,7 +212,7 @@ void ABWQuad::Mount(ABWCharacter* Who)
 	bResting = false;
 	Who->EnterQuad(this);
 	Who->AttachToComponent(Hull, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
-	Who->SetActorRelativeLocation(FVector(0.f, 0.f, RiderHeight));
+	Who->SetActorRelativeLocation(GetSpec().Seat);
 	Who->SetActorRelativeRotation(FRotator::ZeroRotator);
 	Revs = 0.f;
 	Engine->SetVolumeMultiplier(0.4f);
@@ -156,9 +227,11 @@ bool ABWQuad::FindExit(FVector& OutPlace) const
 	Params.AddIgnoredActor(Who);
 	const FCollisionObjectQueryParams Solid(ECC_TO_BITFIELD(ECC_WorldStatic) | ECC_TO_BITFIELD(ECC_WorldDynamic) | ECC_TO_BITFIELD(ECC_Vehicle) | ECC_TO_BITFIELD(ECC_Pawn));
 	const FCollisionShape Shape = FCollisionShape::MakeCapsule(36.f, 88.f);
-	const FVector Seat = GetActorLocation() + FVector(0.f, 0.f, RiderHeight + 20.f);
+	const FVector Seat = GetActorLocation() + FVector(0.f, 0.f, 111.f);
+	const float Wide = GetSpec().HullHalf.Y + 55.f;
+	const float Long = GetSpec().HullHalf.X + 68.f;
 	const FRotator Level(0.f, GetActorRotation().Yaw, 0.f);
-	for (const FVector& Way : { FVector(-10.f, -105.f, 0.f), FVector(-10.f, 105.f, 0.f), FVector(-155.f, 0.f, 0.f), FVector(160.f, 0.f, 0.f), FVector(-120.f, -100.f, 0.f), FVector(-120.f, 100.f, 0.f), FVector(0.f, 0.f, 75.f) })
+	for (const FVector& Way : { FVector(-10.f, -Wide, 0.f), FVector(-10.f, Wide, 0.f), FVector(-Long, 0.f, 0.f), FVector(Long, 0.f, 0.f), FVector(-Long * 0.8f, -Wide, 0.f), FVector(-Long * 0.8f, Wide, 0.f), FVector(0.f, 0.f, 75.f) })
 	{
 		const FVector Place = Seat + Level.RotateVector(Way);
 		FHitResult Hit;
@@ -198,6 +271,8 @@ float ABWQuad::ProbeGround(float Dt)
 {
 	// One trace per wheel. Their heights also give the bike its lean on slopes and kerbs.
 	const FRotator Level(0.f, FMath::RadiansToDegrees(Motion.Yaw), 0.f);
+	const FBWRideSpec& Spec = GetSpec();
+	const FVector2D (&WheelAt)[4] = Spec.WheelAt;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(BWQuadWheel), false, this);
 	if (Driver.IsValid()) { Params.AddIgnoredActor(Driver.Get()); }
 	const FCollisionObjectQueryParams Solid(ECC_TO_BITFIELD(ECC_WorldStatic) | ECC_TO_BITFIELD(ECC_WorldDynamic));
@@ -227,9 +302,9 @@ float ABWQuad::ProbeGround(float Dt)
 	}
 	else
 	{
-		const float Fast = Motion.Forward() / FBWQuadMotion::TopSpeed;
-		WantRoll += -Motion.Steer * Fast * 5.5f;					// leans out of the corner on its springs
-		WantPitch += FMath::Clamp(Throttle, -1.f, 1.f) * 1.8f * (1.f - FMath::Abs(Fast));
+		const float Fast = Motion.Forward() / Motion.TopSpeed;
+		WantRoll += -Motion.Steer * Fast * 5.5f * Spec.Lean;					// leans out of the corner on its springs
+		WantPitch += FMath::Clamp(Throttle, -1.f, 1.f) * 1.8f * Spec.Lean * (1.f - FMath::Abs(Fast));
 	}
 	Pitch = FMath::FInterpTo(Pitch, FMath::Clamp(WantPitch, -34.f, 34.f), Dt, Motion.bAirborne ? 3.f : 13.f);
 	Roll = FMath::FInterpTo(Roll, FMath::Clamp(WantRoll, -26.f, 26.f), Dt, Motion.bAirborne ? 2.f : 11.f);
@@ -242,7 +317,8 @@ void ABWQuad::MoveLevel(float Dt)
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(BWQuadMove), false, this);
 	if (Driver.IsValid()) { Params.AddIgnoredActor(Driver.Get()); }
 	const FCollisionObjectQueryParams Solid(ECC_TO_BITFIELD(ECC_WorldStatic) | ECC_TO_BITFIELD(ECC_WorldDynamic));
-	const FCollisionShape Shape = FCollisionShape::MakeBox(FVector3f(HullHalf));
+	const float HullHeight = GetSpec().HullHeight;
+	const FCollisionShape Shape = FCollisionShape::MakeBox(FVector3f(GetSpec().HullHalf));
 	FVector Left(Motion.VX * Dt, Motion.VY * Dt, 0.f);
 
 	for (int32 Try = 0; Try < 3 && Left.SizeSquared() > 0.0001; ++Try)
@@ -298,7 +374,7 @@ void ABWQuad::MoveLevel(float Dt)
 	// The edge of the map.
 	if (const ABWYard* Yard = ABWYard::Get(this))
 	{
-		const FVector2D Edge = Yard->HalfExtent - FVector2D(110.0, 110.0);
+		const FVector2D Edge = Yard->HalfExtent - FVector2D(GetSpec().HullHalf.X + 22.0, GetSpec().HullHalf.X + 22.0);
 		if (FMath::Abs(Motion.X) > Edge.X)
 		{
 			Motion.X = FMath::Clamp(Motion.X, -(float)Edge.X, (float)Edge.X);
@@ -332,6 +408,7 @@ void ABWQuad::Step(float Dt)
 void ABWQuad::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	TickFire(DeltaSeconds);
 	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
 	if (Mode && Mode->GetPhase() == EBWMatchPhase::Finished) { SetControls(0.f, 0.f, true); }
 
@@ -357,12 +434,13 @@ void ABWQuad::Tick(float DeltaSeconds)
 		if (ABWEffects* Effects = ABWEffects::Get(this))
 		{
 			const int32 Side = FMath::RandRange(2, 3);
+			const FVector2D (&WheelAt)[4] = GetSpec().WheelAt;
 			Effects->Dust(GetActorTransform().TransformPosition(FVector(WheelAt[Side].X - 18.0, WheelAt[Side].Y, 8.0)), 1.1f + Sliding * 0.002f);
 		}
 	}
 
 	// Left far from where it belongs with nobody about: put it back so there is always one to find.
-	if (!Driver.IsValid() && bResting && Now - LeftAt > 35.f && FVector::Dist2D(GetActorLocation(), Home.GetLocation()) > 600.f && Mode)
+	if (!Driver.IsValid() && !IsWrecked() && bResting && Now - LeftAt > 35.f && FVector::Dist2D(GetActorLocation(), Home.GetLocation()) > 600.f && Mode)
 	{
 		bool bNear = false;
 		for (const ABWCharacter* Who : Mode->GetFighters()) { bNear |= Who && Who->IsPlayerControlled() && FVector::Dist2D(Who->GetActorLocation(), GetActorLocation()) < 2500.f; }
@@ -379,10 +457,11 @@ void ABWQuad::ShoveQuads()
 		if (!Other || Other == this) { continue; }
 		const FVector2D Apart(Motion.X - Other->Motion.X, Motion.Y - Other->Motion.Y);
 		const float Distance = Apart.Size();
-		if (Distance > 165.f || Distance < 1.f || FMath::Abs(Motion.Z - Other->Motion.Z) > 90.f) { continue; }
+		const float Room = GetSpec().HullHalf.X * 0.5f + Other->GetSpec().HullHalf.X * 0.5f + 77.f;
+		if (Distance > Room || Distance < 1.f || FMath::Abs(Motion.Z - Other->Motion.Z) > 90.f) { continue; }
 		const FVector2D N = Apart / Distance;
 		const float Closing = -((Motion.VX - Other->Motion.VX) * N.X + (Motion.VY - Other->Motion.VY) * N.Y);
-		const float Overlap = (165.f - Distance) * 0.5f;
+		const float Overlap = (Room - Distance) * 0.5f;
 		Motion.X += N.X * Overlap;
 		Motion.Y += N.Y * Overlap;
 		if (Closing > 0.f)
@@ -411,6 +490,7 @@ void ABWQuad::RunPeopleOver()
 	ABWCharacter* Blame = Driver.IsValid() ? Driver.Get() : Now - LeftAt < AnswerFor ? LastDriver.Get() : nullptr;
 	const FVector Velocity = GetVelocity();
 	const FTransform Me = GetActorTransform();
+	const FVector& HullHalf = GetSpec().HullHalf;
 
 	// Copied, because running somebody over can change the list.
 	const TArray<TObjectPtr<ABWCharacter>> Everyone = Mode->GetFighters();
@@ -456,31 +536,31 @@ void ABWQuad::RunPeopleOver()
 
 void ABWQuad::UpdateWheels(float DeltaSeconds)
 {
-	WheelSpin = FMath::Fmod(WheelSpin + FMath::RadiansToDegrees(Motion.Forward() / WheelRadius) * DeltaSeconds, 360.f);
-	const float Lock = Motion.Steer * FMath::GetMappedRangeValueClamped(FVector2D(0.f, FBWQuadMotion::TopSpeed), FVector2D(28.f, 13.f), Motion.Speed());
+	const FBWRideSpec& Spec = GetSpec();
+	const FVector2D (&WheelAt)[4] = Spec.WheelAt;
+	WheelSpin = FMath::Fmod(WheelSpin + FMath::RadiansToDegrees(Motion.Forward() / Spec.WheelBack) * DeltaSeconds, 360.f);
+	const float Lock = Motion.Steer * FMath::GetMappedRangeValueClamped(FVector2D(0.f, Motion.TopSpeed), FVector2D(28.f, 13.f), Motion.Speed());
 	for (int32 i = 0; i < 4; ++i)
 	{
-		Wheels[i]->SetRelativeLocation(FVector(WheelAt[i].X, WheelAt[i].Y, WheelRadius + WheelDrop[i]));
+		Wheels[i]->SetRelativeLocation(FVector(WheelAt[i].X, WheelAt[i].Y, (i < 2 ? Spec.WheelFront : Spec.WheelBack) + WheelDrop[i]));
 		// Steer first, then roll about the axle. Left wheels are the same model turned round, so they roll the other way.
 		const bool bLeft = i % 2 == 0;
 		const FQuat Turn(FVector::UpVector, FMath::DegreesToRadians((i < 2 ? Lock : 0.f) + (bLeft ? 180.f : 0.f)));
 		const FQuat Spin(FVector::RightVector, FMath::DegreesToRadians(bLeft ? -WheelSpin : WheelSpin));
 		Wheels[i]->SetRelativeRotation(Turn * Spin);
 	}
-	// The column leans back 25 degrees, and the bars turn about it.
-	const FVector Column = FVector(-0.4226f, 0.f, 0.9063f);
-	Bars->SetRelativeRotation(FQuat(Column, FMath::DegreesToRadians(Motion.Steer * 24.f)));
+	Bars->SetRelativeRotation(FQuat(Spec.Column, FMath::DegreesToRadians(Motion.Steer * Spec.BarsLock)));
 }
 
 void ABWQuad::UpdateSound(float DeltaSeconds)
 {
 	if (!Driver.IsValid()) { return; }
-	const float Fast = FMath::Abs(Motion.Forward()) / FBWQuadMotion::TopSpeed;
+	const float Fast = FMath::Abs(Motion.Forward()) / Motion.TopSpeed;
 	// Three gears' worth of climbing and dropping.
 	const float Gear = FMath::Min(Fast * 3.f, 2.999f);
 	const float Wanted = 0.30f + 0.48f * FMath::Frac(Gear) + 0.10f * FMath::FloorToFloat(Gear) + (Motion.bAirborne ? 0.3f : 0.f) + 0.12f * FMath::Abs(Throttle);
 	Revs = FMath::FInterpTo(Revs, FMath::Min(Wanted, 1.f), DeltaSeconds, 7.f);
-	Engine->SetPitchMultiplier(FMath::Lerp(0.62f, 1.75f, Revs));
+	Engine->SetPitchMultiplier(FMath::Lerp(0.62f, 1.75f, Revs) * GetSpec().SoundPitch);
 	Engine->SetVolumeMultiplier(FMath::Lerp(0.38f, 0.85f, Revs) * (0.75f + 0.25f * FMath::Abs(Throttle)));
 
 	const float Slide = Motion.bAirborne ? 0.f : FMath::Clamp((FMath::Abs(Motion.Sideways()) - 120.f) / 400.f, 0.f, 1.f);

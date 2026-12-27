@@ -39,7 +39,7 @@ void UBWSoldierAnim::NativeUpdateAnimation(float DeltaSeconds)
 			Current.Sprint = W.Sprint;
 			Current.Crouch = W.Crouch;
 			Current.Reload = W.Reload;
-			Current.Ride = Assets->Ride;
+			Current.Throw = W.Throw;
 			bWeaponDirty = false;
 		}
 	}
@@ -49,6 +49,10 @@ void UBWSoldierAnim::NativeUpdateAnimation(float DeltaSeconds)
 
 	const ABWQuad* Quad = Owner->GetQuad();
 	Current.RideWeight = FMath::FInterpTo(Current.RideWeight, Quad ? 1.f : 0.f, DeltaSeconds, 11.f);
+	if (Quad)
+	{
+		if (const UBWAssets* Assets = UBWAssets::Get(this)) { Current.Ride = Assets->Ride(Quad->GetKind()).Pose; }
+	}
 	if (Quad) { Current.RidePhase = FMath::Clamp(Quad->GetSteer() * 0.5f + 0.5f, 0.f, 1.f); }
 
 	const FVector Velocity = Quad ? FVector::ZeroVector : Owner->GetVelocity();
@@ -102,6 +106,8 @@ void UBWSoldierAnim::NativeUpdateAnimation(float DeltaSeconds)
 		if (ReloadTime >= ReloadDuration) { ReloadDuration = 0.f; }
 	}
 	Current.ReloadWeight = FMath::FInterpTo(Current.ReloadWeight, ReloadTarget, DeltaSeconds, 12.f);
+	Current.ThrowWeight = FMath::FInterpTo(Current.ThrowWeight, Owner->IsThrowing() ? 1.f : 0.f, DeltaSeconds, 14.f);
+	if (Owner->IsThrowing()) { Current.ThrowPhase = Owner->GetThrowPhase(); }
 }
 
 void FBWSoldierAnimProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSeconds)
@@ -151,16 +157,19 @@ bool FBWSoldierAnimProxy::Evaluate(FPoseContext& Output)
 	const FCompactPoseBoneIndex Spine3 = Find(TEXT("spine_03"));
 	if (Pelvis.GetInt() == INDEX_NONE || Spine1.GetInt() == INDEX_NONE || Spine2.GetInt() == INDEX_NONE || Spine3.GetInt() == INDEX_NONE) { return true; }
 
-	// Reload plays over everything from the chest up.
-	if (State.Reload && State.ReloadWeight > 0.002f)
+	// Reloading and throwing play over everything from the chest up.
+	auto Over = [&](const UAnimSequence* Clip, float At, float Weight)
 	{
+		if (!Clip || Weight <= 0.002f) { return; }
 		FPoseContext Other(Output);
-		SamplePose(State.Reload, State.ReloadPhase * State.Reload->GetPlayLength() * 0.999f, Other);
+		SamplePose(Clip, FMath::Clamp(At, 0.f, 1.f) * Clip->GetPlayLength() * 0.999f, Other);
 		for (const FCompactPoseBoneIndex Bone : Pose.ForEachBoneIndex())
 		{
-			if (Bone != Spine3 && Bones.BoneIsChildOf(Bone, Spine3)) { Pose[Bone].BlendWith(Other.Pose[Bone], State.ReloadWeight); }
+			if (Bone != Spine3 && Bones.BoneIsChildOf(Bone, Spine3)) { Pose[Bone].BlendWith(Other.Pose[Bone], Weight); }
 		}
-	}
+	};
+	Over(State.Reload, State.ReloadPhase, State.ReloadWeight);
+	Over(State.Throw, State.ThrowPhase, State.ThrowWeight);
 
 	// The mesh faces +Y with Z up, so yaw is about Z and pitch is about X.
 	const FQuat RootQ = Pose[FCompactPoseBoneIndex(0)].GetRotation();

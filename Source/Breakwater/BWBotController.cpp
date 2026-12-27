@@ -1,5 +1,6 @@
 #include "BWBotController.h"
 #include "BWGameMode.h"
+#include "BWGrenade.h"
 #include "BWQuad.h"
 #include "BWYard.h"
 #include "Engine/World.h"
@@ -28,6 +29,9 @@ void ABWBotController::OnPossess(APawn* InPawn)
 	NextLook = Now + FMath::FRandRange(0.f, 0.12f);
 	NextThink = Now + FMath::FRandRange(0.f, 0.2f);
 	PauseUntil = 0.f;
+	FleeUntil = 0.f;
+	NoticedGrenade = -1.f;
+	NextGrenade = Now + FMath::FRandRange(4.f, 14.f);
 }
 
 // ---------------------------------------------------------------- senses
@@ -210,8 +214,7 @@ bool ABWBotController::FindFightingSpot(const FVector& Threat, FVector& OutPlace
 {
 	const UBWNavGrid* Grid = GetWorld()->GetSubsystem<UBWNavGrid>();
 	const FVector Me = Body->GetActorLocation();
-	const EBWWeapon Gun = Body->GetWeapon();
-	const float Preferred = Gun == EBWWeapon::SMG ? 700.f : Gun == EBWWeapon::Marksman ? 2600.f : 1500.f;
+	const float Preferred = Body->GetSpec().BotRange;
 	float Best = TNumericLimits<float>::Max();
 	bool bFound = false;
 	for (int32 i = 0; i < 8; ++i)
@@ -229,6 +232,89 @@ bool ABWBotController::FindFightingSpot(const FVector& Threat, FVector& OutPlace
 	return bFound;
 }
 
+bool ABWBotController::FleeGrenades()
+{
+	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
+	const UBWNavGrid* Grid = GetWorld()->GetSubsystem<UBWNavGrid>();
+	if (!Mode || !Grid) { return false; }
+	const float Now = GetWorld()->GetTimeSeconds();
+	const FVector Me = Body->GetActorLocation();
+	const ABWGrenade* Threat = nullptr;
+	for (const ABWGrenade* Grenade : Mode->GetGrenades())
+	{
+		if (!Grenade || (Grenade->GetThrower() && Grenade->GetThrower() != Body && !Body->IsEnemyOf(Grenade->GetThrower()))) { continue; }
+		const FVector At = Grenade->GetActorLocation();
+		if (FVector::Dist(At, Me) < 720.f && HasLine(Body->GetEyeLocation(), At + FVector(0.f, 0.f, 6.f))) { Threat = Grenade; }
+	}
+	if (!Threat)
+	{
+		NoticedGrenade = -1.f;
+		return Now < FleeUntil;
+	}
+	if (NoticedGrenade < 0.f) { NoticedGrenade = Now; }
+	if (Now - NoticedGrenade < Skill().ReactionTime * 1.6f || Now < FleeUntil) { return Now < FleeUntil; }
+
+	const FVector Bang = Threat->GetActorLocation();
+	FVector Best = Me;
+	float BestScore = -TNumericLimits<float>::Max();
+	for (int32 i = 0; i < 14; ++i)
+	{
+		FVector P;
+		if (!Grid->RandomNear(Me, 250.f, 950.f, P)) { continue; }
+		const bool bHidden = !HasLine(Bang + FVector(0.f, 0.f, 25.f), P + FVector(0.f, 0.f, 90.f));
+		const float Score = FMath::Min((float)FVector::Dist2D(P, Bang), 950.f) + (bHidden ? 700.f : 0.f) - 0.6f * FVector::Dist2D(P, Me);
+		if (Score > BestScore)
+		{
+			BestScore = Score;
+			Best = P;
+		}
+	}
+	GoTo(Best, true);
+	FleeUntil = Now + 1.8f;
+	return true;
+}
+
+bool ABWBotController::TryGrenade(const FSighting& Seen)
+{
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (Now < NextGrenade || Body->GetGrenades() <= 0 || Body->IsThrowing() || Body->IsReloading() || Body->IsProtected()) { return false; }
+	NextGrenade = Now + 1.2f;
+	const FVector Me = Body->GetActorLocation();
+	const float Distance = FVector::Dist2D(Me, Seen.LastPlace);
+	// Someone behind cover is what grenades are for. In the open a gun is quicker.
+	if (Distance < 750.f || Distance > 2400.f || FMath::FRand() > (Seen.bVisible ? 0.10f : 0.55f) * (0.6f + Skill().Aggression)) { return false; }
+	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
+	for (const ABWCharacter* Mate : Mode->GetFighters())
+	{
+		if (Mate && Mate != Body && Mate->IsAlive() && !Mate->IsEnemyOf(Body) && FVector::Dist(Mate->GetActorLocation(), Seen.LastPlace) < 500.f) { return false; }
+	}
+
+	const float Miss = 40.f + Skill().AimFloor * 90.f;
+	const FVector Target = Seen.LastPlace + FVector(FMath::FRandRange(-Miss, Miss), FMath::FRandRange(-Miss, Miss), -80.f);
+	const FVector From = Body->GetEyeLocation();
+	FVector Velocity;
+	if (!ABWGrenade::Aim(From, Target, FMath::Clamp(Distance * 0.55f + 620.f, 1000.f, ABWCharacter::ThrowSpeed), Velocity) && !ABWGrenade::Aim(From, Target, ABWCharacter::ThrowSpeed, Velocity)) { return false; }
+
+	// Follow the arc first: bouncing it off a wall straight back is embarrassing.
+	FVector At = From;
+	FVector V = Velocity;
+	for (int32 i = 0; i < 40; ++i)
+	{
+		const FVector Next = At + V * 0.07f;
+		if (!HasLine(At, Next))
+		{
+			if (FVector::Dist2D(At, Target) > 320.f) { return false; }
+			break;
+		}
+		V.Z -= ABWGrenade::Gravity * 0.07f;
+		At = Next;
+	}
+	Body->SetTrigger(false);
+	Body->ThrowGrenade(Velocity);
+	NextGrenade = Now + FMath::FRandRange(9.f, 22.f);
+	return true;
+}
+
 void ABWBotController::Think()
 {
 	const float Now = GetWorld()->GetTimeSeconds();
@@ -236,6 +322,7 @@ void ABWBotController::Think()
 	const ABWYard* Yard = ABWYard::Get(this);
 	if (!Grid || !Yard) { return; }
 	ChooseTarget();
+	if (FleeGrenades()) { return; }
 
 	const FSighting* Seen = Target.IsValid() ? FindSighting(Target.Get()) : nullptr;
 	const bool bVisible = Seen && Seen->bVisible;
@@ -251,6 +338,8 @@ void ABWBotController::Think()
 			return;
 		}
 	}
+
+	if (Seen && (Plan == EPlan::Fight || Plan == EPlan::Hunt) && Now - Seen->LastSeen < 3.5f && TryGrenade(*Seen)) { return; }
 
 	switch (Plan)
 	{
@@ -466,7 +555,7 @@ void ABWBotController::Steer(float DeltaSeconds)
 	}
 	Direction = Direction.GetSafeNormal2D();
 	DodgeQuads(Direction);
-	Body->SetWantsSprint(bPathSprint && !Body->IsReloading() && (!Target.IsValid() || Plan == EPlan::Retreat));
+	Body->SetWantsSprint(bPathSprint && !Body->IsReloading() && (!Target.IsValid() || Plan == EPlan::Retreat || Now < FleeUntil));
 	Body->AddMovementInput(Direction, 1.f);
 }
 
@@ -543,7 +632,7 @@ void ABWBotController::Shoot(float DeltaSeconds)
 {
 	const float Now = GetWorld()->GetTimeSeconds();
 	const FSighting* Seen = Target.IsValid() ? FindSighting(Target.Get()) : nullptr;
-	const bool bCanShoot = Seen && Seen->bVisible && !Body->IsReloading() && !Body->IsSprinting();
+	const bool bCanShoot = Seen && Seen->bVisible && !Body->IsReloading() && !Body->IsSprinting() && !Body->IsThrowing();
 	const FVector To = Seen ? Target->GetChestLocation() - Body->GetEyeLocation() : FVector::ForwardVector;
 	const float Distance = To.Size();
 	Body->SetAiming(bCanShoot && Distance > 550.f);
@@ -560,6 +649,11 @@ void ABWBotController::Shoot(float DeltaSeconds)
 	const bool bOnTarget = Off < Allowed;
 	OnTargetTime = bOnTarget ? OnTargetTime + DeltaSeconds : 0.f;
 
+	if (Body->GetSpec().Pellets > 1 && Distance > Body->GetSpec().RangeFar * 1.3f)
+	{
+		Body->SetTrigger(false);		// too far to bother; close in instead
+		return;
+	}
 	if (Body->GetSpec().bAutomatic)
 	{
 		if (Now < BurstEnd && Off < Allowed * 2.2f)
@@ -581,7 +675,7 @@ void ABWBotController::Shoot(float DeltaSeconds)
 		if (bOnTarget && OnTargetTime > 0.12f && Now >= NextTap)
 		{
 			Body->SetTrigger(true);
-			NextTap = Now + FMath::FRandRange(0.32f, 0.75f) + Skill().AimFloor * 0.12f;
+			NextTap = Now + FMath::Max(Body->GetSpec().SecondsPerShot(), Body->GetSpec().CycleTime) + FMath::FRandRange(0.18f, 0.6f) + Skill().AimFloor * 0.12f;
 		}
 	}
 }

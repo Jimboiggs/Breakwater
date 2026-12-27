@@ -30,6 +30,7 @@ private:
 	void PaintRadar(FBWDraw& D, const ABWPlayerController& Player) const;
 	void PaintFeed(FBWDraw& D, const ABWPlayerController& Player) const;
 	void PaintNames(FBWDraw& D, const ABWPlayerController& Player) const;
+	void PaintGrenades(FBWDraw& D, const ABWPlayerController& Player) const;
 	void PaintRiding(FBWDraw& D, const ABWPlayerController& Player) const;
 	void PaintDeath(FBWDraw& D, const ABWPlayerController& Player) const;
 

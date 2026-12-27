@@ -78,6 +78,10 @@ private:
 	void Aim(float DeltaSeconds);
 	void Shoot(float DeltaSeconds);
 	bool DodgeQuads(FVector& Direction);
+	/** Runs from a grenade it has noticed. */
+	bool FleeGrenades();
+	/** Throws one at someone who is hard to get at with a gun. */
+	bool TryGrenade(const FSighting& Seen);
 
 	UPROPERTY() TObjectPtr<ABWCharacter> Body;
 	TWeakObjectPtr<ABWCharacter> Target;
@@ -98,6 +102,9 @@ private:
 	float PlanStarted = 0.f;
 	float PauseUntil = 0.f;
 	float NoticedQuad = -1.f;
+	float NoticedGrenade = -1.f;
+	float FleeUntil = 0.f;
+	float NextGrenade = 0.f;
 
 	FVector2D AimOffset = FVector2D::ZeroVector;
 	FVector2D AimDrift = FVector2D::ZeroVector;

@@ -37,6 +37,8 @@ struct FBWSprite
 	float Opacity = 1.f;
 	float Roll = 0.f;
 	float RollSpeed = 0.f;
+	int32 Frames = 0;			// film strip to play over its life; 0 is a still
+	float FirstFrame = 0.f;
 };
 
 USTRUCT()
@@ -63,6 +65,7 @@ struct FBWCasing
 	float FloorZ = 0.f;
 	float Life = 0.f;
 	int32 Bounces = 0;
+	float Size = 1.f;
 };
 
 /** Pools every short-lived visual: muzzle flashes, smoke, sparks, tracers, brass and bullet holes. Nothing is spawned mid-fight. */
@@ -85,17 +88,31 @@ public:
 	void Dust(const FVector& Location, float Scale);
 	void ClearDecals();
 
+	/** Fireball, sparks, flying bits, smoke, light and a scorch mark. Scale 1 is a hand grenade. */
+	void Explosion(const FVector& At, float Scale);
+	void Flame(const FVector& At, float Scale);
+	void BlackSmoke(const FVector& At, float Scale);
+
 private:
 	FBWSprite& NextSprite(bool bAdditive);
+	FBWSprite& NextOf(TArray<FBWSprite>& Pool, int32& Index);
+	void TickBits(TArray<FBWCasing>& Pool, float DeltaSeconds);
 	void Launch(FBWSprite& Sprite, const FVector& Location, const FVector& Velocity, float Life, float SizeStart, float SizeEnd, float Opacity, const FLinearColor& Colour);
 
 	UPROPERTY() TArray<FBWSprite> Glows;
 	UPROPERTY() TArray<FBWSprite> Smokes;
+	UPROPERTY() TArray<FBWSprite> Booms;
+	UPROPERTY() TArray<FBWSprite> Flames;
 	UPROPERTY() TArray<FBWTracer> Tracers;
 	UPROPERTY() TArray<FBWCasing> Casings;
+	UPROPERTY() TArray<FBWCasing> Chunks;
 	UPROPERTY() TArray<TObjectPtr<UDecalComponent>> Holes;
+	UPROPERTY() TArray<TObjectPtr<UDecalComponent>> Scorches;
+	UPROPERTY() TArray<TObjectPtr<UPointLightComponent>> Blasts;
 	UPROPERTY() TArray<TObjectPtr<UPointLightComponent>> Lights;
 	TArray<float> LightAge;
+	TArray<float> BlastAge;
+	TArray<float> BlastPower;
 
 	int32 GlowIndex = 0;
 	int32 SmokeIndex = 0;
@@ -103,4 +120,9 @@ private:
 	int32 CasingIndex = 0;
 	int32 HoleIndex = 0;
 	int32 LightIndex = 0;
+	int32 BoomIndex = 0;
+	int32 FlameIndex = 0;
+	int32 ChunkIndex = 0;
+	int32 ScorchIndex = 0;
+	int32 BlastIndex = 0;
 };

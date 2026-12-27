@@ -27,6 +27,8 @@ public:
 	float GetCurrentFOV() const;
 	bool IsScopedIn() const { return GetSpec().bScoped && AimAlpha > 0.86f; }
 	float GetDamageFlash() const { return DamageFlash; }
+	/** Rattles the view. 1 is an explosion right next to you. */
+	void AddShake(float Amount) { Trauma = FMath::Min(1.f, Trauma + Amount); }
 
 protected:
 	virtual void GetShotView(FVector& OutOrigin, FRotator& OutRotation) const override;
@@ -35,6 +37,8 @@ protected:
 	virtual void OnShotFired() override;
 	virtual void OnWeaponChanged() override;
 	virtual void OnReloadStarted(bool bEmpty) override;
+	virtual void OnThrowStarted() override;
+	virtual void OnThrowEnded() override;
 	virtual void OnHealthChanged(float Delta, const FVector& From) override;
 	virtual void OnDied(ABWCharacter* Killer) override;
 	virtual void Landed(const FHitResult& Hit) override;
@@ -43,12 +47,15 @@ private:
 	void UpdateCamera(float DeltaSeconds);
 	void UpdateViewmodel(float DeltaSeconds);
 	void ShowOwnBody(bool bShow);
+	void RestArms();
 
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UCameraComponent> Camera;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<USkeletalMeshComponent> Arms;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> ViewGun;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> ViewMag;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> ViewLens;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> ViewAction;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> ViewGrenade;
 
 	float AimAlpha = 0.f;
 	float SprintAlpha = 0.f;
@@ -62,6 +69,9 @@ private:
 	float DamageFlash = 0.f;
 	float ReloadArmsUntil = 0.f;
 	bool bArmsReloading = false;
+	bool bArmsCycling = false;
+	bool bArmsThrowing = false;
+	float Trauma = 0.f;
 
 	FVector2D LookDelta = FVector2D::ZeroVector;
 	FVector2D Sway = FVector2D::ZeroVector;

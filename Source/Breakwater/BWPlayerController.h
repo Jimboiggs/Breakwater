@@ -54,6 +54,7 @@ struct FBWHudFeed
 	FString KilledBy;
 	EBWWeapon KilledWith = EBWWeapon::Carbine;
 	bool bKilledByHead = false;
+	bool bKilledBySelf = false;
 	EBWCause KilledCause = EBWCause::Bullet;
 	EBWCause LastKillCause = EBWCause::Bullet;
 	bool bDead = false;
@@ -81,6 +82,7 @@ public:
 	void OnKilledBy(ABWCharacter* Killer, ABWCharacter* Body);
 	void OnGunfire(ABWCharacter* Source, bool bSuppressed);
 	void OnHurt(const FVector& From);
+	void OnBlast(const FVector& At, float Scale);
 	void Rumble(float Strength, float Seconds);
 
 	// ---- Menu actions
@@ -111,12 +113,14 @@ private:
 	void OnJump();
 	void OnCrouch();
 	void OnReload();
+	void OnGrenade(const FInputActionValue& Value);
 	void OnInteract();
 	void DriveQuad(float DeltaTime);
 	void OnNextWeapon();
 	void OnPickWeapon(int32 Slot);
 	void OnScoreboard(const FInputActionValue& Value);
 	void SwitchWeapon(EBWWeapon Weapon);
+	void ApplyLoadout();
 	void ApplyLook(float Yaw, float Pitch);
 	float AimAssistScale(FVector2D& OutPull, float DeltaTime);
 	void ShowMenu(int32 Page);
@@ -138,6 +142,7 @@ private:
 	UPROPERTY() TObjectPtr<UInputAction> CrouchAction;
 	UPROPERTY() TObjectPtr<UInputAction> ReloadAction;
 	UPROPERTY() TObjectPtr<UInputAction> InteractAction;
+	UPROPERTY() TObjectPtr<UInputAction> GrenadeAction;
 	UPROPERTY() TObjectPtr<UInputAction> NextAction;
 	UPROPERTY() TArray<TObjectPtr<UInputAction>> PickActions;
 	UPROPERTY() TObjectPtr<UInputAction> ScoreAction;

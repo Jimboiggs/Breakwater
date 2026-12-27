@@ -1,5 +1,6 @@
 #include "BWEffects.h"
 #include "BWAssets.h"
+#include "BWSettings.h"
 #include "Breakwater.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/DecalComponent.h"
@@ -12,7 +13,13 @@
 #include "Materials/MaterialInstanceDynamic.h"
 
 static constexpr int32 GlowCount = 72;
-static constexpr int32 SmokeCount = 64;
+static constexpr int32 SmokeCount = 150;
+static constexpr int32 BoomCount = 22;
+static constexpr int32 FlameCount = 48;
+static constexpr int32 ChunkCount = 40;
+static constexpr int32 ScorchCount = 14;
+static constexpr int32 BlastCount = 3;
+static constexpr int32 FilmFrames = 64;			// both film strips are eight by eight
 static constexpr int32 TracerCount = 32;
 static constexpr int32 CasingCount = 28;
 static constexpr int32 HoleCount = 80;
@@ -76,11 +83,15 @@ void ABWEffects::BeginPlay()
 	};
 	MakeSprites(Glows, GlowCount, Assets->FlashMaterial);
 	MakeSprites(Smokes, SmokeCount, Assets->SmokeMaterial);
+	MakeSprites(Booms, BoomCount, Assets->BoomMaterial);
+	MakeSprites(Flames, FlameCount, Assets->FlameMaterial);
 
 	Tracers.SetNum(TracerCount);
 	for (FBWTracer& T : Tracers) { T.Mesh = MakeMesh(Assets->FxTracer, Assets->TracerMaterial); }
 	Casings.SetNum(CasingCount);
 	for (FBWCasing& C : Casings) { C.Mesh = MakeMesh(Assets->FxCasing, nullptr); }
+	Chunks.SetNum(ChunkCount);
+	for (FBWCasing& C : Chunks) { C.Mesh = MakeMesh(Assets->FxChunk, nullptr); }
 
 	for (int32 i = 0; i < HoleCount && Assets->BulletHoleMaterial; ++i)
 	{
@@ -94,6 +105,35 @@ void ABWEffects::BeginPlay()
 		D->SetUsingAbsoluteRotation(true);
 		D->RegisterComponent();
 		Holes.Add(D);
+	}
+	for (int32 i = 0; i < ScorchCount && Assets->ScorchMaterial; ++i)
+	{
+		UDecalComponent* D = NewObject<UDecalComponent>(this);
+		D->SetDecalMaterial(Assets->ScorchMaterial);
+		D->DecalSize = FVector(40.f, 200.f, 200.f);
+		D->SetVisibility(false);
+		D->SetupAttachment(RootComponent);
+		D->SetUsingAbsoluteLocation(true);
+		D->SetUsingAbsoluteRotation(true);
+		D->RegisterComponent();
+		Scorches.Add(D);
+	}
+	for (int32 i = 0; i < BlastCount; ++i)
+	{
+		UPointLightComponent* L = NewObject<UPointLightComponent>(this);
+		L->SetMobility(EComponentMobility::Movable);
+		L->SetIntensityUnits(ELightUnits::Candelas);
+		L->SetLightColor(FLinearColor(1.f, 0.55f, 0.22f));
+		L->SetAttenuationRadius(3000.f);
+		L->SetSourceRadius(60.f);
+		L->SetCastShadows(true);
+		L->SetVisibility(false);
+		L->SetupAttachment(RootComponent);
+		L->SetUsingAbsoluteLocation(true);
+		L->RegisterComponent();
+		Blasts.Add(L);
+		BlastAge.Add(10.f);
+		BlastPower.Add(0.f);
 	}
 	for (int32 i = 0; i < LightCount; ++i)
 	{
@@ -112,12 +152,15 @@ void ABWEffects::BeginPlay()
 	}
 }
 
-FBWSprite& ABWEffects::NextSprite(bool bAdditive)
+FBWSprite& ABWEffects::NextOf(TArray<FBWSprite>& Pool, int32& Index)
 {
-	TArray<FBWSprite>& Pool = bAdditive ? Glows : Smokes;
-	int32& Index = bAdditive ? GlowIndex : SmokeIndex;
 	Index = (Index + 1) % Pool.Num();
 	return Pool[Index];
+}
+
+FBWSprite& ABWEffects::NextSprite(bool bAdditive)
+{
+	return bAdditive ? NextOf(Glows, GlowIndex) : NextOf(Smokes, SmokeIndex);
 }
 
 void ABWEffects::Launch(FBWSprite& S, const FVector& Location, const FVector& Velocity, float Life, float SizeStart, float SizeEnd, float Opacity, const FLinearColor& Colour)
@@ -133,6 +176,7 @@ void ABWEffects::Launch(FBWSprite& S, const FVector& Location, const FVector& Ve
 	S.Gravity = 0.f;
 	S.Roll = FMath::FRandRange(0.f, 360.f);
 	S.RollSpeed = FMath::FRandRange(-40.f, 40.f);
+	S.Frames = 0;
 	if (S.Material)
 	{
 		S.Material->SetVectorParameterValue(TEXT("Colour"), Colour);
@@ -254,9 +298,148 @@ void ABWEffects::Dust(const FVector& Location, float Scale)
 	}
 }
 
+void ABWEffects::Explosion(const FVector& At, float Scale)
+{
+	if (!Glows.Num() || !Smokes.Num() || !Booms.Num()) { return; }
+	const float Rich = UBWSettings::Get() ? UBWSettings::Get()->GetEffectsDetail() : 1.f;
+	const FVector Middle = At + FVector(0.f, 0.f, 45.f * Scale);
+
+	// The flash, over in a blink.
+	Launch(NextSprite(true), Middle, FVector::ZeroVector, 0.10f, 260.f * Scale, 420.f * Scale, 1.f, FLinearColor(1.f, 0.74f, 0.42f) * 60.f);
+
+	// Rolling fire and smoke, filmed from a fluid simulation.
+	const int32 Balls = Scale > 1.2f ? 4 : 2;
+	for (int32 i = 0; i < Balls; ++i)
+	{
+		FBWSprite& S = NextOf(Booms, BoomIndex);
+		const FVector Off = i == 0 ? FVector::ZeroVector : FVector(FMath::FRandRange(-90.f, 90.f), FMath::FRandRange(-90.f, 90.f), FMath::FRandRange(0.f, 70.f)) * Scale;
+		const float Size = (i == 0 ? 640.f : FMath::FRandRange(380.f, 520.f)) * Scale;
+		Launch(S, Middle + Off + FVector(0.f, 0.f, Size * 0.14f), FVector(0.f, 0.f, 70.f * Scale), FMath::FRandRange(1.5f, 1.9f) * FMath::Sqrt(Scale), Size * 0.72f, Size, 1.f, FLinearColor::White);
+		S.Frames = FilmFrames;
+		S.Roll = FMath::FRandRange(-22.f, 22.f);
+		S.RollSpeed = FMath::FRandRange(-5.f, 5.f);
+		S.Drag = 1.6f;
+	}
+
+	// Sparks thrown clear.
+	for (int32 i = 0; i < FMath::RoundToInt(22.f * Rich); ++i)
+	{
+		FBWSprite& S = NextSprite(true);
+		const FVector Dir = (FMath::VRand() + FVector(0.f, 0.f, 0.65f)).GetSafeNormal();
+		Launch(S, Middle, Dir * FMath::FRandRange(700.f, 2100.f) * FMath::Sqrt(Scale), FMath::FRandRange(0.35f, 0.95f), 4.2f, 1.2f, 1.f, FLinearColor(1.f, 0.50f, 0.16f) * 30.f);
+		S.Gravity = 980.f;
+		S.Drag = 1.3f;
+	}
+
+	// Dust driven out along the ground, then a haze that hangs about.
+	const int32 Puffs = FMath::RoundToInt(12.f * Rich);
+	for (int32 i = 0; i < Puffs; ++i)
+	{
+		const float A = UE_TWO_PI * i / Puffs + FMath::FRandRange(-0.2f, 0.2f);
+		FBWSprite& S = NextSprite(false);
+		Launch(S, At + FVector(0.f, 0.f, 18.f), FVector(FMath::Cos(A), FMath::Sin(A), 0.12f) * FMath::FRandRange(700.f, 1100.f) * Scale, FMath::FRandRange(1.1f, 1.9f), 50.f * Scale, 260.f * Scale, 0.36f, FLinearColor(0.42f, 0.38f, 0.33f));
+		S.Drag = 3.6f;
+	}
+	for (int32 i = 0; i < FMath::RoundToInt(6.f * Rich); ++i)
+	{
+		FBWSprite& S = NextSprite(false);
+		Launch(S, Middle + FMath::VRand() * 80.f * Scale, FVector(FMath::FRandRange(-40.f, 40.f), FMath::FRandRange(-40.f, 40.f), FMath::FRandRange(60.f, 150.f)), FMath::FRandRange(3.f, 4.6f), 140.f * Scale, 420.f * Scale, 0.30f, FLinearColor(0.10f, 0.095f, 0.09f));
+		S.Drag = 0.8f;
+		S.RollSpeed = FMath::FRandRange(-12.f, 12.f);
+	}
+
+	// Bits that bounce.
+	FHitResult Floor;
+	const bool bFloor = GetWorld()->LineTraceSingleByChannel(Floor, At + FVector(0.f, 0.f, 60.f), At - FVector(0.f, 0.f, 300.f), ECC_Visibility);
+	for (int32 i = 0; i < FMath::RoundToInt((Scale > 1.2f ? 18.f : 10.f) * Rich) && Chunks.Num(); ++i)
+	{
+		ChunkIndex = (ChunkIndex + 1) % Chunks.Num();
+		FBWCasing& C = Chunks[ChunkIndex];
+		C.Velocity = (FMath::VRand() * FVector(1.f, 1.f, 0.5f) + FVector(0.f, 0.f, 0.75f)).GetSafeNormal() * FMath::FRandRange(450.f, 1150.f) * FMath::Sqrt(Scale);
+		C.Spin = FRotator(FMath::FRandRange(-700.f, 700.f), FMath::FRandRange(-700.f, 700.f), FMath::FRandRange(-700.f, 700.f));
+		C.Life = FMath::FRandRange(3.5f, 6.f);
+		C.Bounces = 0;
+		C.Size = FMath::FRandRange(0.35f, 1.1f) * Scale;
+		C.FloorZ = (bFloor ? Floor.ImpactPoint.Z : At.Z) + 1.5f;
+		C.Mesh->SetWorldScale3D(FVector(C.Size));
+		C.Mesh->SetWorldLocationAndRotation(Middle, FMath::VRand().Rotation());
+		C.Mesh->SetVisibility(true);
+	}
+
+	if (bFloor && Scorches.Num())
+	{
+		ScorchIndex = (ScorchIndex + 1) % Scorches.Num();
+		UDecalComponent* D = Scorches[ScorchIndex];
+		FRotator Rotation = (-Floor.ImpactNormal).Rotation();
+		Rotation.Roll = FMath::FRandRange(0.f, 360.f);
+		const float Size = 210.f * Scale * FMath::FRandRange(0.9f, 1.15f);
+		D->DecalSize = FVector(45.f, Size, Size);
+		D->SetWorldLocationAndRotation(Floor.ImpactPoint, Rotation);
+		D->SetVisibility(true);
+		D->MarkRenderStateDirty();
+	}
+	if (Blasts.Num())
+	{
+		BlastIndex = (BlastIndex + 1) % Blasts.Num();
+		Blasts[BlastIndex]->SetWorldLocation(Middle + FVector(0.f, 0.f, 60.f));
+		Blasts[BlastIndex]->SetCastShadows(Rich > 0.9f);
+		Blasts[BlastIndex]->SetVisibility(true);
+		BlastAge[BlastIndex] = 0.f;
+		BlastPower[BlastIndex] = 420.f * Scale;
+	}
+}
+
+void ABWEffects::Flame(const FVector& At, float Scale)
+{
+	if (!Flames.Num()) { return; }
+	FBWSprite& S = NextOf(Flames, FlameIndex);
+	const float Size = FMath::FRandRange(120.f, 190.f) * Scale;
+	Launch(S, At + FVector(0.f, 0.f, Size * 0.3f), FVector(0.f, 0.f, 65.f), 0.75f, Size * 0.75f, Size, 1.f, FLinearColor::White);
+	S.Frames = 26;
+	S.FirstFrame = (float)FMath::RandHelper(FilmFrames);
+	S.Roll = FMath::FRandRange(-8.f, 8.f);
+	S.RollSpeed = 0.f;
+	S.Drag = 0.4f;
+}
+
+void ABWEffects::BlackSmoke(const FVector& At, float Scale)
+{
+	if (!Smokes.Num()) { return; }
+	FBWSprite& S = NextSprite(false);
+	Launch(S, At + FMath::VRand() * 25.f, FVector(FMath::FRandRange(-20.f, 45.f), FMath::FRandRange(-20.f, 30.f), FMath::FRandRange(170.f, 240.f)), FMath::FRandRange(2.8f, 4.f), 70.f * Scale, 380.f * Scale, 0.55f, FLinearColor(0.028f, 0.027f, 0.026f));
+	S.Drag = 0.35f;
+	S.RollSpeed = FMath::FRandRange(-22.f, 22.f);
+}
+
 void ABWEffects::ClearDecals()
 {
+	for (UDecalComponent* D : Scorches) { D->SetVisibility(false); }
 	for (UDecalComponent* D : Holes) { D->SetVisibility(false); }
+}
+
+void ABWEffects::TickBits(TArray<FBWCasing>& Pool, float DeltaSeconds)
+{
+	for (FBWCasing& C : Pool)
+	{
+		if (C.Life <= 0.f) { continue; }
+		C.Life -= DeltaSeconds;
+		if (C.Life <= 0.f)
+		{
+			C.Mesh->SetVisibility(false);
+			continue;
+		}
+		if (C.Bounces > 3) { continue; }
+		C.Velocity.Z -= 980.f * DeltaSeconds;
+		FVector At = C.Mesh->GetComponentLocation() + C.Velocity * DeltaSeconds;
+		if (At.Z < C.FloorZ && C.Velocity.Z < 0.f)
+		{
+			At.Z = C.FloorZ;
+			C.Velocity *= FVector(0.5f, 0.5f, -0.35f);
+			C.Spin *= 0.5f;
+			++C.Bounces;
+		}
+		C.Mesh->SetWorldLocationAndRotation(At, C.Mesh->GetComponentQuat() * (C.Spin * DeltaSeconds).Quaternion());
+	}
 }
 
 void ABWEffects::Tick(float DeltaSeconds)
@@ -287,12 +470,21 @@ void ABWEffects::Tick(float DeltaSeconds)
 			// The quad's face looks down +X; its mesh is 1 cm across.
 			FQuat Face = (Eye - S.Location).ToOrientationQuat() * FQuat(FVector::ForwardVector, FMath::DegreesToRadians(S.Roll));
 			S.Mesh->SetWorldTransform(FTransform(Face, S.Location, FVector(1.f, Size, Size)));
-			if (S.Material) { S.Material->SetScalarParameterValue(TEXT("Opacity"), S.Opacity * FMath::Square(1.f - T)); }
+			if (S.Material)
+			{
+				// Film strips fade by themselves, apart from flames, which are cut out of a longer film.
+				const bool bFilm = S.Frames > 0;
+				const bool bCut = bFilm && S.Frames < FilmFrames;
+				S.Material->SetScalarParameterValue(TEXT("Opacity"), S.Opacity * (bCut ? FMath::Sin(T * UE_PI) : bFilm ? FMath::Clamp((1.f - T) * 6.f, 0.f, 1.f) : FMath::Square(1.f - T)));
+				if (bFilm) { S.Material->SetScalarParameterValue(TEXT("Frame"), FMath::Fmod(S.FirstFrame + T * (bCut ? S.Frames : FilmFrames - 1.01f), (float)FilmFrames)); }
+			}
 			S.Mesh->SetVisibility(true);
 		}
 	};
 	TickPool(Glows);
 	TickPool(Smokes);
+	TickPool(Booms);
+	TickPool(Flames);
 
 	for (FBWTracer& T : Tracers)
 	{
@@ -312,28 +504,17 @@ void ABWEffects::Tick(float DeltaSeconds)
 		T.Mesh->SetVisibility(true);
 	}
 
-	for (FBWCasing& C : Casings)
-	{
-		if (C.Life <= 0.f) { continue; }
-		C.Life -= DeltaSeconds;
-		if (C.Life <= 0.f)
-		{
-			C.Mesh->SetVisibility(false);
-			continue;
-		}
-		if (C.Bounces > 3) { continue; }
-		C.Velocity.Z -= 980.f * DeltaSeconds;
-		FVector At = C.Mesh->GetComponentLocation() + C.Velocity * DeltaSeconds;
-		if (At.Z < C.FloorZ && C.Velocity.Z < 0.f)
-		{
-			At.Z = C.FloorZ;
-			C.Velocity *= FVector(0.5f, 0.5f, -0.35f);
-			C.Spin *= 0.5f;
-			++C.Bounces;
-		}
-		C.Mesh->SetWorldLocationAndRotation(At, C.Mesh->GetComponentQuat() * (C.Spin * DeltaSeconds).Quaternion());
-	}
+	TickBits(Casings, DeltaSeconds);
+	TickBits(Chunks, DeltaSeconds);
 
+	for (int32 i = 0; i < Blasts.Num(); ++i)
+	{
+		if (!Blasts[i]->IsVisible()) { continue; }
+		BlastAge[i] += DeltaSeconds;
+		const float Glow = FMath::Exp(-BlastAge[i] * 7.5f);
+		if (Glow < 0.02f) { Blasts[i]->SetVisibility(false); }
+		else { Blasts[i]->SetIntensity(BlastPower[i] * Glow); }
+	}
 	for (int32 i = 0; i < Lights.Num(); ++i)
 	{
 		LightAge[i] += DeltaSeconds;

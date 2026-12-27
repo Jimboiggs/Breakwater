@@ -17,6 +17,7 @@ struct FBWSoldierState
 	const UAnimSequence* Sprint = nullptr;
 	const UAnimSequence* Crouch = nullptr;
 	const UAnimSequence* Reload = nullptr;
+	const UAnimSequence* Throw = nullptr;
 	const UAnimSequence* Ride = nullptr;		// steering full left at the start, full right at the end
 
 	float WalkWeight = 0.f;
@@ -25,6 +26,8 @@ struct FBWSoldierState
 	float CrouchWeight = 0.f;
 	float ReloadWeight = 0.f;
 	float ReloadPhase = 0.f;
+	float ThrowWeight = 0.f;
+	float ThrowPhase = 0.f;
 	float RideWeight = 0.f;
 	float RidePhase = 0.5f;
 	float StridePhase = 0.f;		// 0..1, shared by walk, run and sprint so the feet stay in step

@@ -49,6 +49,10 @@ void UBWAssets::Initialize(FSubsystemCollectionBase& Collection)
 		W.Magazine = Load<UStaticMesh>(AssetPath(TEXT("Weapons"), TEXT("SM_") + Name + TEXT("Mag")));
 		W.Lens = Load<UStaticMesh>(AssetPath(TEXT("Weapons"), TEXT("SM_") + Name + TEXT("Lens")));
 		W.ArmsIdle = Load<UAnimSequence>(AssetPath(TEXT("Animation"), TEXT("A_FP_") + Name + TEXT("_Idle")));
+		W.ArmsThrow = Load<UAnimSequence>(AssetPath(TEXT("Animation"), TEXT("A_FP_") + Name + TEXT("_Throw")));
+		W.Throw = Load<UAnimSequence>(AssetPath(TEXT("Animation"), TEXT("A_TP_") + Name + TEXT("_Throw")));
+		if (FBWData::Weapon((EBWWeapon)i).Action != EBWAction::None) { W.Action = Load<UStaticMesh>(AssetPath(TEXT("Weapons"), TEXT("SM_") + Name + TEXT("Slide"))); }
+		if (FBWData::Weapon((EBWWeapon)i).CycleTime > 0.f) { W.ArmsCycle = Load<UAnimSequence>(AssetPath(TEXT("Animation"), TEXT("A_FP_") + Name + TEXT("_Cycle"))); }
 		W.ArmsReload = Load<UAnimSequence>(AssetPath(TEXT("Animation"), TEXT("A_FP_") + Name + TEXT("_Reload")));
 		W.ArmsReloadEmpty = Load<UAnimSequence>(AssetPath(TEXT("Animation"), TEXT("A_FP_") + Name + TEXT("_ReloadEmpty")));
 		W.Idle = Load<UAnimSequence>(AssetPath(TEXT("Animation"), TEXT("A_TP_") + Name + TEXT("_Idle")));
@@ -94,23 +98,46 @@ void UBWAssets::Initialize(FSubsystemCollectionBase& Collection)
 	CountdownBeep = Sound(TEXT("S_Beep"));
 	MatchEnd = Sound(TEXT("S_MatchEnd"));
 
-	QuadBody = Load<UStaticMesh>(AssetPath(TEXT("Vehicles"), TEXT("SM_QuadBody")));
-	QuadBars = Load<UStaticMesh>(AssetPath(TEXT("Vehicles"), TEXT("SM_QuadBars")));
-	QuadWheelFront = Load<UStaticMesh>(AssetPath(TEXT("Vehicles"), TEXT("SM_QuadWheelF")));
-	QuadWheelBack = Load<UStaticMesh>(AssetPath(TEXT("Vehicles"), TEXT("SM_QuadWheelR")));
-	for (int32 i = 0; i < 4; ++i)
+	const TCHAR* RideNames[] = { TEXT("Quad"), TEXT("Tug") };
+	const TCHAR* RidePoses[] = { TEXT("A_TP_Ride"), TEXT("A_TP_Drive") };
+	const int32 RidePaints[] = { 4, 3 };
+	for (int32 Kind = 0; Kind < (int32)EBWRide::Count; ++Kind)
 	{
-		if (UMaterialInterface* Paint = Load<UMaterialInterface>(AssetPath(TEXT("Materials"), FString::Printf(TEXT("MI_QuadPaint_%d"), i)))) { QuadPaints.Add(Paint); }
+		const FString Name = RideNames[Kind];
+		FBWRideAssets& R = Rides.AddDefaulted_GetRef();
+		R.Body = Load<UStaticMesh>(AssetPath(TEXT("Vehicles"), TEXT("SM_") + Name + TEXT("Body")));
+		R.Bars = Load<UStaticMesh>(AssetPath(TEXT("Vehicles"), TEXT("SM_") + Name + TEXT("Bars")));
+		R.WheelFront = Load<UStaticMesh>(AssetPath(TEXT("Vehicles"), TEXT("SM_") + Name + TEXT("WheelF")));
+		R.WheelBack = Load<UStaticMesh>(AssetPath(TEXT("Vehicles"), TEXT("SM_") + Name + TEXT("WheelR")));
+		R.Pose = Load<UAnimSequence>(AssetPath(TEXT("Animation"), RidePoses[Kind]));
+		for (int32 i = 0; i < RidePaints[Kind]; ++i)
+		{
+			if (UMaterialInterface* Paint = Load<UMaterialInterface>(AssetPath(TEXT("Materials"), FString::Printf(TEXT("MI_%sPaint_%d"), *Name, i)))) { R.Paints.Add(Paint); }
+		}
 	}
-	Ride = Load<UAnimSequence>(AssetPath(TEXT("Animation"), TEXT("A_TP_Ride")));
 	QuadEngine = Sound(TEXT("S_QuadEngine"));
 	QuadSkid = Sound(TEXT("S_QuadSkid"));
 	QuadStart = Sound(TEXT("S_QuadStart"));
 	QuadHit = Sound(TEXT("S_QuadHit"));
 
+	Grenade = Load<UStaticMesh>(AssetPath(TEXT("Weapons"), TEXT("SM_Grenade")));
+	LoadSet(Explosions, TEXT("S_Explosion"), 3);
+	LoadSet(GrenadeBounce, TEXT("S_GrenadeBounce"), 3);
+	ExplosionFar = Sound(TEXT("S_ExplosionFar"));
+	GrenadePin = Sound(TEXT("S_GrenadePin"));
+	GrenadeThrow = Sound(TEXT("S_GrenadeThrow"));
+	FireLoop = Sound(TEXT("S_FireLoop"));
+	BoltBack = Sound(TEXT("S_BoltBack"));
+	BoltForward = Sound(TEXT("S_BoltForward"));
+	BurntMaterial = Load<UMaterialInterface>(AssetPath(TEXT("Materials"), TEXT("MI_Burnt")));
+
 	FxQuad = Load<UStaticMesh>(AssetPath(TEXT("Effects"), TEXT("SM_FxQuad")));
 	FxTracer = Load<UStaticMesh>(AssetPath(TEXT("Effects"), TEXT("SM_FxTracer")));
 	FxCasing = Load<UStaticMesh>(AssetPath(TEXT("Effects"), TEXT("SM_Casing")));
+	FxChunk = Load<UStaticMesh>(AssetPath(TEXT("Effects"), TEXT("SM_FxChunk")));
+	BoomMaterial = Load<UMaterialInterface>(AssetPath(TEXT("Materials"), TEXT("MI_FxBoom")));
+	FlameMaterial = Load<UMaterialInterface>(AssetPath(TEXT("Materials"), TEXT("MI_FxFire")));
+	ScorchMaterial = Load<UMaterialInterface>(AssetPath(TEXT("Materials"), TEXT("M_Scorch")));
 	FlashMaterial = Load<UMaterialInterface>(AssetPath(TEXT("Materials"), TEXT("M_FxFlash")));
 	SmokeMaterial = Load<UMaterialInterface>(AssetPath(TEXT("Materials"), TEXT("M_FxSmoke")));
 	TracerMaterial = Load<UMaterialInterface>(AssetPath(TEXT("Materials"), TEXT("M_FxTracer")));

@@ -11,6 +11,7 @@ enum class EBWMenuPage : uint8
 	Main,
 	Match,
 	Settings,
+	Graphics,
 	Controls,
 	Pause,
 	Results,
@@ -56,8 +57,9 @@ private:
 	void Adjust(int32 Direction);
 	void Click(bool bSelect) const;
 	int32 ItemAt(const FGeometry& Geometry, const FVector2D& ScreenPosition) const;
-	float RowHeight() const { return Page == EBWMenuPage::Settings ? 46.f : 55.f; }
-	float ListTop() const { return Page == EBWMenuPage::Results ? 800.f : Page == EBWMenuPage::Settings ? 236.f : 380.f; }
+	bool IsFront() const { return Page == EBWMenuPage::Main || Page == EBWMenuPage::Match; }
+	float RowHeight() const { return Page == EBWMenuPage::Graphics ? 39.f : Page == EBWMenuPage::Settings ? 46.f : IsFront() ? 47.f : 55.f; }
+	float ListTop() const { return Page == EBWMenuPage::Results ? 800.f : Page == EBWMenuPage::Graphics ? 206.f : Page == EBWMenuPage::Settings ? 236.f : IsFront() ? 368.f : 380.f; }
 	void PaintControls(FBWDraw& D) const;
 	void PaintMapCard(FBWDraw& D, const ABWPlayerController& Player) const;
 	void LoadPictures();

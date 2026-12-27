@@ -6,16 +6,16 @@
  */
 struct FBWQuadMotion
 {
-	// ---- Tuning
-	static constexpr float TopSpeed = 1450.f;		// about 52 km/h
-	static constexpr float TopReverse = 430.f;
-	static constexpr float Pull = 1050.f;			// acceleration from rest
-	static constexpr float Brakes = 2100.f;
-	static constexpr float Grip = 7.f;				// how fast sideways sliding dies away
-	static constexpr float DriftGrip = 1.7f;		// the same with the handbrake on
-	static constexpr float TightestTurn = 230.f;	// radius at walking pace
-	static constexpr float Cornering = 1500.f;		// sideways acceleration the tyres hold
-	static constexpr float Gravity = 1250.f;
+	// ---- Tuning. These are a quad bike's numbers; other vehicles overwrite them.
+	float TopSpeed = 1450.f;		// about 52 km/h
+	float TopReverse = 430.f;
+	float Pull = 1050.f;			// acceleration from rest
+	float Brakes = 2100.f;
+	float Grip = 7.f;				// how fast sideways sliding dies away
+	float DriftGrip = 1.7f;		// the same with the handbrake on
+	float TightestTurn = 230.f;	// radius at walking pace
+	float Cornering = 1500.f;		// sideways acceleration the tyres hold
+	float Gravity = 1250.f;
 
 	float X = 0.f, Y = 0.f, Z = 0.f;
 	float VX = 0.f, VY = 0.f, VZ = 0.f;

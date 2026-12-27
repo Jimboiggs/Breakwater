@@ -40,6 +40,9 @@ public:
 	bool IsSliding() const { return bSliding; }
 	bool IsCrouchedOrSliding() const { return IsCrouched() || bSliding; }
 	bool IsReloading() const { return bReloading; }
+	bool IsThrowing() const { return ThrowStart >= 0.f; }
+	/** 0 to 1 while the bolt is being worked, otherwise -1. */
+	float GetCycleAlpha() const;
 	bool IsProtected() const;
 	float GetAimPitch() const;
 	FVector GetEyeLocation() const;
@@ -68,13 +71,30 @@ public:
 	const FBWWeaponSpec& GetSpec() const { return FBWData::Weapon(Weapon); }
 	void SetTrigger(bool bHeld);
 	void SetAiming(bool bAim) { bWantsAim = bAim; }
-	bool IsAiming() const { return bWantsAim && !bSprinting && !bReloading && !IsEquipping(); }
+	bool IsAiming() const { return bWantsAim && !bSprinting && !bReloading && !IsEquipping() && !IsThrowing() && GetCycleAlpha() < 0.f; }
 	bool IsEquipping() const;
 	void StartReload();
 	int32 GetAmmo() const { return Ammo[(int32)Weapon]; }
 	int32 GetReserve() const { return Reserve[(int32)Weapon]; }
 	float GetReloadAlpha() const;
 	virtual float GetSpread() const;
+
+	// ---- Grenades. The fuse starts when the pin comes out, so holding on to one is a gamble.
+	void PressGrenade();
+	void ReleaseGrenade();
+	/** For bots: throws with this exact velocity after winding up. */
+	void ThrowGrenade(const FVector& Velocity);
+	int32 GetGrenades() const { return Grenades; }
+	/** 0 to 1 through the throwing motion. It waits at HoldPhase while the button is down. */
+	float GetThrowPhase() const { return ThrowPhase; }
+	/** Seconds the fuse has been burning in your hand. */
+	float GetCookTime() const { return IsThrowing() && !bThrown ? FMath::Max(0.f, Clock() - ThrowStart - PinTime) : 0.f; }
+	static constexpr int32 MaxGrenades = 2;
+	static constexpr float ThrowSpeed = 1650.f;
+	static constexpr float HoldPhase = 0.35f;
+	static constexpr float TossPhase = 0.50f;		// where in the motion it leaves the hand
+	static constexpr float PinTime = 0.30f;
+	static constexpr float TossTime = 0.60f;
 
 	// ---- Damage
 	void ReceiveHit(float Damage, EBWHitZone Zone, ABWCharacter* Shooter, const FHitResult& Hit, const FVector& Direction, EBWCause Cause = EBWCause::Bullet);
@@ -91,6 +111,8 @@ protected:
 	virtual void OnShotFired() {}
 	virtual void OnWeaponChanged() {}
 	virtual void OnReloadStarted(bool bEmpty) {}
+	virtual void OnThrowStarted() {}
+	virtual void OnThrowEnded() {}
 	virtual void OnHealthChanged(float Delta, const FVector& From) {}
 	virtual void OnDied(ABWCharacter* Killer) {}
 	virtual bool HasInfiniteReserve() const { return false; }
@@ -102,11 +124,20 @@ protected:
 	void StopSlide();
 	bool CanFire() const;
 	void FireShot();
+	void UpdateThrow();
+	void EndThrow();
+	void LetGo();
+	void UpdateAction();
+	float Clock() const;
+	/** Where the gun's slide or bolt is right now, relative to the gun. */
+	FTransform GetActionPose() const;
 	void Die(ABWCharacter* Killer, const FHitResult& Hit, const FVector& Direction, bool bHeadshot, EBWCause Cause);
 	UBWSoldierAnim* GetSoldierAnim() const;
 
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> GunMesh;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> MagMesh;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> ActionMesh;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> HandGrenade;
 	UPROPERTY() TObjectPtr<const UBWAssets> Assets;
 	UPROPERTY() TObjectPtr<ABWQuad> Quad;
 
@@ -145,5 +176,14 @@ protected:
 	float EquipEndTime = 0.f;
 	float SpawnTime = 0.f;
 	float StepDistance = 0.f;
+	float CycleStart = -100.f;
+	int32 CycleSoundStep = 2;
+	int32 Grenades = MaxGrenades;
+	float ThrowStart = -1.f;
+	float TossStart = -1.f;
+	float ThrowPhase = 0.f;
+	bool bGrenadeHeld = false;
+	bool bThrown = false;
+	FVector PlannedThrow = FVector::ZeroVector;		// zero means along the view
 	TWeakObjectPtr<ABWCharacter> LastAttacker;
 };

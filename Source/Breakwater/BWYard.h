@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "BWTypes.h"
 #include "BWYard.generated.h"
 
 class UBoxComponent;
@@ -31,7 +32,8 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Yard") FVector2D HalfExtent = FVector2D(3000.f, 2300.f);
 	UPROPERTY(EditAnywhere, Category = "Yard") TArray<FVector> Hotspots;
 	UPROPERTY(EditAnywhere, Category = "Yard") TArray<FTransform> Spawns;
-	UPROPERTY(EditAnywhere, Category = "Yard") TArray<FTransform> Quads;		// where quad bikes wait
+	UPROPERTY(EditAnywhere, Category = "Yard") TArray<FTransform> Quads;		// where vehicles you can drive are parked
+	UPROPERTY(EditAnywhere, Category = "Yard") TArray<EBWRide> RideKinds;		// what each of them is; a quad bike if this is short
 	UPROPERTY(EditAnywhere, Category = "Yard") TArray<FBWMapBlock> Blocks;
 	UPROPERTY(EditAnywhere, Category = "Yard") FTransform MenuCamera;
 

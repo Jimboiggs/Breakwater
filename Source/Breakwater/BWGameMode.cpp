@@ -2,6 +2,8 @@
 #include "BWAssets.h"
 #include "BWBotController.h"
 #include "BWEffects.h"
+#include "BWExplosive.h"
+#include "BWGrenade.h"
 #include "BWPlayerCharacter.h"
 #include "BWPlayerController.h"
 #include "BWQuad.h"
@@ -91,6 +93,13 @@ void ABWGameMode::ClearFighters()
 	{
 		if (Quad) { Quad->GoHome(); }
 	}
+	for (TActorIterator<ABWExplosive> It(GetWorld()); It; ++It) { It->Restore(); }
+	const TArray<TObjectPtr<ABWGrenade>> Live = Grenades;		// copied, because each one takes itself off the list
+	for (ABWGrenade* Grenade : Live)
+	{
+		if (Grenade) { Grenade->Destroy(); }
+	}
+	Grenades.Reset();
 	for (TActorIterator<ABWCharacter> It(GetWorld()); It; ++It)
 	{
 		if (AController* C = It->GetController()) { C->UnPossess(); }
@@ -102,6 +111,20 @@ void ABWGameMode::ClearFighters()
 		if (Bot) { Bot->Destroy(); }
 	}
 	Bots.Reset();
+}
+
+/** Some guns turn up more often than others. */
+static EBWWeapon BotWeapon()
+{
+	float Total = 0.f;
+	for (int32 i = 0; i < (int32)EBWWeapon::Count; ++i) { Total += FBWData::Weapon((EBWWeapon)i).BotShare; }
+	float Roll = FMath::FRand() * Total;
+	for (int32 i = 0; i < (int32)EBWWeapon::Count; ++i)
+	{
+		Roll -= FBWData::Weapon((EBWWeapon)i).BotShare;
+		if (Roll <= 0.f) { return (EBWWeapon)i; }
+	}
+	return EBWWeapon::Carbine;
 }
 
 void ABWGameMode::SpawnBots()
@@ -122,8 +145,7 @@ void ABWGameMode::SpawnBots()
 			State->SetPlayerName(Names[i % Names.Num()]);
 			State->ResetMatch();
 			State->Team = Team;
-			const float Roll = FMath::FRand();
-			State->Weapon = Roll < 0.5f ? EBWWeapon::Carbine : Roll < 0.82f ? EBWWeapon::SMG : EBWWeapon::Marksman;
+			State->Weapon = BotWeapon();
 		}
 		Bots.Add(Bot);
 	}
@@ -244,11 +266,12 @@ int32 ABWGameMode::GetPlayerResult() const
 
 void ABWGameMode::SpawnQuads()
 {
-	for (const FTransform& Spot : Yard->Quads)
+	for (int32 i = 0; i < Yard->Quads.Num(); ++i)
 	{
+		const FTransform& Spot = Yard->Quads[i];
 		if (ABWQuad* Quad = GetWorld()->SpawnActor<ABWQuad>(Spot.GetLocation(), Spot.Rotator()))
 		{
-			Quad->SetHome(Spot, Quads.Num());
+			Quad->SetHome(Spot, Yard->RideKinds.IsValidIndex(i) ? Yard->RideKinds[i] : EBWRide::Quad, Quads.Num());
 			Quads.Add(Quad);
 		}
 	}
@@ -292,6 +315,7 @@ void ABWGameMode::Tick(float DeltaSeconds)
 
 void ABWGameMode::ReportHit(ABWCharacter* Shooter, ABWCharacter* Victim, bool bKilled, bool bHeadshot)
 {
+	if (Shooter == Victim) { return; }		// your own grenade
 	if (ABWPlayerController* Player = Shooter ? Cast<ABWPlayerController>(Shooter->GetController()) : nullptr) { Player->OnLandedHit(bKilled, bHeadshot); }
 	if (ABWBotController* Bot = Victim ? Cast<ABWBotController>(Victim->GetController()) : nullptr) { Bot->OnShotBy(Shooter); }
 }
@@ -341,6 +365,12 @@ void ABWGameMode::ReportNoise(ABWCharacter* Source, const FVector& Location, flo
 	{
 		if (ABWPlayerController* Player = Cast<ABWPlayerController>(GetWorld()->GetFirstPlayerController())) { Player->OnGunfire(Source, Radius < 2500.f); }
 	}
+}
+
+void ABWGameMode::GrenadeOut(ABWGrenade* Grenade, bool bLive)
+{
+	if (bLive) { Grenades.AddUnique(Grenade); }
+	else { Grenades.Remove(Grenade); }
 }
 
 void ABWGameMode::ReportBulletPath(ABWCharacter* Shooter, const FVector& From, const FVector& To)

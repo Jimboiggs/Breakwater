@@ -50,9 +50,12 @@ ABWPlayerCharacter::ABWPlayerCharacter(const FObjectInitializer& ObjectInitializ
 	ViewGun = MakePart(TEXT("ViewGun"), TEXT("weapon"));
 	ViewMag = MakePart(TEXT("ViewMag"), TEXT("mag"));
 	ViewLens = MakePart(TEXT("ViewLens"), TEXT("weapon"));
+	ViewAction = MakePart(TEXT("ViewAction"), TEXT("weapon"));
+	ViewGrenade = MakePart(TEXT("ViewGrenade"), TEXT("item"));
+	ViewGrenade->SetVisibility(false);
 
 	// The full body is hidden from your own eyes but still casts your shadow and shows up in puddles.
-	for (UPrimitiveComponent* Part : TArray<UPrimitiveComponent*>{ GetMesh(), GunMesh, MagMesh })
+	for (UPrimitiveComponent* Part : TArray<UPrimitiveComponent*>{ GetMesh(), GunMesh, MagMesh, ActionMesh, HandGrenade })
 	{
 		Part->SetOwnerNoSee(true);
 		Part->FirstPersonPrimitiveType = EFirstPersonPrimitiveType::WorldSpaceRepresentation;
@@ -61,7 +64,11 @@ ABWPlayerCharacter::ABWPlayerCharacter(const FObjectInitializer& ObjectInitializ
 
 void ABWPlayerCharacter::BeginPlay()
 {
-	if (const UBWAssets* Content = UBWAssets::Get(this)) { Arms->SetSkeletalMesh(Content->Arms); }
+	if (const UBWAssets* Content = UBWAssets::Get(this))
+	{
+		Arms->SetSkeletalMesh(Content->Arms);
+		ViewGrenade->SetStaticMesh(Content->Grenade);
+	}
 	Super::BeginPlay();
 	EyeHeight = BaseEyeHeight;
 	EquipAlpha = 0.f;
@@ -71,7 +78,7 @@ float ABWPlayerCharacter::GetCurrentFOV() const
 {
 	const UBWSettings* Settings = UBWSettings::Get();
 	const float Base = Settings ? Settings->FieldOfView : 90.f;
-	if (Quad) { return Base + 9.f * FMath::Clamp(Quad->GetSpeed() / FBWQuadMotion::TopSpeed, 0.f, 1.f); }
+	if (Quad) { return Base + 9.f * FMath::Clamp(Quad->GetSpeed() / Quad->GetTopSpeed(), 0.f, 1.f); }
 	// Weapon zoom is authored for a 90 degree view; keep the same magnification at other settings.
 	const float Zoomed = 2.f * FMath::RadiansToDegrees(FMath::Atan(FMath::Tan(FMath::DegreesToRadians(GetSpec().AimFOV * 0.5f)) * FMath::Tan(FMath::DegreesToRadians(Base * 0.5f))));
 	return FMath::Lerp(Base + SprintAlpha * 3.f + SlideAlpha * 4.f, Zoomed, AimAlpha);
@@ -109,15 +116,44 @@ void ABWPlayerCharacter::OnWeaponChanged()
 	ViewGun->SetStaticMesh(W.Body);
 	ViewMag->SetStaticMesh(W.Magazine);
 	ViewLens->SetStaticMesh(W.Lens);
-	if (W.ArmsIdle) { Arms->PlayAnimation(W.ArmsIdle, true); }
-	bArmsReloading = false;
+	ViewAction->SetStaticMesh(W.Action);
+	ViewLens->SetRelativeLocation(FVector::ZeroVector);
+	RestArms();
 	EquipAlpha = 0.f;
 	AimAlpha = 0.f;
 	RecoilDebt = 0.f;
 }
 
+void ABWPlayerCharacter::RestArms()
+{
+	bArmsReloading = bArmsCycling = bArmsThrowing = false;
+	if (Assets && Assets->Weapon(Weapon).ArmsIdle)
+	{
+		Arms->PlayAnimation(Assets->Weapon(Weapon).ArmsIdle, true);
+		Arms->SetPlayRate(1.f);
+	}
+}
+
+void ABWPlayerCharacter::OnThrowStarted()
+{
+	UAnimSequence* Clip = Assets ? Assets->Weapon(Weapon).ArmsThrow.Get() : nullptr;
+	if (!Clip) { return; }
+	bArmsReloading = bArmsCycling = false;
+	bArmsThrowing = true;
+	Arms->PlayAnimation(Clip, false);
+	Arms->SetPlayRate(0.f);			// the motion is stepped by hand, because it waits while you hold the button
+	ViewGrenade->SetVisibility(true);
+}
+
+void ABWPlayerCharacter::OnThrowEnded()
+{
+	ViewGrenade->SetVisibility(false);
+	if (bArmsThrowing) { RestArms(); }
+}
+
 void ABWPlayerCharacter::OnReloadStarted(bool bEmpty)
 {
+	bArmsCycling = false;
 	if (!Assets) { return; }
 	const FBWWeaponAssets& W = Assets->Weapon(Weapon);
 	UAnimSequence* Clip = bEmpty ? W.ArmsReloadEmpty : W.ArmsReload;
@@ -147,6 +183,14 @@ void ABWPlayerCharacter::OnShotFired()
 		C->SetControlRotation(View);
 	}
 	RecoilDebt += Climb;
+	if (Spec.CycleTime > 0.f && GetAmmo() > 0 && Assets && Assets->Weapon(Weapon).ArmsCycle)
+	{
+		// Starts from the idle pose, so the short wait before the hand moves doesn't show.
+		UAnimSequence* Clip = Assets->Weapon(Weapon).ArmsCycle;
+		Arms->PlayAnimation(Clip, false);
+		Arms->SetPlayRate(0.f);
+		bArmsCycling = true;
+	}
 
 	const float Aim = FMath::Lerp(1.f, 0.55f, AimAlpha);
 	KickVelocity += FVector(Spec.KickBack * 26.f, 46.f * Spec.RecoilPitch * Aim, FMath::FRandRange(-34.f, 34.f) * Aim);
@@ -172,7 +216,9 @@ void ABWPlayerCharacter::OnHealthChanged(float Delta, const FVector& From)
 void ABWPlayerCharacter::ShowOwnBody(bool bShow)
 {
 	Arms->SetVisibility(!bShow, true);
-	for (UPrimitiveComponent* Part : TArray<UPrimitiveComponent*>{ GetMesh(), GunMesh, MagMesh })
+	if (bShow) { ViewGrenade->SetVisibility(false); }
+	else { ViewGrenade->SetVisibility(IsThrowing()); }
+	for (UPrimitiveComponent* Part : TArray<UPrimitiveComponent*>{ GetMesh(), GunMesh, MagMesh, ActionMesh, HandGrenade })
 	{
 		Part->SetFirstPersonPrimitiveType(bShow ? EFirstPersonPrimitiveType::None : EFirstPersonPrimitiveType::WorldSpaceRepresentation);
 		Part->SetOwnerNoSee(!bShow);
@@ -214,6 +260,7 @@ void ABWPlayerCharacter::Tick(float DeltaSeconds)
 	if (IsRiding())
 	{
 		DamageFlash = FMath::FInterpTo(DamageFlash, 0.f, DeltaSeconds, 3.f);
+		Trauma = FMath::Max(0.f, Trauma - DeltaSeconds * 1.15f);
 		ViewPunch = FMath::RInterpTo(ViewPunch, FRotator::ZeroRotator, DeltaSeconds, 11.f);
 		LookDelta = FVector2D::ZeroVector;
 		return;
@@ -226,16 +273,26 @@ void ABWPlayerCharacter::Tick(float DeltaSeconds)
 	SlideAlpha = FMath::FInterpConstantTo(SlideAlpha, IsSliding() ? 1.f : 0.f, DeltaSeconds, 6.f);
 	EquipAlpha = FMath::FInterpConstantTo(EquipAlpha, 1.f, DeltaSeconds, 2.4f);
 	DamageFlash = FMath::FInterpTo(DamageFlash, 0.f, DeltaSeconds, 3.f);
+	Trauma = FMath::Max(0.f, Trauma - DeltaSeconds * 1.15f);
 
 	if (bArmsReloading && GetWorld()->GetTimeSeconds() >= ReloadArmsUntil)
 	{
-		bArmsReloading = false;
-		if (Assets && Assets->Weapon(Weapon).ArmsIdle)
-		{
-			Arms->PlayAnimation(Assets->Weapon(Weapon).ArmsIdle, true);
-			Arms->SetPlayRate(1.f);
-		}
+		RestArms();
 	}
+	if (bArmsThrowing && IsThrowing() && Assets && Assets->Weapon(Weapon).ArmsThrow)
+	{
+		Arms->SetPosition(GetThrowPhase() * Assets->Weapon(Weapon).ArmsThrow->GetPlayLength() * 0.999f, false);
+		if (bThrown && ViewGrenade->IsVisible()) { ViewGrenade->SetVisibility(false); }
+	}
+	if (bArmsCycling)
+	{
+		const float Alpha = GetCycleAlpha();
+		if (Alpha >= 0.f && Assets->Weapon(Weapon).ArmsCycle) { Arms->SetPosition(Alpha * Assets->Weapon(Weapon).ArmsCycle->GetPlayLength() * 0.999f, false); }
+		else if (Clock() > CycleStart + Spec.CycleTime) { RestArms(); }
+	}
+	const FTransform Action = GetActionPose();
+	ViewAction->SetRelativeTransform(Action);
+	if (Spec.Action == EBWAction::Slide) { /* the sight is on the slide */ ViewLens->SetRelativeLocation(Action.GetLocation() - Spec.ActionAt); }
 
 	// Let some of the climb settle once you stop shooting.
 	if (RecoilDebt > 0.f && SecondsSinceShot() > 0.11f)
@@ -286,9 +343,9 @@ void ABWPlayerCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult
 	{
 		// Chase camera: behind and above, pulled in when something is in the way.
 		const FRotator View = GetController() ? GetController()->GetControlRotation() : Quad->GetActorRotation();
-		const float Fast = FMath::Clamp(Quad->GetSpeed() / FBWQuadMotion::TopSpeed, 0.f, 1.f);
-		const FVector Focus = Quad->GetActorLocation() + FVector(0.f, 0.f, 135.f);
-		const float Wanted = 400.f + 70.f * Fast;
+		const float Fast = FMath::Clamp(Quad->GetSpeed() / Quad->GetTopSpeed(), 0.f, 1.f);
+		const FVector Focus = Quad->GetActorLocation() + FVector(0.f, 0.f, Quad->GetSpec().CameraHeight);
+		const float Wanted = Quad->GetSpec().CameraBack + 70.f * Fast;
 		FHitResult Hit;
 		FCollisionQueryParams Params(SCENE_QUERY_STAT(BWChaseCamera), false, this);
 		Params.AddIgnoredActor(Quad);
@@ -304,6 +361,13 @@ void ABWPlayerCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult
 	const float Strafe = GetVelocity().Dot(GetActorRightVector()) / WalkSpeed;
 	const float Steady = FMath::Lerp(1.f, 0.3f, AimAlpha);
 	FRotator Extra(ViewPunch.Pitch * 0.35f * Steady + FMath::Sin(BobPhase * 2.f) * 0.12f * BobAmount * SprintAlpha, 0.f, ViewPunch.Roll * Steady + Strafe * 0.7f * Steady + SlideAlpha * -3.2f + FMath::Cos(BobPhase) * 0.35f * BobAmount * SprintAlpha);
+	if (Trauma > 0.f)
+	{
+		const float T = GetWorld()->GetTimeSeconds() * 21.f;
+		const float Strong = Trauma * Trauma;
+		Extra += FRotator(FMath::PerlinNoise1D(T) * 5.f, FMath::PerlinNoise1D(T + 40.7f) * 4.f, FMath::PerlinNoise1D(T + 90.1f) * 7.f) * Strong;
+		OutResult.Location += FVector(FMath::PerlinNoise1D(T + 11.3f), FMath::PerlinNoise1D(T + 23.9f), FMath::PerlinNoise1D(T + 57.7f)) * 7.f * Strong;
+	}
 	OutResult.Rotation = (OutResult.Rotation.Quaternion() * Extra.Quaternion()).Rotator();
 }
 
@@ -369,5 +433,9 @@ void ABWPlayerCharacter::UpdateViewmodel(float DeltaSeconds)
 
 	// A real scope fills your eye, so the gun gets out of the way and the HUD draws the glass.
 	const bool bShow = !IsScopedIn();
-	if (Arms->IsVisible() != bShow) { Arms->SetVisibility(bShow, true); }
+	if (Arms->IsVisible() != bShow)
+	{
+		Arms->SetVisibility(bShow, true);
+		ViewGrenade->SetVisibility(false);
+	}
 }
