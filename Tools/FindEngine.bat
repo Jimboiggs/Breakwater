@@ -16,7 +16,7 @@ if defined UE if exist "%UE%\Engine\Build\BatchFiles\Build.bat" goto :eof
 set "UE="
 echo.
 echo I could not find Unreal Engine 5.9.
-echo If it is installed, paste the full path of its UE_5.9 folder below. If not, press Enter and see README.md, step 1.
+echo If it is installed, paste the full path of its UE_5.9 folder below. If not, press Enter and see Docs\BUILDING.md, step 1.
 set /p "UE=UE_5.9 folder: "
 if defined UE set "UE=%UE:"=%"
 if defined UE if exist "%UE%\Engine\Build\BatchFiles\Build.bat" goto remember

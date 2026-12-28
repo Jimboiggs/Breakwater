@@ -1,0 +1,44 @@
+# How it was made
+
+[Back to the front page](../README.md)
+
+## Who did what
+
+**Claude**, an AI model by [Anthropic](https://www.anthropic.com), made nearly everything here, working from requests in a chat:
+
+- all of the C++ and the scripts that build the game
+- the maps, guns, vehicles, buildings and props, and most of the textures
+- the sound mixing, the menus and the pictures in them
+- the story, its dialogue, and these pages
+
+**[@Jimboiggs](https://github.com/Jimboiggs)** had the idea, chose the maps, modes and features, answered the design questions, and does everything that needs a real PC: building it, playing it, and reporting what broke or felt wrong.
+
+Don't assume a person has checked every line. Commits made by Claude are under its name in the history, which starts on 27 December 2026.
+
+## What the AI did and didn't use
+
+- **No image, 3D, music or voice generators.** The models, maps and most textures come from Python and Blender scripts that Claude wrote. There is no voice acting.
+- **Some things were made by people**, and used under open licences: the soldiers and their movement, some skies, six photo-scanned surfaces, the sound recordings and the typeface. They are listed in [CREDITS.md](../CREDITS.md).
+- **Names are invented.** Any match with a real company, place or product is accidental.
+- **The bots aren't this kind of AI.** They are ordinary game code, with sight, hearing, reaction times and aim that settles.
+- The game doesn't contact any AI service while you play.
+
+## How it was checked
+
+Claude can't run Unreal, so everything was checked outside it first, then built and played on one PC, a laptop with an RTX 3050.
+
+- All the C++ is compiled against the Unreal 5.9 source code, and checked for things Microsoft's compiler is fussier about.
+- The models are checked against what Unreal's importer reads.
+- Every map is checked with the same walking rules the bots use: every spawn point, every open building and every vehicle can be reached.
+- The vehicles' handling and the bots' driving were tested on their own. On the four maps tried, between three quarters and nearly all of the trips got where they were going. A bot that gets stuck gets out and walks.
+- Climbing was tried at every wall of every map with the game's own code. Nowhere you can climb to leaves you stuck.
+- Every parked vehicle was checked for room around it and a way out.
+- Every place in the story was checked too: you can get there, and there is room for everyone who turns up.
+- Playing between PCs: the code that smooths out other players' movement was tested on its own with made-up connections, from the same room to bad Wi-Fi. The rest of it has only been compiled.
+- Building the content ends with about 600 checks inside Unreal, saved as `SetupReport.txt`.
+
+Nobody has measured frame rates or compared the quality levels yet. Privolye will be the heaviest map.
+
+## The pictures
+
+The pictures on the front page, in the menu and on the full-screen map are renders of the game's own models, made in Blender. They aren't screenshots.

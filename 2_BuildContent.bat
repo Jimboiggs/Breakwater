@@ -34,7 +34,7 @@ pause
 exit /b 0
 
 :partly
-echo Some checks failed. The game may still start. Send SetupReport.txt back in our chat and I can fix them.
+echo Some checks failed. The game may still start. SetupReport.txt says which.
 pause
 exit /b 2
 
@@ -44,6 +44,6 @@ pause
 exit /b 1
 
 :failed
-echo The content build stopped early. Send SetupReport.txt, if there is one, and ContentLog.txt back in our chat.
+echo The content build stopped early. The reason is in ContentLog.txt, and in SetupReport.txt if there is one.
 pause
 exit /b 1

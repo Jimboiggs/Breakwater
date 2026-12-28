@@ -18,6 +18,6 @@ pause
 exit /b 1
 
 :failed
-echo Packaging did not finish. Send PackageLog.txt back in our chat.
+echo Packaging did not finish. The reason is in PackageLog.txt.
 pause
 exit /b 1
