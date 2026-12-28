@@ -42,9 +42,24 @@ public:
 
 	/** Pushes the graphics choices into the renderer. */
 	void ApplyLook();
-	/** Window mode, vertical sync and the frame rate cap. */
+	/** Vertical sync and the frame rate cap. Also notices when the game has been moved to a different monitor. */
 	void ApplyDisplay();
+	/** Changes window mode and resolution. Borderless always fills the screen, whatever size is asked for. */
+	void ChangeScreen(EWindowMode::Type Way, FIntPoint Size);
+	/** The full size of the monitor the game is on, even while it is running at a lower one. */
+	FIntPoint GetNativeSize() const;
+	/** What borderless covers: the desktop as Windows has it set, which is nearly always the same thing. */
+	FIntPoint GetFillSize() const;
+	/** What can be picked in each window mode, smallest first. */
+	TArray<FIntPoint> GetSizes(EWindowMode::Type Way) const;
+	/** A sensible window to start with: the monitor's own shape, with room round it. */
+	FIntPoint GetWindowSize() const;
+	/** "3440 x 1440  (21:9)" */
+	static FString DescribeSize(FIntPoint Size);
+	/** The cap in frames per second, 0 for none. */
+	int32 GetRateCap() const;
 	void ApplyVolume(const UObject* WorldContext) const;
+	void ApplyBrightness() const;
 
 	/** Sets every graphics option at once. */
 	void UsePreset(EBWPreset Which);
@@ -68,9 +83,10 @@ public:
 	UPROPERTY(Config) int32 Effects;
 	UPROPERTY(Config) int32 PostProcess;
 	UPROPERTY(Config) bool bMotionBlur;
-	UPROPERTY(Config) bool bWindowed;
 	UPROPERTY(Config) bool bSync;
-	UPROPERTY(Config) int32 RateCap;				// 0 for none
+	UPROPERTY(Config) int32 RateCap;				// 0 for none, -1 for whatever the monitor runs at
+	UPROPERTY(Config) FIntPoint ChosenOn;			// the size of the monitor when the resolution was picked
+	UPROPERTY(Config) int32 HudWidth;				// how far out the HUD may spread: 0 the whole screen, 1 as on 21:9, 2 as on 16:9
 	UPROPERTY(Config) float Brightness;				// 1 is neutral
 	UPROPERTY(Config) bool bDetected;
 

@@ -115,6 +115,8 @@ void ABWPlayerController::BuildInput()
 	TacticalAction = Make(TEXT("Tactical"), EInputActionValueType::Boolean);
 	for (int32 i = 0; i < (int32)EBWWeapon::Count; ++i) { PickActions.Add(Make(*FString::Printf(TEXT("Weapon%d"), i + 1), EInputActionValueType::Boolean)); }
 	ScoreAction = Make(TEXT("Scoreboard"), EInputActionValueType::Boolean);
+	MapAction = Make(TEXT("Map"), EInputActionValueType::Boolean);
+	ViewAction = Make(TEXT("View"), EInputActionValueType::Boolean);
 	PauseAction = Make(TEXT("Pause"), EInputActionValueType::Boolean);
 
 	Context = NewObject<UInputMappingContext>(this, TEXT("Controls"));
@@ -161,7 +163,8 @@ void ABWPlayerController::BuildInput()
 	static_assert(UE_ARRAY_COUNT(Digits) == (int32)EBWWeapon::Count, "one number key for each gun");
 	for (int32 i = 0; i < PickActions.Num(); ++i) { Context->MapKey(PickActions[i], Digits[i]); }
 	Context->MapKey(ScoreAction, EKeys::Tab);
-	Context->MapKey(ScoreAction, EKeys::Gamepad_Special_Left);
+	Context->MapKey(MapAction, EKeys::M);
+	Context->MapKey(ViewAction, EKeys::Gamepad_Special_Left);		// tap for the map, hold for the scoreboard
 	Context->MapKey(PauseAction, EKeys::Escape);
 	Context->MapKey(PauseAction, EKeys::P);
 	Context->MapKey(PauseAction, EKeys::Gamepad_Special_Right);
@@ -184,6 +187,7 @@ void ABWPlayerController::SetupInputComponent()
 		Input->BindAction(AimAction, Event, this, &ABWPlayerController::OnAim);
 		Input->BindAction(SprintAction, Event, this, &ABWPlayerController::OnSprint);
 		Input->BindAction(ScoreAction, Event, this, &ABWPlayerController::OnScoreboard);
+		Input->BindAction(ViewAction, Event, this, &ABWPlayerController::OnView);
 		Input->BindAction(GrenadeAction, Event, this, &ABWPlayerController::OnGear, (int32)BWSlot::Lethal);
 		Input->BindAction(TacticalAction, Event, this, &ABWPlayerController::OnGear, (int32)BWSlot::Tactical);
 	}
@@ -194,6 +198,7 @@ void ABWPlayerController::SetupInputComponent()
 	Input->BindAction(InteractAction, ETriggerEvent::Started, this, &ABWPlayerController::OnInteract);
 	Input->BindAction(NextAction, ETriggerEvent::Started, this, &ABWPlayerController::OnNextWeapon);
 	for (int32 i = 0; i < PickActions.Num(); ++i) { Input->BindAction(PickActions[i], ETriggerEvent::Started, this, &ABWPlayerController::OnPickWeapon, i); }
+	Input->BindAction(MapAction, ETriggerEvent::Started, this, &ABWPlayerController::OnMap);
 	Input->BindAction(PauseAction, ETriggerEvent::Started, this, &ABWPlayerController::OpenPause);
 }
 
@@ -302,6 +307,7 @@ float ABWPlayerController::AimAssistScale(FVector2D& OutPull, float DeltaTime)
 void ABWPlayerController::OnFire(const FInputActionValue& Value)
 {
 	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
+	if (Value.Get<bool>()) { Feed.bMap = false; }		// fighting puts the map away
 	if (ABWPlayerCharacter* Fighter = GetFighter()) { Fighter->SetTrigger(Value.Get<bool>() && Mode && Mode->IsPlaying() && !Fighter->IsRiding()); }
 }
 
@@ -309,6 +315,7 @@ void ABWPlayerController::OnAim(const FInputActionValue& Value)
 {
 	const UBWSettings* Settings = UBWSettings::Get();
 	const bool bPressed = Value.Get<bool>();
+	if (bPressed) { Feed.bMap = false; }
 	if (Settings && Settings->bToggleAim && !bGamepad)
 	{
 		if (bPressed) { bAimHeld = !bAimHeld; }
@@ -446,6 +453,14 @@ void ABWPlayerController::SwitchWeapon(EBWWeapon Weapon)
 
 void ABWPlayerController::OnNextWeapon()
 {
+	if (Feed.bMap)
+	{
+		// With the map up, the wheel zooms it in and out, and the button goes round.
+		if (WasInputKeyJustPressed(EKeys::MouseScrollUp)) { Feed.MapZoom = FMath::Min(Feed.MapZoom + 1, 2); }
+		else if (WasInputKeyJustPressed(EKeys::MouseScrollDown)) { Feed.MapZoom = FMath::Max(Feed.MapZoom - 1, 0); }
+		else { Feed.MapZoom = (Feed.MapZoom + 1) % 3; }
+		return;
+	}
 	const UBWSettings* Settings = UBWSettings::Get();
 	const ABWPlayerCharacter* Fighter = GetFighter();
 	if (Fighter && Settings) { SwitchWeapon(Fighter->GetWeapon() == Settings->Loadout ? Settings->Sidearm : Settings->Loadout); }
@@ -490,6 +505,27 @@ void ABWPlayerController::OnScoreboard(const FInputActionValue& Value)
 	Feed.bScoreboard = Value.Get<bool>();
 }
 
+void ABWPlayerController::OnMap()
+{
+	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
+	if (!Mode || Mode->GetPhase() == EBWMatchPhase::Menu || Mode->GetPhase() == EBWMatchPhase::Finished) { return; }
+	Feed.bMap = !Feed.bMap;
+	if (const UBWAssets* Assets = UBWAssets::Get(this)) { Assets->Play2D(this, Feed.bMap ? Assets->MenuSelect : Assets->MenuMove, 0.4f); }
+}
+
+void ABWPlayerController::OnView(const FInputActionValue& Value)
+{
+	const double Now = GetWorld()->GetRealTimeSeconds();
+	if (Value.Get<bool>())
+	{
+		ViewPressed = Now;
+		return;
+	}
+	if (ViewPressed >= 0.0 && !Feed.bScoreboard) { OnMap(); }
+	ViewPressed = -1.0;
+	Feed.bScoreboard = false;
+}
+
 void ABWPlayerController::Rumble(float Strength, float Seconds)
 {
 	const UBWSettings* Settings = UBWSettings::Get();
@@ -507,6 +543,7 @@ void ABWPlayerController::Rumble(float Strength, float Seconds)
 void ABWPlayerController::PlayerTick(float DeltaTime)
 {
 	Super::PlayerTick(DeltaTime);
+	if (Menu) { Menu->Update(); }
 	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
 	if (!Mode) { return; }
 	if (TravelIn > 0 && --TravelIn == 0)
@@ -521,6 +558,7 @@ void ABWPlayerController::PlayerTick(float DeltaTime)
 		return;
 	}
 	if (!IsPaused()) { DriveQuad(DeltaTime); }
+	if (ViewPressed >= 0.0 && GetWorld()->GetRealTimeSeconds() - ViewPressed > 0.25 && !Mode->IsStory()) { Feed.bScoreboard = true; }		// held: the scoreboard
 
 	// Right stick: dead zone, a curve that is gentle near the middle, and a little extra speed when held at the edge.
 	if (GetFighter() && !IsPaused())
@@ -609,6 +647,7 @@ void ABWPlayerController::OnPhaseChanged(EBWMatchPhase Phase)
 	{
 		if (ABWPlayerCharacter* Fighter = GetFighter()) { Fighter->SetTrigger(false); }
 		Feed.bScoreboard = false;
+		Feed.bMap = false;
 		ShowMenu((int32)EBWMenuPage::Results);
 	}
 }
@@ -766,6 +805,13 @@ void ABWPlayerController::OpenPause()
 {
 	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
 	if (bMenuOpen || !Mode || Mode->GetPhase() == EBWMatchPhase::Menu || Mode->GetPhase() == EBWMatchPhase::Finished) { return; }
+	if (Feed.bMap)
+	{
+		Feed.bMap = false;		// the first press only puts the map away
+		return;
+	}
+	ViewPressed = -1.0;
+	Feed.bScoreboard = false;
 	SetPause(true);
 	ShowMenu((int32)EBWMenuPage::Pause);
 }

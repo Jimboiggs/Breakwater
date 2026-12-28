@@ -28,6 +28,7 @@ private:
 	void PaintAmmo(FBWDraw& D, const ABWPlayerController& Player) const;
 	void PaintScore(FBWDraw& D, const ABWPlayerController& Player) const;
 	void PaintRadar(FBWDraw& D, const ABWPlayerController& Player) const;
+	void PaintMap(FBWDraw& D, const ABWPlayerController& Player) const;
 	void PaintFeed(FBWDraw& D, const ABWPlayerController& Player) const;
 	void PaintNames(FBWDraw& D, const ABWPlayerController& Player) const;
 	void PaintGrenades(FBWDraw& D, const ABWPlayerController& Player) const;
@@ -38,4 +39,5 @@ private:
 
 	TWeakObjectPtr<ABWPlayerController> Owner;
 	mutable float SmoothedFrame = 0.016f;
+	TSharedPtr<FSlateBrush> Overhead;		// this level from above, for the full-screen map
 };

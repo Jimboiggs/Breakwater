@@ -3,6 +3,8 @@
 #include "BWQuad.h"
 #include "BWScenery.h"
 #include "BWYard.h"
+#include "CollisionQueryParams.h"
+#include "CollisionShape.h"
 #include "Components/AudioComponent.h"
 #include "Components/DecalComponent.h"
 #include "Components/DirectionalLightComponent.h"
@@ -17,6 +19,8 @@
 #include "Engine/DecalActor.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/ExponentialHeightFog.h"
+#include "Engine/HitResult.h"
+#include "Engine/OverlapResult.h"
 #include "Engine/PostProcessVolume.h"
 #include "Engine/SkyLight.h"
 #include "Engine/SpotLight.h"
@@ -518,29 +522,62 @@ void FBWSetup::BuildMap(const FJson& Level)
 
 	World->UpdateWorldComponents(true, false);
 
-	// A last look with real collision queries: spawn points must have floor under them and room to stand, bikes room to park.
+	// A last look with real collision queries: spawn points must have floor under them and room to stand, vehicles room to park.
+	// Anything too tight is moved to the nearest place that works, and the report says what was in the way.
+	if (FPhysScene* Physics = World->GetPhysicsScene()) { Physics->Flush(); }
+	const FCollisionObjectQueryParams Solid(ECC_WorldStatic);
+	const FCollisionQueryParams Simple(SCENE_QUERY_STAT(BWSetupRoom), false);
+	auto LabelOf = [](const AActor* Actor) { return Actor ? Actor->GetActorLabel() : FString(TEXT("something")); };
+	auto Problem = [&](const FVector& P, const FQuat& Turn, const FCollisionShape& Shape, float Lift, float& OutFloor)
+	{
+		OutFloor = P.Z;
+		FHitResult Floor;
+		if (!World->LineTraceSingleByObjectType(Floor, P + FVector(0.f, 0.f, 150.f), P - FVector(0.f, 0.f, 50.f), Solid, Simple)) { return FString(TEXT("no floor")); }
+		if (Floor.bStartPenetrating) { return TEXT("inside ") + LabelOf(Floor.GetActor()); }
+		OutFloor = Floor.ImpactPoint.Z;
+		if (FMath::Abs(OutFloor - P.Z) > 5.0) { return FString::Printf(TEXT("floor is %.0f cm off"), OutFloor - P.Z); }
+		TArray<FOverlapResult> Touching;
+		if (!World->OverlapMultiByObjectType(Touching, P + FVector(0.f, 0.f, Lift), Turn, Solid, Shape, Simple)) { return FString(); }
+		return TEXT("touching ") + LabelOf(Touching.Num() ? Touching[0].GetActor() : nullptr);
+	};
+	auto Settle = [&](FTransform& Spot, const FCollisionShape& Shape, float Lift, const FString& Name)
+	{
+		float Floor = 0.f;
+		const FVector P = Spot.GetLocation();
+		const FString Why = Problem(P, Spot.GetRotation(), Shape, Lift, Floor);
+		if (Why.IsEmpty()) { return true; }
+		for (int32 Pass = 0; Pass < 34; ++Pass)		// outwards, a quarter of a metre at a time: first within sight of where it was, then anywhere
+		{
+			const int32 Ring = Pass % 17;
+			for (int32 Way = 0; Way < (Ring ? 16 : 1); ++Way)
+			{
+				const float A = UE_TWO_PI * Way / 16.f;
+				FVector Try = P + FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * Ring * 25.f;
+				if (FMath::Abs(Try.X) > Yard->HalfExtent.X - 60.0 || FMath::Abs(Try.Y) > Yard->HalfExtent.Y - 60.0) { continue; }
+				Problem(Try, Spot.GetRotation(), Shape, Lift, Floor);		// to find how high the floor is there
+				if (FMath::Abs(Floor - P.Z) > 60.0) { continue; }
+				if (Pass < 17 && World->LineTraceTestByObjectType(P + FVector(0.f, 0.f, 100.f), Try + FVector(0.f, 0.f, 100.f), Solid, Simple)) { continue; }
+				Try.Z = Floor;
+				if (!Problem(Try, Spot.GetRotation(), Shape, Lift, Floor).IsEmpty()) { continue; }
+				Note(FString::Printf(TEXT("%s at %.0f, %.0f, %.0f: %s. Moved %.0f cm."), *Name, P.X, P.Y, P.Z, *Why, FVector::Dist(P, Try)));
+				Spot.SetLocation(Try);
+				return true;
+			}
+		}
+		Note(FString::Printf(TEXT("%s at %.0f, %.0f, %.0f: %s, and nowhere better close by."), *Name, P.X, P.Y, P.Z, *Why));
+		return false;
+	};
 	int32 Blocked = 0;
 	int32 Boxed = 0;
-	if (FPhysScene* Physics = World->GetPhysicsScene()) { Physics->Flush(); }
-	for (const FTransform& S : Yard->Spawns)
+	for (int32 i = 0; i < Yard->Spawns.Num(); ++i)
 	{
-		FHitResult Floor;
-		const FVector P = S.GetLocation();
-		const FCollisionObjectQueryParams Solid(ECC_WorldStatic);
-		const bool bFloor = World->LineTraceSingleByObjectType(Floor, P + FVector(0.f, 0.f, 150.f), P - FVector(0.f, 0.f, 50.f), Solid);
-		const bool bClear = !World->OverlapAnyTestByObjectType(P + FVector(0.f, 0.f, 96.f), FQuat::Identity, Solid, FCollisionShape::MakeCapsule(34.f, 86.f));
-		if (!bFloor || !bClear || FMath::Abs(Floor.ImpactPoint.Z - P.Z) > 5.0) { ++Blocked; }
+		if (!Settle(Yard->Spawns[i], FCollisionShape::MakeCapsule(34.f, 86.f), 96.f, FString::Printf(TEXT("Spawn point %d"), i))) { ++Blocked; }
 	}
-	for (const FTransform& Q : Yard->Quads)
+	for (int32 i = 0; i < Yard->Quads.Num(); ++i)
 	{
-		FHitResult Floor;
-		const FVector P = Q.GetLocation();
-		const FCollisionObjectQueryParams Solid(ECC_WorldStatic);
-		const bool bFloor = World->LineTraceSingleByObjectType(Floor, P + FVector(0.f, 0.f, 150.f), P - FVector(0.f, 0.f, 50.f), Solid);
-		const FBWRideSpec& Ride = ABWQuad::SpecOf(Yard->RideKinds[UE_PTRDIFF_TO_INT32(&Q - Yard->Quads.GetData())]);
+		const FBWRideSpec& Ride = ABWQuad::SpecOf(Yard->RideKinds[i]);
 		const FVector Room(Ride.HullHalf.X + 5.0, Ride.HullHalf.Y + 6.0, 40.0);
-		const bool bClear = !World->OverlapAnyTestByObjectType(P + FVector(0.f, 0.f, 72.f), Q.GetRotation(), Solid, FCollisionShape::MakeBox(FVector3f(Room)));
-		if (!bFloor || !bClear || FMath::Abs(Floor.ImpactPoint.Z - P.Z) > 5.0) { ++Boxed; }
+		if (!Settle(Yard->Quads[i], FCollisionShape::MakeBox(FVector3f(Room)), 72.f, FString::Printf(TEXT("Vehicle %d"), i))) { ++Boxed; }
 	}
 	Check(FVector::DotProduct(ToSun, FVector::UpVector) > 0.2, TEXT("Sun is above the horizon"));
 	Check(Blocked == 0, FString::Printf(TEXT("%d of %d spawn points are clear"), Yard->Spawns.Num() - Blocked, Yard->Spawns.Num()));

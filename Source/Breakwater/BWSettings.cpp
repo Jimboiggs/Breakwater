@@ -5,7 +5,10 @@
 #include "Engine/Engine.h"
 #include "Engine/PostProcessVolume.h"
 #include "Engine/World.h"
+#include "Framework/Application/SlateApplication.h"
+#include "GenericPlatform/GenericApplication.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformMisc.h"
 #include "RHIGlobals.h"
 #include "RHIStats.h"
 #include "RenderUtils.h"
@@ -27,9 +30,10 @@ void UBWSettings::SetToDefaults()
 	RayTracing = EBWRayTracing::Balanced;
 	UsePreset(EBWPreset::Medium);
 	bMotionBlur = true;
-	bWindowed = false;
 	bSync = false;
 	RateCap = 0;
+	ChosenOn = FIntPoint::ZeroValue;
+	HudWidth = 1;
 	TargetRate = 0;
 	bDetected = false;
 	Brightness = 1.f;
@@ -180,22 +184,154 @@ void UBWSettings::ApplyLook()
 	SetCVar(TEXT("r.DynamicRes.MaxScreenPercentage"), (float)ResolutionScale);
 	SetCVar(TEXT("r.DynamicRes.MinScreenPercentage"), FMath::Max(33.f, ResolutionScale * 0.6f));
 	SetCVar(TEXT("r.DynamicRes.OperationMode"), TargetRate > 0 ? 2.f : 0.f);
+	ApplyBrightness();
+}
+
+void UBWSettings::ApplyBrightness() const
+{
 	if (GEngine) { GEngine->DisplayGamma = 2.2f * FMath::Clamp(Brightness, 0.6f, 1.4f); }
 }
 
 void UBWSettings::ApplyDisplay()
 {
 	SetVSyncEnabled(bSync);
-	SetFrameRateLimit((float)RateCap);
-	const EWindowMode::Type Wanted = bWindowed ? EWindowMode::Windowed : EWindowMode::WindowedFullscreen;
-	if (GetFullscreenMode() != Wanted)
+	SetFrameRateLimit((float)GetRateCap());
+	const EWindowMode::Type Way = GetFullscreenMode();
+	const FIntPoint Native = GetNativeSize();
+	if (Way != EWindowMode::Windowed && Native.X > 0)
 	{
-		const FIntPoint Desk = GetDesktopResolution();
-		if (Desk.X > 0) { SetScreenResolution(bWindowed ? FIntPoint(Desk.X * 3 / 4, Desk.Y * 3 / 4) : Desk); }
-		SetFullscreenMode(Wanted);
-		ApplyResolutionSettings(false);
+		// A different monitor from last time, such as a laptop plugged in at a desk? Start from its own size and shape.
+		const bool bMoved = ChosenOn.X > 0 && ChosenOn != Native;
+		if (Way == EWindowMode::WindowedFullscreen || bMoved) { ChangeScreen(Way, Native); }
+		ChosenOn = Native;
+		ConfirmVideoMode();
 	}
 	ApplyNonResolutionSettings();
+}
+
+void UBWSettings::ChangeScreen(EWindowMode::Type Way, FIntPoint Size)
+{
+	const FIntPoint Native = GetNativeSize();
+	if (Native.X > 0)
+	{
+		if (Way == EWindowMode::WindowedFullscreen) { Size = GetFillSize(); }
+		else if (Size.X <= 0 || Size.Y <= 0) { Size = Native; }
+		ChosenOn = Native;
+	}
+	if (GetScreenResolution() == Size && GetFullscreenMode() == Way) { return; }
+	SetScreenResolution(Size);
+	SetFullscreenMode(Way);
+	ApplyResolutionSettings(false);
+}
+
+/** The monitor the game is on, or null when there is nothing to ask. */
+static const FMonitorInfo* FindMonitor(const FDisplayMetrics& Metrics, const FString& Id, int32 Index)
+{
+	const int32 Closest = Metrics.GetClosestMonitorFromIDAndIndex(Id, Index);
+	if (Metrics.MonitorInfo.IsValidIndex(Closest)) { return &Metrics.MonitorInfo[Closest]; }
+	const FMonitorInfo* Primary = Metrics.MonitorInfo.FindByPredicate([](const FMonitorInfo& M) { return M.bIsPrimary; });
+	return Primary ? Primary : Metrics.MonitorInfo.Num() ? &Metrics.MonitorInfo[0] : nullptr;
+}
+
+FIntPoint UBWSettings::GetNativeSize() const
+{
+	if (FSlateApplication::IsInitialized())
+	{
+		FDisplayMetrics Metrics;
+		FSlateApplication::Get().GetCachedDisplayMetrics(Metrics);
+		if (const FMonitorInfo* Monitor = FindMonitor(Metrics, GetDisplayID(), GetDisplayIndex()))
+		{
+			// The panel's own answer, unless Windows is already showing more than that.
+			const FIntPoint Panel(Monitor->NativeWidth, Monitor->NativeHeight);
+			const FIntPoint Shown(Monitor->DisplayRect.Right - Monitor->DisplayRect.Left, Monitor->DisplayRect.Bottom - Monitor->DisplayRect.Top);
+			const FIntPoint Best = Shown.X * Shown.Y > Panel.X * Panel.Y ? Shown : Panel;
+			if (Best.X > 0 && Best.Y > 0) { return Best; }
+		}
+	}
+	return GetDesktopResolution();
+}
+
+FIntPoint UBWSettings::GetFillSize() const
+{
+	// While the game holds the screen at a lower resolution, that is what the desktop claims to be.
+	const FIntPoint Desk = GetDesktopResolution();
+	return GetFullscreenMode() == EWindowMode::Fullscreen || Desk.X <= 0 || Desk.Y <= 0 ? GetNativeSize() : Desk;
+}
+
+TArray<FIntPoint> UBWSettings::GetSizes(EWindowMode::Type Way) const
+{
+	if (Way == EWindowMode::WindowedFullscreen) { return { GetFillSize() }; }
+	const FIntPoint Native = GetNativeSize();
+	TArray<FIntPoint> Sizes;
+	auto Fits = [&Native](const FIntPoint& S) { return S.X >= 1024 && S.Y >= 720 && (Native.X <= 0 || (S.X <= Native.X && S.Y <= Native.Y)); };
+	if (Way == EWindowMode::Fullscreen && GDynamicRHI && FSlateApplication::IsInitialized())
+	{
+		// Ask the monitor. Going through the monitor rather than the card also works on laptops where the two aren't wired together.
+		FDisplayMetrics Metrics;
+		FSlateApplication::Get().GetCachedDisplayMetrics(Metrics);
+		const FMonitorInfo* Monitor = FindMonitor(Metrics, GetDisplayID(), GetDisplayIndex());
+		FScreenResolutionArray Modes;
+		if ((Monitor && RHIGetAvailableResolutionsForDisplay(Modes, true, Monitor->NativeHandle)) || RHIGetAvailableResolutions(Modes, true))
+		{
+			for (const FScreenResolutionRHI& Shown : Modes)
+			{
+				const FIntPoint Size((int32)Shown.Width, (int32)Shown.Height);
+				if (Fits(Size)) { Sizes.AddUnique(Size); }
+			}
+		}
+	}
+	else if (Way == EWindowMode::Windowed)
+	{
+		// Every common shape: 5:4, 4:3, 3:2, 16:10, 16:9, 21:9 and 32:9.
+		static const FIntPoint Common[] = {
+			{ 1280, 720 }, { 1280, 800 }, { 1280, 960 }, { 1280, 1024 }, { 1366, 768 }, { 1440, 900 }, { 1600, 900 }, { 1600, 1200 }, { 1680, 1050 }, { 1680, 720 },
+			{ 1920, 1080 }, { 1920, 1200 }, { 1920, 1280 }, { 2256, 1504 }, { 2560, 720 }, { 2560, 1080 }, { 2560, 1440 }, { 2560, 1600 }, { 2880, 1800 }, { 3000, 2000 },
+			{ 3440, 1440 }, { 3840, 1080 }, { 3840, 1600 }, { 3840, 2160 }, { 5120, 1440 }, { 5120, 2160 } };
+		for (const FIntPoint& Size : Common)
+		{
+			if (Fits(Size)) { Sizes.Add(Size); }
+		}
+	}
+	if (Native.X > 0) { Sizes.AddUnique(Native); }
+	if (!Sizes.Num()) { Sizes.Add(FIntPoint(1280, 720)); }
+	Sizes.Sort([](const FIntPoint& A, const FIntPoint& B) { return A.X != B.X ? A.X < B.X : A.Y < B.Y; });
+	return Sizes;
+}
+
+FIntPoint UBWSettings::GetWindowSize() const
+{
+	const FIntPoint Native = GetNativeSize();
+	FIntPoint Best(1280, 720);
+	float BestScore = 0.f;
+	for (const FIntPoint& Size : GetSizes(EWindowMode::Windowed))
+	{
+		if (Size.X > Native.X * 0.85f || Size.Y > Native.Y * 0.85f) { continue; }
+		const bool bSameShape = FMath::Abs(((float)Size.X * Native.Y) / ((float)Size.Y * Native.X) - 1.f) < 0.03f;
+		const float Score = (float)Size.X * Size.Y * (bSameShape ? 1.f : 0.5f);
+		if (Score > BestScore)
+		{
+			BestScore = Score;
+			Best = Size;
+		}
+	}
+	return Best;
+}
+
+FString UBWSettings::DescribeSize(FIntPoint Size)
+{
+	struct FShape { const TCHAR* Name; float Ratio; };
+	static const FShape Shapes[] = { { TEXT("5:4"), 1.25f }, { TEXT("4:3"), 1.3333f }, { TEXT("3:2"), 1.5f }, { TEXT("16:10"), 1.6f }, { TEXT("16:9"), 1.7778f }, { TEXT("21:9"), 2.37f }, { TEXT("32:9"), 3.5556f } };
+	const float Ratio = Size.Y > 0 ? (float)Size.X / Size.Y : 0.f;
+	for (const FShape& Shape : Shapes)
+	{
+		if (FMath::Abs(Ratio / Shape.Ratio - 1.f) < 0.024f) { return FString::Printf(TEXT("%d x %d  (%s)"), Size.X, Size.Y, Shape.Name); }
+	}
+	return FString::Printf(TEXT("%d x %d"), Size.X, Size.Y);
+}
+
+int32 UBWSettings::GetRateCap() const
+{
+	return RateCap < 0 ? FPlatformMisc::GetMaxRefreshRate() : RateCap;
 }
 
 void UBWSettings::ApplyVolume(const UObject* WorldContext) const

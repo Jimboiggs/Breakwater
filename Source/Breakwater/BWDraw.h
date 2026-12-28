@@ -1,10 +1,13 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Brushes/SlateDynamicImageBrush.h"
 #include "Fonts/CompositeFont.h"
 #include "Fonts/FontMeasure.h"
 #include "Fonts/SlateFontInfo.h"
 #include "Framework/Application/SlateApplication.h"
+#include "ImageCore.h"
+#include "ImageUtils.h"
 #include "Misc/Paths.h"
 #include "Rendering/DrawElements.h"
 #include "Rendering/RenderingCommon.h"
@@ -18,13 +21,23 @@ struct FBWDraw
 	int32& Layer;
 	float Scale;
 	float Width;
+	float Left = 0.f;			// the part of the screen the HUD keeps to; the whole width unless Narrow says otherwise
+	float Right;
 	float Alpha = 1.f;
 
 	FBWDraw(const FGeometry& InGeometry, FSlateWindowElementList& InOut, int32& InLayer)
 		: Geometry(InGeometry), Out(InOut), Layer(InLayer)
 		, Scale((float)InGeometry.GetLocalSize().Y / 1080.f)
 		, Width(Scale > 0.f ? (float)InGeometry.GetLocalSize().X / Scale : 1920.f)
+		, Right(Width)
 	{
+	}
+	/** Brings the edges in on very wide screens, so the corners of the HUD stay where you can see them. */
+	void Narrow(float Ratio)
+	{
+		const float Wide = FMath::Min(Width, 1080.f * Ratio);
+		Left = (Width - Wide) * 0.5f;
+		Right = Width - Left;
 	}
 
 	static FSlateFontInfo Font(bool bBold, float Size)
@@ -82,9 +95,9 @@ struct FBWDraw
 		if (Text.IsEmpty()) { return; }
 		const FSlateFontInfo Info = Font(bBold, Size * Scale);
 		const float W = Align > 0.f ? (float)Measure(Text, Size, bBold).X : 0.f;
-		const float Left = X - W * Align;
-		if (bShadow) { FSlateDrawElement::MakeText(Out, Layer, Box(Left + 1.5f, Y + 1.5f, 2000.f, Size * 2.f), Text, Info, ESlateDrawEffect::None, Tint(FLinearColor(0.f, 0.f, 0.f, C.A * 0.6f))); }
-		FSlateDrawElement::MakeText(Out, Layer, Box(Left, Y, 2000.f, Size * 2.f), Text, Info, ESlateDrawEffect::None, Tint(C));
+		const float Start = X - W * Align;
+		if (bShadow) { FSlateDrawElement::MakeText(Out, Layer, Box(Start + 1.5f, Y + 1.5f, 2000.f, Size * 2.f), Text, Info, ESlateDrawEffect::None, Tint(FLinearColor(0.f, 0.f, 0.f, C.A * 0.6f))); }
+		FSlateDrawElement::MakeText(Out, Layer, Box(Start, Y, 2000.f, Size * 2.f), Text, Info, ESlateDrawEffect::None, Tint(C));
 	}
 	/** Breaks a sentence into lines that fit. */
 	TArray<FString> Wrap(const FString& Text, float Size, float MaxWidth, bool bBold = true) const
@@ -123,6 +136,18 @@ struct FBWDraw
 		FSlateDrawElement::MakeCustomVerts(Out, Layer, Handle, Vertices, Indices, nullptr, 0, 0);
 	}
 };
+
+/** A picture from Content/UI, or null if it isn't there. */
+inline TSharedPtr<FSlateBrush> BWLoadPicture(const FString& Name)
+{
+	const FString File = FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir() / TEXT("UI") / (Name + TEXT(".jpg")));
+	FImage Picture;
+	if (!FPaths::FileExists(File) || !FImageUtils::LoadImage(*File, Picture)) { return nullptr; }
+	Picture.ChangeFormat(ERawImageFormat::BGRA8, EGammaSpace::sRGB);
+	// The brush's name has to be new each time, because a screen from the last map may still be letting go of its copy.
+	static int32 Made = 0;
+	return FSlateDynamicImageBrush::CreateWithImageData(FName(*FString::Printf(TEXT("BW_%s_%d"), *Name, ++Made)), FVector2D(Picture.SizeX, Picture.SizeY), TArray<uint8>(Picture.RawData));
+}
 
 namespace BWColour
 {

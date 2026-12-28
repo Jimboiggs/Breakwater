@@ -59,6 +59,8 @@ struct FBWHudFeed
 	EBWCause LastKillCause = EBWCause::Bullet;
 	bool bDead = false;
 	bool bScoreboard = false;
+	bool bMap = false;				// the full-screen map is up
+	int32 MapZoom = 0;				// 0 all of it, then 2x and 4x
 };
 
 UCLASS()
@@ -122,6 +124,8 @@ private:
 	void OnNextWeapon();
 	void OnPickWeapon(int32 Slot);
 	void OnScoreboard(const FInputActionValue& Value);
+	void OnMap();
+	void OnView(const FInputActionValue& Value);
 	void SwitchWeapon(EBWWeapon Weapon);
 	void ApplyLoadout();
 	void ApplyLook(float Yaw, float Pitch);
@@ -150,6 +154,8 @@ private:
 	UPROPERTY() TObjectPtr<UInputAction> NextAction;
 	UPROPERTY() TArray<TObjectPtr<UInputAction>> PickActions;
 	UPROPERTY() TObjectPtr<UInputAction> ScoreAction;
+	UPROPERTY() TObjectPtr<UInputAction> MapAction;
+	UPROPERTY() TObjectPtr<UInputAction> ViewAction;
 	UPROPERTY() TObjectPtr<UInputAction> PauseAction;
 	UPROPERTY() TObjectPtr<ACameraActor> FreeCamera;
 
@@ -168,6 +174,7 @@ private:
 	bool bGamepad = false;
 	bool bMenuOpen = false;
 	bool bAimHeld = false;
+	double ViewPressed = -1.0;		// when the controller's View button went down, or -1
 	FVector DeathView = FVector::ZeroVector;
 	float DeathTime = 0.f;
 };

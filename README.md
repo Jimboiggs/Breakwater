@@ -90,6 +90,8 @@ If anything stops or shows FAIL, send the file it names back in the chat.
 | Crouch, or slide from a sprint | C or Left Ctrl | B |
 | Jump | Space | A |
 | Get on or off a vehicle | F | D-pad up |
+| Full-screen map | M | View (tap) |
+| Zoom the map while it is open | Wheel or Q | Y |
 | Scoreboard | Tab (hold) | View (hold) |
 | Pause | Esc or P | Menu |
 
@@ -105,6 +107,17 @@ At the wheel or the handlebars:
 
 You can switch between the two at any moment. Any controller Windows sees as an Xbox pad works. PlayStation pads work through Steam or DS4Windows.
 
+The match carries on while the map is open, and you can still move. Firing or aiming puts it away.
+
+## Your screen and mouse
+
+- **Mouse sensitivity** is under Settings and goes from 0.1 to 20. Drag the bar, or use the arrow keys for small steps.
+- **Window mode and resolution** are under Display. Pick what you want and press Apply. If you don't confirm within 15 seconds, it goes back to how it was.
+  - Borderless always uses the monitor's own size. Full screen offers every resolution the monitor reports. A window can be any common shape from 5:4 to 32:9.
+  - Move to a monitor of a different size and the game switches to that monitor's own resolution the next time a map loads.
+- **Ultrawide:** you see more at the sides, and nothing is cut off at the top and bottom. HUD width keeps the radar and ammo closer to the middle.
+- **Refresh rate** follows Windows, so set the monitor to its full rate in Windows' advanced display settings first. "Match screen" under Frame rate cap then holds the game to that number.
+
 ## Vehicles
 
 Quad bikes wait on Saltwell, Upper Fennick, Halden Field, Hazel Avenue, Aldermoor, Skerry, Longacre and Privolye. Baggage tugs are at Halden Field, Aldermoor, Skerry and Longacre. Privolye also has 4x4s, which are the fastest thing here, and trucks, which are slow to get going and hardly notice what they hit. Walk up to one and press F. You cannot shoot while riding, but anyone you hit at speed dies and it counts as your kill. Slow bumps only push people. You are easy to hit on one, and hitting a wall costs you most of your speed. A bike left alone for a while goes back to where it started.
@@ -115,7 +128,7 @@ Anything with fuel in it can be destroyed, including the parked cars, trucks and
 
 ## If it runs slowly
 
-Plug the laptop in and set Windows to its best performance mode first. Then open Settings > Graphics.
+Plug the laptop in and set Windows to its best performance mode first. Then open Graphics.
 
 - **Quality** sets most of the page in one go. The game picks a level the first time it starts, and "Pick for me" runs that test again.
 
@@ -130,12 +143,12 @@ Plug the laptop in and set Windows to its best performance mode first. Then open
 - If it is still slow, lower these in order: Render resolution, Lighting, Shadows, Grass. Fewer bots (main menu) helps the processor, most of all on Privolye.
 - **Dynamic resolution** lowers the resolution by itself in busy moments to hold the frame rate you pick.
 
-Turn on "Show frame rate" to see the effect of each.
+Turn on "Show frame rate" under Display to see the effect of each.
 
 ## Changing things
 
 - **Map, mode, bots, team size, score limit, difficulty, weapon:** main menu.
-- **Weapon damage, recoil, fire rate, bot skill, respawn time:** `Source\Breakwater\BWTypes.cpp` and `BWTypes.h`. Run `1_BuildGame.bat` afterwards.
+- **Weapon damage, recoil, fire rate, bot skill, respawn time:** `Source\Breakwater\BWTypes.cpp` and `BWTypes.h`. `Overall` in `BWPlayerCharacter.cpp` turns every gun's recoil up or down together. Run `1_BuildGame.bat` afterwards.
 - **Vehicle speed, grip and weight:** the table at the top of `Source\Breakwater\BWQuad.cpp`. The quad bike's own numbers are in `BWQuadMotion.h`. Run `1_BuildGame.bat` afterwards.
 - **The maps:** double-click `Breakwater.uproject`, open one from `Content\Maps` and move things around. Bots work out new routes by themselves at the start of each match. Running `2_BuildContent.bat` again puts the original maps back, so copy yours first.
 - **A standalone .exe:** `Optional_MakeExe.bat`.
@@ -148,6 +161,6 @@ Turn on "Show frame rate" to see the effect of each.
 - The quad bike's handling was tested on its own, outside the engine.
 - Every parked vehicle was checked for room around it and a way out.
 - Every place in the story was checked the same way: you can get there, and there is room for everyone who turns up.
-- The map pictures in the menu are renders of the models, not screenshots of the game.
+- The map pictures, in the menu and on the full-screen map, are renders of the models, not screenshots of the game.
 
-I have not run any of this inside Unreal. Frame rates and the quality levels above are estimates that nobody has measured yet. Privolye will be the heaviest map. Expect the first run to turn up something to fix.
+It has been built and played on one PC, a laptop with an RTX 3050. I cannot run Unreal myself, so anything added since then has only been checked as above. Nobody has measured frame rates or the quality levels yet. Privolye will be the heaviest map.

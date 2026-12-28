@@ -195,7 +195,8 @@ void ABWPlayerCharacter::OnShotFired()
 	ShotsInString = SecondsSinceShot() < 0.001f && RecoilDebt > 0.01f ? ShotsInString + 1 : 1;
 
 	// The first few shots climb, then the gun starts to wander. Aiming and crouching both help.
-	const float Steady = (IsAiming() ? 1.f : 1.2f) * (IsCrouched() ? 0.82f : 1.f);
+	constexpr float Overall = 0.82f;		// how hard every gun climbs and wanders; 1 is the figures in BWTypes.cpp as written
+	const float Steady = Overall * (IsAiming() ? 1.f : 1.2f) * (IsCrouched() ? 0.82f : 1.f);
 	const float Climb = Spec.RecoilPitch * Steady * FMath::GetMappedRangeValueClamped(FVector2D(1.f, 10.f), FVector2D(1.15f, 0.72f), (float)ShotsInString) * FMath::FRandRange(0.88f, 1.12f);
 	const float Wander = Spec.RecoilYaw * Steady * (FMath::Sin(ShotsInString * 0.62f) * 0.8f + FMath::FRandRange(-0.6f, 0.6f));
 	if (AController* C = GetController())
@@ -216,8 +217,8 @@ void ABWPlayerCharacter::OnShotFired()
 	}
 
 	const float Aim = FMath::Lerp(1.f, 0.55f, AimAlpha);
-	KickVelocity += FVector(Spec.KickBack * 26.f, 46.f * Spec.RecoilPitch * Aim, FMath::FRandRange(-34.f, 34.f) * Aim);
-	ViewPunch.Pitch += 0.16f * Spec.KickBack * Aim;
+	KickVelocity += FVector(Spec.KickBack * 26.f, 40.f * Spec.RecoilPitch * Aim, FMath::FRandRange(-34.f, 34.f) * Aim);
+	ViewPunch.Pitch += 0.135f * Spec.KickBack * Aim;
 	ViewPunch.Roll += FMath::FRandRange(-0.28f, 0.28f) * Spec.KickBack * 0.5f;
 
 	if (ABWPlayerController* Player = Cast<ABWPlayerController>(GetController())) { Player->Rumble(0.12f + Spec.KickBack * 0.09f, 0.07f); }

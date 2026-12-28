@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "GenericPlatform/GenericWindow.h"
 #include "Widgets/SLeafWidget.h"
 
 class ABWPlayerController;
@@ -12,6 +13,8 @@ enum class EBWMenuPage : uint8
 	Match,
 	Settings,
 	Graphics,
+	Display,
+	Keep,			// "is this readable?" after changing the screen
 	Controls,
 	Pause,
 	Results,
@@ -29,6 +32,8 @@ public:
 	void Construct(const FArguments& InArgs);
 	void Open(EBWMenuPage InPage);
 	void Close();
+	/** Called every frame by the player controller, paused or not. */
+	void Update();
 
 	virtual FVector2D ComputeDesiredSize(float) const override { return FVector2D(1920.0, 1080.0); }
 	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
@@ -36,6 +41,7 @@ public:
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	virtual FReply OnAnalogValueChanged(const FGeometry& MyGeometry, const FAnalogInputEvent& InAnalogInputEvent) override;
 	virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual FReply OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 
@@ -47,6 +53,8 @@ private:
 		TFunction<FString()> Value;
 		TFunction<void()> Activate;
 		TFunction<void(int32)> Adjust;
+		TFunction<float()> Filled;			// sliders only: how full the bar is, 0 to 1
+		TFunction<void(float)> Fill;
 	};
 
 	void Build();
@@ -57,9 +65,14 @@ private:
 	void Adjust(int32 Direction);
 	void Click(bool bSelect) const;
 	int32 ItemAt(const FGeometry& Geometry, const FVector2D& ScreenPosition) const;
+	/** Where the mouse is along a slider's bar. False if this row has no bar, or the mouse is somewhere else on it. */
+	bool BarAt(const FGeometry& Geometry, const FVector2D& ScreenPosition, int32 Row, bool bAnywhere, float& OutFraction) const;
+	void TryScreen();
+	void KeepScreen(bool bKeep);
+	FIntPoint NearestSize() const;
 	bool IsFront() const { return Page == EBWMenuPage::Main || Page == EBWMenuPage::Match; }
-	float RowHeight() const { return Page == EBWMenuPage::Graphics ? 39.f : Page == EBWMenuPage::Settings ? 46.f : IsFront() ? 41.5f : 47.f; }
-	float ListTop() const { return Page == EBWMenuPage::Results ? 800.f : Page == EBWMenuPage::Graphics ? 206.f : Page == EBWMenuPage::Settings ? 236.f : IsFront() ? 368.f : 380.f; }
+	float RowHeight() const { return IsFront() ? 38.8f : 46.f; }
+	float ListTop() const { return Page == EBWMenuPage::Results ? 800.f : Page == EBWMenuPage::Graphics ? 206.f : Page == EBWMenuPage::Settings || Page == EBWMenuPage::Display ? 236.f : IsFront() ? 368.f : 380.f; }
 	void PaintControls(FBWDraw& D) const;
 	void PaintMapCard(FBWDraw& D, const ABWPlayerController& Player) const;
 	void LoadPictures();
@@ -70,7 +83,15 @@ private:
 	EBWMenuPage Page = EBWMenuPage::Main;
 	EBWMenuPage Parent = EBWMenuPage::Main;
 	int32 Selected = 0;
+	int32 Dragging = INDEX_NONE;		// the slider the mouse has hold of
 	bool bGamepad = false;
+	// The display page collects a choice, and nothing happens until it is applied.
+	EWindowMode::Type WantedWay = EWindowMode::WindowedFullscreen;
+	FIntPoint WantedSize = FIntPoint::ZeroValue;
+	EWindowMode::Type LastWay = EWindowMode::WindowedFullscreen;
+	FIntPoint LastSize = FIntPoint::ZeroValue;
+	TArray<FIntPoint> Sizes;
+	double KeepUntil = 0.0;
 	double StickRepeat = 0.0;
 	double OpenedAt = 0.0;
 };
