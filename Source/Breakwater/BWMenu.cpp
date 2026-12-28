@@ -139,12 +139,20 @@ void SBWMenu::Build()
 		Option(TEXT("Bot skill"), TEXT("Changes how fast they react, how well they aim and how hard they hit."), [S] { return FString(FBWData::Skill(S->Difficulty).Name); }, [S](int32 Way) { S->Difficulty = (EBWDifficulty)(((int32)S->Difficulty + Way + (int32)EBWDifficulty::Count) % (int32)EBWDifficulty::Count); });
 		if (S->Mode == EBWMode::TeamDeathmatch)
 		{
-			Option(TEXT("Team size"), TEXT("Players on each side, counting you. Bots fill the rest. Fewer is easier on a laptop."), [S] { return FString::Printf(TEXT("%d V %d"), S->TeamSize, S->TeamSize); }, [S](int32 Way) { S->TeamSize = FMath::Clamp(S->TeamSize + Way, 2, 6); });
+			Option(TEXT("Team size"), TEXT("Players on each side, counting you. Bots fill the rest. Fewer is easier on a laptop."), [S] { const int32 Size = FBWData::Map(S->Map).bBig ? S->BigTeamSize : S->TeamSize; return FString::Printf(TEXT("%d V %d"), Size, Size); }, [S](int32 Way)
+			{
+				if (FBWData::Map(S->Map).bBig) { S->BigTeamSize = FMath::Clamp(S->BigTeamSize + Way, 2, 12); }
+				else { S->TeamSize = FMath::Clamp(S->TeamSize + Way, 2, 6); }
+			});
 			Option(TEXT("Score to win"), TEXT("Team eliminations. The match also ends after ten minutes."), [S] { return FString::FromInt(S->TeamScoreLimit); }, [S](int32 Way) { S->TeamScoreLimit = FMath::Clamp(S->TeamScoreLimit + Way * 5, 10, 150); });
 		}
 		else if (S->Mode == EBWMode::FreeForAll)
 		{
-			Option(TEXT("Opponents"), TEXT("Bots in the match. Fewer is easier on a laptop."), [S] { return FString::FromInt(S->BotCount); }, [S](int32 Way) { S->BotCount = FMath::Clamp(S->BotCount + Way, 1, 11); });
+			Option(TEXT("Opponents"), TEXT("Bots in the match. Fewer is easier on a laptop."), [S] { return FString::FromInt(FBWData::Map(S->Map).bBig ? S->BigBotCount : S->BotCount); }, [S](int32 Way)
+			{
+				if (FBWData::Map(S->Map).bBig) { S->BigBotCount = FMath::Clamp(S->BigBotCount + Way, 1, 23); }
+				else { S->BotCount = FMath::Clamp(S->BotCount + Way, 1, 11); }
+			});
 			Option(TEXT("Score to win"), TEXT("The match also ends after ten minutes."), [S] { return FString::FromInt(S->ScoreLimit); }, [S](int32 Way) { S->ScoreLimit = FMath::Clamp(S->ScoreLimit + Way * 5, 5, 100); });
 		}
 		Button(TEXT("Graphics"), TEXT("Quality, ray tracing, resolution, window."), [this] { Go(EBWMenuPage::Graphics); });

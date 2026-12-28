@@ -753,8 +753,9 @@ void ABWPlayerController::StartMatch()
 	if (ABWPlayerState* State = GetPlayerState<ABWPlayerState>()) { State->Weapon = Settings->Loadout; }
 	FBWMatchOptions Options;
 	Options.Mode = Settings->Mode;
-	Options.BotCount = Settings->BotCount;
-	Options.TeamSize = Settings->TeamSize;
+	const bool bBig = FBWData::Map(Settings->Map).bBig;
+	Options.BotCount = bBig ? Settings->BigBotCount : Settings->BotCount;
+	Options.TeamSize = bBig ? Settings->BigTeamSize : Settings->TeamSize;
 	Options.ScoreLimit = Settings->Mode == EBWMode::TeamDeathmatch ? Settings->TeamScoreLimit : Settings->ScoreLimit;
 	Options.Difficulty = Settings->Difficulty;
 	Options.Mission = Settings->Mission;

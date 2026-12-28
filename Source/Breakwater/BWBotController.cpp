@@ -554,10 +554,15 @@ void ABWBotController::Think()
 				float Score = FMath::FRandRange(0.f, 1800.f) - Distance * 0.25f;
 				const float Climb = FMath::Abs(Spot.Z + 90.f - Body->GetActorLocation().Z);
 				if (Distance < 700.f) { Score -= Climb > 180.f ? 300.f : 2500.f; }
+				bool bCompany = false;
 				for (const ABWCharacter* Other : Mode->GetFighters())
 				{
-					if (Other && Other != Body && Other->IsAlive() && !Other->IsPlayerControlled() && FVector::Dist2D(Other->GetActorLocation(), Spot) < 700.f) { Score -= 350.f; }
+					if (!Other || Other == Body || !Other->IsAlive()) { continue; }
+					const float Off = FVector::Dist2D(Other->GetActorLocation(), Spot);
+					if (!Other->IsPlayerControlled() && Off < 700.f) { Score -= 350.f; }
+					bCompany |= Off < 4500.f && Other->IsEnemyOf(Body);
 				}
+				if (!bCompany) { Score -= 900.f; }		// a quiet corner of a big map
 				if (Score > BestScore)
 				{
 					BestScore = Score;
@@ -601,7 +606,7 @@ bool ABWBotController::DodgeQuads(FVector& Direction)
 			const FVector Way = Quad->GetVelocity().GetSafeNormal2D();
 			const float Ahead = Offset.Dot(Way);
 			const FVector Miss = (Offset - Way * Ahead) * FVector(1.f, 1.f, 0.f);
-			if (Ahead > -60.f && Ahead < Speed * 1.25f && Miss.Size2D() < 175.f)
+			if (Ahead > -60.f && Ahead < Speed * 1.25f && Miss.Size2D() < Quad->GetSpec().HullHalf.Y + 125.f)
 			{
 				bDanger = true;
 				if (NoticedQuad < 0.f) { NoticedQuad = Now; }
@@ -616,13 +621,20 @@ bool ABWBotController::DodgeQuads(FVector& Direction)
 		}
 		else if (!Direction.IsNearlyZero())
 		{
-			// A parked bike is just something to walk round.
-			const float Distance = Offset.Size2D();
-			if (Distance < 190.f && Distance > 1.f && Direction.Dot(-Offset) > 0.f)
+			// A parked one is just something to walk round, by whichever end is nearer unless the way there leans clearly to one side.
+			const FVector& Half = Quad->GetSpec().HullHalf;
+			if (Offset.SizeSquared2D() > FMath::Square(Half.X + Half.Y + 110.f) || FMath::Abs(Offset.Z) > 260.f) { continue; }
+			const FRotator Level(0.f, Quad->GetActorRotation().Yaw, 0.f);
+			const FVector Local = Level.UnrotateVector(Offset);
+			const FVector Gap(Local.X - FMath::Clamp(Local.X, -Half.X, Half.X), Local.Y - FMath::Clamp(Local.Y, -Half.Y, Half.Y), 0.0);
+			const float Distance = Gap.Size2D();
+			const FVector Out = Level.RotateVector(Gap).GetSafeNormal2D();
+			if (Distance < 95.f && Distance > 1.f && Direction.Dot(Out) < 0.f)
 			{
-				const FVector Out = Offset.GetSafeNormal2D();
 				const FVector Round = FVector::CrossProduct(FVector::UpVector, Out);
-				Direction = (Round * (Direction.Dot(Round) >= 0.f ? 1.f : -1.f) + Out * 0.4f).GetSafeNormal2D();
+				const float Lean = Direction.Dot(Round);
+				const float Way = FMath::Abs(Lean) > 0.35f ? Lean : (float)Offset.Dot(Round);
+				Direction = (Round * (Way >= 0.f ? 1.f : -1.f) + Out * 0.4f).GetSafeNormal2D();
 			}
 		}
 	}

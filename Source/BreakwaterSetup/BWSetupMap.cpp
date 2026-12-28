@@ -1,5 +1,6 @@
 #include "BWSetup.h"
 #include "BWExplosive.h"
+#include "BWQuad.h"
 #include "BWScenery.h"
 #include "BWYard.h"
 #include "Components/AudioComponent.h"
@@ -536,7 +537,8 @@ void FBWSetup::BuildMap(const FJson& Level)
 		const FVector P = Q.GetLocation();
 		const FCollisionObjectQueryParams Solid(ECC_WorldStatic);
 		const bool bFloor = World->LineTraceSingleByObjectType(Floor, P + FVector(0.f, 0.f, 150.f), P - FVector(0.f, 0.f, 50.f), Solid);
-		const FVector Room = Yard->RideKinds[UE_PTRDIFF_TO_INT32(&Q - Yard->Quads.GetData())] == EBWRide::Tug ? FVector(142.f, 74.f, 40.f) : FVector(95.f, 58.f, 40.f);
+		const FBWRideSpec& Ride = ABWQuad::SpecOf(Yard->RideKinds[UE_PTRDIFF_TO_INT32(&Q - Yard->Quads.GetData())]);
+		const FVector Room(Ride.HullHalf.X + 5.0, Ride.HullHalf.Y + 6.0, 40.0);
 		const bool bClear = !World->OverlapAnyTestByObjectType(P + FVector(0.f, 0.f, 72.f), Q.GetRotation(), Solid, FCollisionShape::MakeBox(FVector3f(Room)));
 		if (!bFloor || !bClear || FMath::Abs(Floor.ImpactPoint.Z - P.Z) > 5.0) { ++Boxed; }
 	}

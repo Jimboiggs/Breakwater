@@ -335,6 +335,7 @@ const TArray<FBWMapInfo>& FBWData::Maps()
 		{ TEXT("Longacre"), TEXT("LONGACRE DEPOT"), TEXT("Distribution warehouse. Long racking aisles, a sorting line, a mezzanine and trailers on the docks.") },
 		{ TEXT("Sable"), TEXT("SABLE POINT"), TEXT("Two-storey penthouse at dusk, forty floors up. Glass walls, a pool terrace and a helipad.") },
 		{ TEXT("Meridian"), TEXT("THE MERIDIAN"), TEXT("Eight double-deck coaches at full speed. Two decks, two open terraces and the roof. Mind the edge.") },
+		{ TEXT("Privolye"), TEXT("PRIVOLYE"), TEXT("A whole city, abandoned for forty years. More bots than usual, and quads, 4x4s and trucks to drive."), true },
 	};
 	return Table;
 }
@@ -354,7 +355,9 @@ const TArray<FString>& FBWData::Callsigns()
 	static const TArray<FString> Names = {
 		TEXT("Halyard"), TEXT("Bulkhead"), TEXT("Kestrel"), TEXT("Ferrous"), TEXT("Sable"), TEXT("Longshore"),
 		TEXT("Mistral"), TEXT("Ratchet"), TEXT("Stevedore"), TEXT("Cinder"), TEXT("Bollard"), TEXT("Tarpaulin"),
-		TEXT("Gantry"), TEXT("Ironside"), TEXT("Lookout"), TEXT("Slipway")
+		TEXT("Gantry"), TEXT("Ironside"), TEXT("Lookout"), TEXT("Slipway"),
+		TEXT("Capstan"), TEXT("Windlass"), TEXT("Marline"), TEXT("Tinder"), TEXT("Copper"), TEXT("Lantern"),
+		TEXT("Fulmar"), TEXT("Rivet"), TEXT("Trestle"), TEXT("Quarry")
 	};
 	return Names;
 }

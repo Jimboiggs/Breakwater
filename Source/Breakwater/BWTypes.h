@@ -105,6 +105,8 @@ enum class EBWRide : uint8
 {
 	Quad,
 	Tug,
+	Suv,
+	Truck,
 	Count UMETA(Hidden)
 };
 
@@ -128,6 +130,7 @@ struct BREAKWATER_API FBWMapInfo
 	const TCHAR* Level;
 	const TCHAR* Name;
 	const TCHAR* Description;
+	bool bBig = false;		// room for more bots than usual
 };
 
 /** Everything that makes one gun feel different from another. Edit the table in BWTypes.cpp to rebalance. */

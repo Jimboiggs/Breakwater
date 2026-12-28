@@ -54,6 +54,8 @@ void UBWSettings::SetToDefaults()
 	ScoreLimit = 30;
 	TeamSize = 4;
 	TeamScoreLimit = 50;
+	BigBotCount = 17;
+	BigTeamSize = 9;
 	Mission = 0;
 	MissionsOpen = 1;
 }

@@ -5,6 +5,7 @@
 #include "Components/BoxComponent.h"
 #include "Engine/World.h"
 #include "Algo/Reverse.h"
+#include "Async/ParallelFor.h"
 #include "EngineUtils.h"
 
 ABWYard::ABWYard()
@@ -64,9 +65,8 @@ void UBWNavGrid::Build(const FVector2D& HalfExtent, float Ceiling, const TArray<
 	const float Lowest = -120.f;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(BWNavGrid), false);
 	const FCollisionObjectQueryParams Solid(ECC_TO_BITFIELD(ECC_WorldStatic) | ECC_TO_BITFIELD(ECC_WorldDynamic));
-	for (int32 Column = 0; Column < SizeX * SizeY; ++Column)
+	auto Probe = [&](int32 Column, TArray<FSpot>& Out)
 	{
-		First.Add(Spots.Num());
 		// Down through one floor after another. Starting under container roofs means their insides count as ground too.
 		FVector From(Origin.X + (Column % SizeX + 0.5f) * CellSize, Origin.Y + (Column / SizeX + 0.5f) * CellSize, Ceiling);
 		float Above = Ceiling + 1000.f;
@@ -84,12 +84,34 @@ void UBWNavGrid::Build(const FVector2D& HalfExtent, float Ceiling, const TArray<
 			Above = Hit.ImpactPoint.Z;
 			if (Headroom < 150.f) { continue; }		// the floor a stair tread stands on is not somewhere to be
 			if (Hit.ImpactNormal.Z < 0.7f || World->OverlapAnyTestByObjectType(Hit.ImpactPoint + FVector(0.f, 0.f, 40.f + 70.f), FQuat::Identity, Solid, Body, Params)) { continue; }
-			FSpot& Spot = Spots.AddDefaulted_GetRef();
+			FSpot& Spot = Out.AddDefaulted_GetRef();
 			Spot.Height = Hit.ImpactPoint.Z;
 			Spot.Column = Column;
 		}
+	};
+	// A row at a time on every core. Nothing moves while a match is being set up, and only looking is safe from any thread.
+	TArray<TArray<FSpot>> Rows;
+	Rows.SetNum(SizeY);
+	ParallelFor(SizeY, [&](int32 Y)
+	{
+		for (int32 X = 0; X < SizeX; ++X) { Probe(Y * SizeX + X, Rows[Y]); }
+	});
+	int32 Filled = 0;
+	for (const TArray<FSpot>& Row : Rows)
+	{
+		for (const FSpot& Spot : Row)
+		{
+			for (; Filled <= Spot.Column; ++Filled) { First.Add(Spots.Num()); }
+			Spots.Add(Spot);
+		}
 	}
-	First.Add(Spots.Num());
+	for (; Filled <= SizeX * SizeY; ++Filled) { First.Add(Spots.Num()); }
+	Rows.Empty();
+
+	Cost.Init(TNumericLimits<float>::Max(), Spots.Num());
+	Parent.Init(INDEX_NONE, Spots.Num());
+	Settled.Init(false, Spots.Num());
+	Touched.Reset();
 
 	// Keep only what can be walked to from where people appear, so nobody is sent to a roof.
 	TArray<int32> Open;
@@ -206,10 +228,10 @@ int32 UBWNavGrid::NearestOpen(const FVector& P, float MaxDistance) const
 				for (int32 i = First[Column]; i < First[Column + 1]; ++i)
 				{
 					if (!Spots[i].bOpen) { continue; }
-					const float Cost = FVector::Dist2D(ToWorld(i), P) + Off(Spots[i].Height, P.Z) * 2.5f;
-					if (Cost < BestCost)
+					const float Price = FVector::Dist2D(ToWorld(i), P) + Off(Spots[i].Height, P.Z) * 2.5f;
+					if (Price < BestCost)
 					{
-						BestCost = Cost;
+						BestCost = Price;
 						Best = i;
 					}
 				}
@@ -280,10 +302,13 @@ bool UBWNavGrid::FindPath(const FVector& From, const FVector& To, TArray<FVector
 		int32 Spot;
 		bool operator<(const FNode& Other) const { return Priority < Other.Priority; }
 	};
-	TArray<float> Cost;
-	TArray<int32> Parent;
-	Cost.Init(TNumericLimits<float>::Max(), Spots.Num());
-	Parent.Init(INDEX_NONE, Spots.Num());
+	for (const int32 Spot : Touched)		// tidy up after the last search, rather than wiping the whole map every time
+	{
+		Cost[Spot] = TNumericLimits<float>::Max();
+		Parent[Spot] = INDEX_NONE;
+		Settled[Spot] = false;
+	}
+	Touched.Reset();
 	TArray<FNode> Heap;
 	const FIntPoint G(Spots[Goal].Column % SizeX, Spots[Goal].Column / SizeX);
 	const float GoalHeight = Spots[Goal].Height;
@@ -294,7 +319,10 @@ bool UBWNavGrid::FindPath(const FVector& From, const FVector& To, TArray<FVector
 		const float Flat = (float)FMath::Max(DX, DY) + 0.4142f * FMath::Min(DX, DY);
 		return FMath::Max(Flat, FMath::Abs(Spots[Spot].Height - GoalHeight) / MaxStep);		// climbing takes at least this many strides
 	};
+	// Across a big map, lean towards the goal: a path a tenth longer for an eighth of the work.
+	const float Lean = FMath::GetMappedRangeValueClamped(FVector2D(60.f, 260.f), FVector2D(1.f, 2.f), Estimate(Start));
 	Cost[Start] = 0.f;
+	Touched.Add(Start);
 	Heap.HeapPush({ 0.f, Start });
 
 	bool bFound = false;
@@ -307,20 +335,22 @@ bool UBWNavGrid::FindPath(const FVector& From, const FVector& To, TArray<FVector
 			bFound = true;
 			break;
 		}
-		if (Node.Priority > Cost[Node.Spot] + Estimate(Node.Spot) + 0.01f) { continue; }	// an older, longer entry
+		if (Settled[Node.Spot]) { continue; }	// an older, longer entry
+		Settled[Node.Spot] = true;
 		for (int32 DY = -1; DY <= 1; ++DY)
 		{
 			for (int32 DX = -1; DX <= 1; ++DX)
 			{
 				const int32 Next = DX || DY ? Stride(Node.Spot, DX, DY) : INDEX_NONE;
-				if (Next == INDEX_NONE) { continue; }
+				if (Next == INDEX_NONE || Settled[Next]) { continue; }
 				static constexpr float WallCost[] = { 1.1f, 0.45f, 0.12f, 0.f };
 				const float NewCost = Cost[Node.Spot] + ((DX && DY) ? 1.4142f : 1.f) * (1.f + WallCost[FMath::Min<int32>(Spots[Next].Clearance, 3)]);
 				if (NewCost < Cost[Next])
 				{
+					if (Parent[Next] == INDEX_NONE) { Touched.Add(Next); }
 					Cost[Next] = NewCost;
 					Parent[Next] = Node.Spot;
-					Heap.HeapPush({ NewCost + Estimate(Next), Next });
+					Heap.HeapPush({ NewCost + Lean * Estimate(Next), Next });
 				}
 			}
 		}

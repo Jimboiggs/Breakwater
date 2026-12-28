@@ -1,5 +1,6 @@
 #include "BWAssets.h"
 #include "Animation/AnimSequence.h"
+#include "BWQuad.h"
 #include "Breakwater.h"
 #include "Engine/GameInstance.h"
 #include "Engine/SkeletalMesh.h"
@@ -98,19 +99,17 @@ void UBWAssets::Initialize(FSubsystemCollectionBase& Collection)
 	CountdownBeep = Sound(TEXT("S_Beep"));
 	MatchEnd = Sound(TEXT("S_MatchEnd"));
 
-	const TCHAR* RideNames[] = { TEXT("Quad"), TEXT("Tug") };
-	const TCHAR* RidePoses[] = { TEXT("A_TP_Ride"), TEXT("A_TP_Drive") };
-	const int32 RidePaints[] = { 4, 3 };
 	for (int32 Kind = 0; Kind < (int32)EBWRide::Count; ++Kind)
 	{
-		const FString Name = RideNames[Kind];
+		const FBWRideSpec& Spec = ABWQuad::SpecOf((EBWRide)Kind);
+		const FString Name = Spec.Model;
 		FBWRideAssets& R = Rides.AddDefaulted_GetRef();
 		R.Body = Load<UStaticMesh>(AssetPath(TEXT("Vehicles"), TEXT("SM_") + Name + TEXT("Body")));
 		R.Bars = Load<UStaticMesh>(AssetPath(TEXT("Vehicles"), TEXT("SM_") + Name + TEXT("Bars")));
 		R.WheelFront = Load<UStaticMesh>(AssetPath(TEXT("Vehicles"), TEXT("SM_") + Name + TEXT("WheelF")));
 		R.WheelBack = Load<UStaticMesh>(AssetPath(TEXT("Vehicles"), TEXT("SM_") + Name + TEXT("WheelR")));
-		R.Pose = Load<UAnimSequence>(AssetPath(TEXT("Animation"), RidePoses[Kind]));
-		for (int32 i = 0; i < RidePaints[Kind]; ++i)
+		R.Pose = Load<UAnimSequence>(AssetPath(TEXT("Animation"), Spec.bAstride ? TEXT("A_TP_Ride") : TEXT("A_TP_Drive")));
+		for (int32 i = 0; i < Spec.Paints; ++i)
 		{
 			if (UMaterialInterface* Paint = Load<UMaterialInterface>(AssetPath(TEXT("Materials"), FString::Printf(TEXT("MI_%sPaint_%d"), *Name, i)))) { R.Paints.Add(Paint); }
 		}

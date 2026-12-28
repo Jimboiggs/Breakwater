@@ -620,7 +620,7 @@ void SBWHud::PaintRiding(FBWDraw& D, const ABWPlayerController& Player) const
 	}
 	else if (const ABWQuad* Near = Player.GetQuadInReach())
 	{
-		D.Text(FString::Printf(TEXT("%s  %s"), bPad ? TEXT("D-PAD UP") : TEXT("F"), Near->GetKind() == EBWRide::Quad ? TEXT("RIDE") : TEXT("DRIVE")), D.Width * 0.5f, 632.f, 25.f, White, 0.5f);
+		D.Text(FString::Printf(TEXT("%s  %s"), bPad ? TEXT("D-PAD UP") : TEXT("F"), Near->GetSpec().bAstride ? TEXT("RIDE") : TEXT("DRIVE")), D.Width * 0.5f, 632.f, 25.f, White, 0.5f);
 	}
 }
 
@@ -774,7 +774,7 @@ void SBWHud::PaintStandings(FBWDraw& D, const ABWPlayerController& Player, float
 	const TArray<ABWPlayerState*> All = Mode->GetStandings();
 	const bool bTeams = Mode->IsTeamGame();
 	const float Heads = bTeams ? 104.f : 30.f;
-	const float Row = FMath::Clamp((MaxHeight - Heads) / FMath::Max(1, All.Num()), 26.f, 44.f);
+	const float Row = FMath::Clamp((MaxHeight - Heads) / FMath::Max(1, All.Num()), 24.f, 44.f);
 	const float Letter = FMath::Min(24.f, Row * 0.55f);
 	const float Pad = (Row - 2.f - Letter * 1.2f) * 0.5f;
 	const float ColK = X + W - 330.f;

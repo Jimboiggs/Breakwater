@@ -92,6 +92,12 @@ private:
 	TArray<FSpot> Spots;
 	TArray<int32> First;		// where each column's spots start; one extra at the end
 
+	// Working space for FindPath, kept between searches. Only the game thread looks for paths.
+	mutable TArray<float> Cost;
+	mutable TArray<int32> Parent;
+	mutable TBitArray<> Settled;
+	mutable TArray<int32> Touched;
+
 	bool Inside(int32 X, int32 Y) const { return X >= 0 && Y >= 0 && X < SizeX && Y < SizeY; }
 	FIntPoint ToCell(const FVector& P) const { return FIntPoint(FMath::FloorToInt((P.X - Origin.X) / CellSize), FMath::FloorToInt((P.Y - Origin.Y) / CellSize)); }
 	FVector ToWorld(int32 Spot) const { const FSpot& S = Spots[Spot]; return FVector(Origin.X + (S.Column % SizeX + 0.5f) * CellSize, Origin.Y + (S.Column / SizeX + 0.5f) * CellSize, S.Height); }

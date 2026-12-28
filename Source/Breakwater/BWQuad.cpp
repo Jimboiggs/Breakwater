@@ -26,6 +26,10 @@ const FBWRideSpec& ABWQuad::SpecOf(EBWRide Kind)
 
 		FBWRideSpec Tug;
 		Tug.Name = TEXT("BAGGAGE TUG");
+		Tug.Model = TEXT("Tug");
+		Tug.Paints = 3;
+		Tug.bAstride = false;
+		Tug.Weight = 3.f;
 		Tug.WheelAt[0] = { 88.0, -54.0 };
 		Tug.WheelAt[1] = { 88.0, 54.0 };
 		Tug.WheelAt[2] = { -72.0, -56.0 };
@@ -55,12 +59,85 @@ const FBWRideSpec& ABWQuad::SpecOf(EBWRide Kind)
 		Tug.Motion.TightestTurn = 260.f;
 		Tug.Motion.Cornering = 900.f;
 		T.Add(Tug);
+
+		FBWRideSpec Suv;
+		Suv.Name = TEXT("4X4");
+		Suv.Model = TEXT("Suv");
+		Suv.Paints = 4;
+		Suv.bAstride = false;
+		Suv.WheelAt[0] = { 122.0, -74.0 };
+		Suv.WheelAt[1] = { 122.0, 74.0 };
+		Suv.WheelAt[2] = { -114.0, -74.0 };
+		Suv.WheelAt[3] = { -114.0, 74.0 };
+		Suv.WheelFront = 38.f;
+		Suv.WheelBack = 38.f;
+		Suv.HullHalf = FVector(204.f, 88.f, 72.f);
+		Suv.HullHeight = 118.f;
+		Suv.BarsAt = FVector(44.f, -38.f, 106.f);
+		Suv.Column = FVector(-0.5f, 0.f, 0.866f);
+		Suv.BarsLock = 130.f;
+		Suv.Seat = FVector(-12.f, -38.f, 94.f);
+		Suv.Reach = 310.f;
+		Suv.CameraHeight = 205.f;
+		Suv.CameraBack = 640.f;
+		Suv.Lean = 0.55f;
+		Suv.SoundPitch = 0.72f;
+		Suv.Toughness = 620.f;
+		Suv.BlastScale = 1.7f;
+		Suv.Weight = 5.f;
+		Suv.Lethal = 560.f;
+		Suv.Heart = FVector(140.f, 0.f, 85.f);
+		Suv.Motion.TopSpeed = 1950.f;		// 70 km/h
+		Suv.Motion.TopReverse = 560.f;
+		Suv.Motion.Pull = 860.f;
+		Suv.Motion.Brakes = 1900.f;
+		Suv.Motion.Grip = 6.f;
+		Suv.Motion.DriftGrip = 1.7f;
+		Suv.Motion.TightestTurn = 420.f;
+		Suv.Motion.Cornering = 1200.f;
+		T.Add(Suv);
+
+		FBWRideSpec Truck;
+		Truck.Name = TEXT("TRUCK");
+		Truck.Model = TEXT("Truck");
+		Truck.Paints = 3;
+		Truck.bAstride = false;
+		Truck.WheelAt[0] = { 205.0, -92.0 };
+		Truck.WheelAt[1] = { 205.0, 92.0 };
+		Truck.WheelAt[2] = { -178.0, -92.0 };
+		Truck.WheelAt[3] = { -178.0, 92.0 };
+		Truck.WheelFront = 56.f;
+		Truck.WheelBack = 56.f;
+		Truck.HullHalf = FVector(318.f, 112.f, 118.f);
+		Truck.HullHeight = 180.f;
+		Truck.BarsAt = FVector(262.f, -55.f, 212.f);
+		Truck.Column = FVector(-0.5f, 0.f, 0.866f);
+		Truck.BarsLock = 160.f;
+		Truck.Seat = FVector(206.f, -55.f, 200.f);
+		Truck.Reach = 430.f;
+		Truck.CameraHeight = 320.f;
+		Truck.CameraBack = 980.f;
+		Truck.Lean = 0.4f;
+		Truck.SoundPitch = 0.46f;
+		Truck.Toughness = 1000.f;
+		Truck.BlastScale = 2.3f;
+		Truck.Weight = 16.f;
+		Truck.Lethal = 420.f;
+		Truck.Heart = FVector(190.f, 0.f, 120.f);
+		Truck.Motion.TopSpeed = 1380.f;		// 50 km/h
+		Truck.Motion.TopReverse = 420.f;
+		Truck.Motion.Pull = 460.f;
+		Truck.Motion.Brakes = 1350.f;
+		Truck.Motion.Grip = 8.f;
+		Truck.Motion.DriftGrip = 2.6f;
+		Truck.Motion.TightestTurn = 640.f;
+		Truck.Motion.Cornering = 760.f;
+		T.Add(Truck);
 		return T;
 	}();
 	return Table[FMath::Clamp((int32)Kind, 0, Table.Num() - 1)];
 }
 
-static constexpr float LethalSpeed = 640.f;
 static constexpr float HarmlessSpeed = 260.f;
 static constexpr float AnswerFor = 4.f;
 
@@ -137,7 +214,7 @@ void ABWQuad::SetHome(const FTransform& Where, EBWRide InKind, int32 PaintIndex)
 		Bars->SetStaticMesh(Parts.Bars);
 		for (int32 i = 0; i < 4; ++i) { Wheels[i]->SetStaticMesh(i < 2 ? Parts.WheelFront : Parts.WheelBack); }
 		// The painted panels are the one slot named after the paint.
-		const int32 Slot = Body->GetMaterialIndex(Kind == EBWRide::Tug ? TEXT("MI_TugPaint") : TEXT("MI_QuadPaint"));
+		const int32 Slot = Body->GetMaterialIndex(*FString::Printf(TEXT("MI_%sPaint"), Spec.Model));
 		if (Slot != INDEX_NONE && Parts.Paints.Num()) { Body->SetMaterial(Slot, Parts.Paints[PaintIndex % Parts.Paints.Num()]); }
 	}
 	GoHome();
@@ -313,13 +390,16 @@ float ABWQuad::ProbeGround(float Dt)
 
 void ABWQuad::MoveLevel(float Dt)
 {
+	// Being pushed by another vehicle goes through the same tests as driving, so nobody is pushed through a wall.
+	const FVector2D Push = Shoved.GetClampedToMaxSize(40.0);
+	Shoved = FVector2D::ZeroVector;
 	UWorld* World = GetWorld();
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(BWQuadMove), false, this);
 	if (Driver.IsValid()) { Params.AddIgnoredActor(Driver.Get()); }
 	const FCollisionObjectQueryParams Solid(ECC_TO_BITFIELD(ECC_WorldStatic) | ECC_TO_BITFIELD(ECC_WorldDynamic));
 	const float HullHeight = GetSpec().HullHeight;
 	const FCollisionShape Shape = FCollisionShape::MakeBox(FVector3f(GetSpec().HullHalf));
-	FVector Left(Motion.VX * Dt, Motion.VY * Dt, 0.f);
+	FVector Left(Motion.VX * Dt + Push.X, Motion.VY * Dt + Push.Y, 0.f);
 
 	for (int32 Try = 0; Try < 3 && Left.SizeSquared() > 0.0001; ++Try)
 	{
@@ -448,6 +528,30 @@ void ABWQuad::Tick(float DeltaSeconds)
 	}
 }
 
+bool ABWQuad::Overlaps(const ABWQuad& Other, FVector2D& OutAway, float& OutDepth) const
+{
+	// Two boxes seen from above. If there is a side of either one that keeps them apart, they are apart.
+	const FVector2D Apart(Motion.X - Other.Motion.X, Motion.Y - Other.Motion.Y);
+	const FVector2D A[2] = { FVector2D(FMath::Cos(Motion.Yaw), FMath::Sin(Motion.Yaw)), FVector2D(-FMath::Sin(Motion.Yaw), FMath::Cos(Motion.Yaw)) };
+	const FVector2D B[2] = { FVector2D(FMath::Cos(Other.Motion.Yaw), FMath::Sin(Other.Motion.Yaw)), FVector2D(-FMath::Sin(Other.Motion.Yaw), FMath::Cos(Other.Motion.Yaw)) };
+	const FVector& P = GetSpec().HullHalf;
+	const FVector& Q = Other.GetSpec().HullHalf;
+	OutDepth = MAX_flt;
+	for (const FVector2D& Way : { A[0], A[1], B[0], B[1] })
+	{
+		const double Gap = FVector2D::DotProduct(Apart, Way);
+		const double Room = P.X * FMath::Abs(FVector2D::DotProduct(A[0], Way)) + P.Y * FMath::Abs(FVector2D::DotProduct(A[1], Way)) + Q.X * FMath::Abs(FVector2D::DotProduct(B[0], Way)) + Q.Y * FMath::Abs(FVector2D::DotProduct(B[1], Way));
+		const double Depth = Room - FMath::Abs(Gap);
+		if (Depth <= 0.0) { return false; }
+		if (Depth < OutDepth)
+		{
+			OutDepth = (float)Depth;
+			OutAway = Gap >= 0.0 ? Way : -Way;
+		}
+	}
+	return true;
+}
+
 void ABWQuad::ShoveQuads()
 {
 	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
@@ -455,22 +559,26 @@ void ABWQuad::ShoveQuads()
 	for (ABWQuad* Other : Mode->GetQuads())
 	{
 		if (!Other || Other == this) { continue; }
-		const FVector2D Apart(Motion.X - Other->Motion.X, Motion.Y - Other->Motion.Y);
-		const float Distance = Apart.Size();
-		const float Room = GetSpec().HullHalf.X * 0.5f + Other->GetSpec().HullHalf.X * 0.5f + 77.f;
-		if (Distance > Room || Distance < 1.f || FMath::Abs(Motion.Z - Other->Motion.Z) > 90.f) { continue; }
-		const FVector2D N = Apart / Distance;
+		if (FMath::Abs(Motion.Z - Other->Motion.Z) > 90.f) { continue; }
+		FVector2D N;
+		float Overlap = 0.f;
+		if (!Overlaps(*Other, N, Overlap)) { continue; }
+
+		// The heavier one gives less ground and loses less speed.
+		const float Mine = GetSpec().Weight;
+		const float Theirs = Other->GetSpec().Weight;
+		const float MyShare = Theirs / (Mine + Theirs);
 		const float Closing = -((Motion.VX - Other->Motion.VX) * N.X + (Motion.VY - Other->Motion.VY) * N.Y);
-		const float Overlap = (Room - Distance) * 0.5f;
-		Motion.X += N.X * Overlap;
-		Motion.Y += N.Y * Overlap;
+		Motion.X += N.X * Overlap * MyShare;
+		Motion.Y += N.Y * Overlap * MyShare;
+		Other->Shoved += -N * Overlap * (1.f - MyShare);
+		Other->bResting = false;
 		if (Closing > 0.f)
 		{
-			Motion.VX += N.X * Closing * 0.7f;
-			Motion.VY += N.Y * Closing * 0.7f;
-			Other->Motion.VX -= N.X * Closing * 0.7f;
-			Other->Motion.VY -= N.Y * Closing * 0.7f;
-			Other->bResting = false;
+			Motion.VX += N.X * Closing * 1.4f * MyShare;
+			Motion.VY += N.Y * Closing * 1.4f * MyShare;
+			Other->Motion.VX -= N.X * Closing * 1.4f * (1.f - MyShare);
+			Other->Motion.VY -= N.Y * Closing * 1.4f * (1.f - MyShare);
 			const float Now = GetWorld()->GetTimeSeconds();
 			if (Closing > 150.f && Now > NextThud)
 			{
@@ -511,7 +619,8 @@ void ABWQuad::RunPeopleOver()
 		const FVector Way = (Velocity.GetSafeNormal2D() + Towards * 0.45f + FVector(0.f, 0.f, 0.42f)).GetSafeNormal();
 		if (bFoe && Speed > HarmlessSpeed)
 		{
-			const float Damage = Speed >= LethalSpeed ? 250.f : FMath::GetMappedRangeValueClamped(FVector2D(HarmlessSpeed, LethalSpeed), FVector2D(18.f, 95.f), Speed);
+			const float Lethal = GetSpec().Lethal;
+			const float Damage = Speed >= Lethal ? 250.f : FMath::GetMappedRangeValueClamped(FVector2D(HarmlessSpeed, Lethal), FVector2D(18.f, 95.f), Speed);
 			FHitResult Hit;
 			Hit.ImpactPoint = Who->GetChestLocation();
 			Who->ReceiveHit(Damage, EBWHitZone::Torso, Blame, Hit, Way, EBWCause::Quad);
@@ -523,8 +632,9 @@ void ABWQuad::RunPeopleOver()
 			const float Side = Local.Y >= 0.f ? 1.f : -1.f;
 			Who->LaunchCharacter(GetActorRightVector() * Side * (220.f + Speed * 0.25f) + Velocity * 0.45f + FVector(0.f, 0.f, 170.f), true, true);
 		}
-		Motion.VX *= 0.93f;
-		Motion.VY *= 0.93f;
+		const float Keep = 1.f - 0.07f / FMath::Sqrt(GetSpec().Weight);		// a truck hardly notices
+		Motion.VX *= Keep;
+		Motion.VY *= Keep;
 		if (Driver.IsValid())
 		{
 			if (ABWPlayerController* Player = Cast<ABWPlayerController>(Driver->GetController())) { Player->Rumble(0.8f, 0.2f); }

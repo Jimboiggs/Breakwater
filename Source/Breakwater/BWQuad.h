@@ -14,6 +14,9 @@ class UStaticMeshComponent;
 struct FBWRideSpec
 {
 	const TCHAR* Name = TEXT("QUAD");
+	const TCHAR* Model = TEXT("Quad");		// its meshes are SM_<Model>Body and so on, its paint MI_<Model>Paint_0 upwards
+	int32 Paints = 4;
+	bool bAstride = true;			// sat on, rather than in
 	FVector2D WheelAt[4] = { { 64.0, -43.0 }, { 64.0, 43.0 }, { -62.0, -43.0 }, { -62.0, 43.0 } };	// front left, front right, back left, back right
 	float WheelFront = 29.f;		// radius
 	float WheelBack = 29.f;
@@ -30,12 +33,14 @@ struct FBWRideSpec
 	float SoundPitch = 1.f;
 	float Toughness = 240.f;
 	float BlastScale = 1.2f;
+	float Weight = 1.f;				// against other vehicles
+	float Lethal = 640.f;			// anyone hit faster than this is dead
 	FVector Heart = FVector(5.f, 0.f, 70.f);
 	FBWQuadMotion Motion;
 };
 
 /**
- * Something to drive: a quad bike or an airport tug. Walk up, get on, drive. Anyone in front of it when it is moving gets run over.
+ * Something to drive: a quad bike, an airport tug, a 4x4 or a truck. Walk up, get on, drive. Anyone in front of it when it is moving gets run over.
  * It is moved by FBWQuadMotion rather than the physics engine, so it always behaves the same.
  */
 UCLASS()
@@ -81,6 +86,7 @@ private:
 	float ProbeGround(float Dt);
 	void RunPeopleOver();
 	void ShoveQuads();
+	bool Overlaps(const ABWQuad& Other, FVector2D& OutAway, float& OutDepth) const;
 	void UpdateWheels(float DeltaSeconds);
 	void UpdateSound(float DeltaSeconds);
 	bool FindExit(FVector& OutPlace) const;
@@ -97,6 +103,7 @@ private:
 	FTransform Home;
 	TWeakObjectPtr<ABWCharacter> Driver;
 	TWeakObjectPtr<ABWCharacter> LastDriver;		// still answers for the bike for a moment after jumping off
+	FVector2D Shoved = FVector2D::ZeroVector;		// by other vehicles, since the last step
 	float LeftAt = -100.f;
 	TMap<TWeakObjectPtr<ABWCharacter>, float> Struck;
 

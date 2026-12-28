@@ -198,7 +198,7 @@ FTransform ABWGameMode::ChooseSpawn(const AController* Who)
 	for (int32 i = 0; i < Yard->Spawns.Num(); ++i)
 	{
 		const FVector At = Yard->Spawns[i].GetLocation() + FVector(0.f, 0.f, 60.f);
-		float Nearest = 6000.f;
+		float Nearest = 30000.f;
 		float NearestFriend = 6000.f;
 		float Score = FMath::FRandRange(0.f, 350.f);
 		for (const ABWCharacter* Other : Fighters)
@@ -218,6 +218,7 @@ FTransform ABWGameMode::ChooseSpawn(const AController* Who)
 		}
 		Score += FMath::Min(Nearest, 2600.f);
 		if (Nearest < 700.f) { Score -= 3000.f; }
+		if (Nearest < 29000.f) { Score -= FMath::Clamp((Nearest - 4500.f) * 0.25f, 0.f, 1800.f); }		// on a big map, not miles from anybody
 		if (Team != BWTeam::None)
 		{
 			if (bOpening) { Score += ((At.X < 0.f) == ((Team == BWTeam::Home) != bSwapSides)) ? 6000.f : 0.f; }		// sides start at opposite ends
