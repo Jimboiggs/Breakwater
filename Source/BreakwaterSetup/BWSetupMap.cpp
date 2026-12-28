@@ -225,7 +225,7 @@ void FBWSetup::BuildMap(const FJson& Level)
 	if (UStaticMesh* Dome = MeshOf(TEXT("SM_SkyDome")))
 	{
 		UStaticMeshComponent* Sky = Place(Dome, FVector::ZeroVector, 0.f, TEXT("Sky"), TEXT("Backdrop"));
-		Sky->SetWorldScale3D(FVector(900.f));
+		Sky->SetWorldScale3D(FVector(Level->HasField(TEXT("dome")) ? Number(TEXT("dome")) : 900.f));		// hundreds of metres, wider where there is a view
 		Sky->SetMaterial(0, Material(Level->GetStringField(TEXT("sky"))));
 		Sky->SetCollisionProfileName(TEXT("NoCollision"));
 		Sky->SetCastShadow(false);
@@ -321,7 +321,7 @@ void FBWSetup::BuildMap(const FJson& Level)
 		F->SetVolumetricFog(true);				// only on the top effects setting
 		F->VolumetricFogScatteringDistribution = 0.55f;
 		F->VolumetricFogDistance = 5000.f;
-		F->SetFogCutoffDistance(70000.f);		// leaves the sky photograph alone
+		F->SetFogCutoffDistance(Level->HasField(TEXT("dome")) ? Number(TEXT("dome")) * 90.f : 70000.f);		// leaves the sky photograph alone
 	}
 	for (const TSharedPtr<FJsonValue>& V : Level->GetArrayField(TEXT("lamps")))		// over doors and work benches, and in rooms: place, then strength and whether it is a cold tube
 	{
@@ -407,7 +407,7 @@ void FBWSetup::BuildMap(const FJson& Level)
 	Yard->HalfExtent = FVector2D(Half[0]->AsNumber(), Half[1]->AsNumber());
 	if (Level->HasField(TEXT("ceiling"))) { Yard->Ceiling = Number(TEXT("ceiling")); }
 	if (Level->HasField(TEXT("abyss"))) { Yard->Abyss = Number(TEXT("abyss")); }
-	Yard->bSea = Level->GetBoolField(TEXT("water")) && Level->HasField(TEXT("abyss"));
+	Yard->bSea = Level->GetBoolField(TEXT("water")) && Level->HasField(TEXT("abyss")) && Number(TEXT("sealevel")) > Number(TEXT("abyss")) - 1000.f;
 	for (const TSharedPtr<FJsonValue>& V : Level->GetArrayField(TEXT("hotspots")))
 	{
 		Yard->Hotspots.Add(FVector(V->AsArray()[0]->AsNumber(), V->AsArray()[1]->AsNumber(), V->AsArray()[2]->AsNumber()));

@@ -333,6 +333,7 @@ const TArray<FBWMapInfo>& FBWData::Maps()
 		{ TEXT("Corvane"), TEXT("THE CORVANE"), TEXT("Motor yacht at sunset. Four decks, open stairs and nowhere to run. Mind the edge.") },
 		{ TEXT("Skerry"), TEXT("SKERRY DOCKYARD"), TEXT("Ship repair yard under a grey sky. Fight round, under and through a ship in dry dock.") },
 		{ TEXT("Longacre"), TEXT("LONGACRE DEPOT"), TEXT("Distribution warehouse. Long racking aisles, a sorting line, a mezzanine and trailers on the docks.") },
+		{ TEXT("Sable"), TEXT("SABLE POINT"), TEXT("Two-storey penthouse at dusk, forty floors up. Glass walls, a pool terrace and a helipad.") },
 	};
 	return Table;
 }

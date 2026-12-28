@@ -643,6 +643,22 @@ void FBWSetup::BuildMaterials()
 		Finish(M);
 	}
 
+	// Clear glass: faint in the middle, brighter at a slant, and lit well enough to catch reflections.
+	{
+		UMaterial* M = Begin(TEXT("M_Pane"));
+		M->BlendMode = BLEND_Translucent;
+		M->TranslucencyLightingMode = TLM_SurfacePerPixelLighting;
+		M->TwoSided = true;
+		FGraph G(M);
+		FGraph::Set(G.Out()->BaseColor, G.Colour(TEXT("Tint"), FLinearColor(0.6f, 0.7f, 0.7f)));
+		FGraph::Set(G.Out()->Roughness, G.Number(TEXT("Roughness"), 0.03f));
+		FGraph::Set(G.Out()->Specular, G.Number(TEXT("Specular"), 0.6f));
+		FGraph::Set(G.Out()->Opacity, G.Code(TEXT("Clear in front, brighter at a slant"), CMOT_Float1,
+			TEXT("float f = 1.0 - saturate(abs(dot(normalize(V), normalize(N))));\nreturn saturate(O + 0.42 * f * f * f * f);"),
+			{ { TEXT("V"), G.ToCamera() }, { TEXT("N"), G.Up() }, { TEXT("O"), G.Number(TEXT("Opacity"), 0.07f) } }));
+		Finish(M);
+	}
+
 	// Decals.
 	{
 		UMaterial* M = Begin(TEXT("M_BulletHole"));
@@ -902,6 +918,7 @@ void FBWSetup::BuildMaterials()
 		else if (Kind == TEXT("thin")) { Instance(Name, TEXT("M_Thin"), {}, { { TEXT("Tint"), Shade(TEXT("tint")) } }, {}); }
 		else if (Kind == TEXT("grow")) { Instance(Name, TEXT("M_Grow"), { { TEXT("Sway"), Number(TEXT("sway")) } }, { { TEXT("Tint"), Shade(TEXT("tint")) }, { TEXT("Tint2"), Shade(TEXT("tint2")) } }, {}); }
 		else if (Kind == TEXT("coat")) { Instance(Name, TEXT("M_CarPaint"), { { TEXT("Metal"), Number(TEXT("metal")) }, { TEXT("Grime"), Number(TEXT("grime")) }, { TEXT("Shine"), Number(TEXT("shine")) } }, { { TEXT("Tint"), Shade(TEXT("tint")) } }, {}); }
+		else if (Kind == TEXT("pane")) { Instance(Name, TEXT("M_Pane"), { { TEXT("Opacity"), Number(TEXT("opacity")) }, { TEXT("Roughness"), Number(TEXT("rough")) } }, { { TEXT("Tint"), Shade(TEXT("tint")) } }, {}); }
 		else { Check(false, Name + TEXT(": unknown kind of surface")); }
 	}
 
