@@ -329,6 +329,7 @@ const TArray<FBWMapInfo>& FBWData::Maps()
 		{ TEXT("Callow"), TEXT("CALLOW STREET"), TEXT("London terrace at night. Three floors, narrow stairs and a wet street. Close and loud.") },
 		{ TEXT("Hazel"), TEXT("HAZEL AVENUE"), TEXT("Suburb on moving day. Six homes to clear, parked cars and removal trucks in the road.") },
 		{ TEXT("Aldermoor"), TEXT("ALDERMOOR STADIUM"), TEXT("Football ground the evening before a concert. Three stands, a stage, and changing rooms below.") },
+		{ TEXT("Corvane"), TEXT("THE CORVANE"), TEXT("Motor yacht at sunset. Four decks, open stairs and nowhere to run. Mind the edge.") },
 	};
 	return Table;
 }

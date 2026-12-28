@@ -14,6 +14,7 @@ A first person shooter against bots, for Unreal Engine 5.9. Everyone comes back 
 - **Callow Street.** Two knocked-through London townhouses at night, three floors each, with the street, back gardens and an alley round them. The smallest map, and the only one fought mostly indoors.
 - **Hazel Avenue.** A suburb on moving day: six homes you can go through, back gardens, cars, pickups and removal trucks. Four quad bikes.
 - **Aldermoor Stadium.** A football ground being set up for a concert: three stands you can climb, tunnels and changing rooms underneath, a stage at one end and kit all over the pitch. Three quad bikes and two tugs.
+- **The Corvane.** A motor yacht at sunset with four decks: garage and engine room, salon, bridge, and a sun deck on top. Rails keep you aboard, though a blast can still put you in the sea.
 
 **Guns.** BR-4 carbine, KR-76 rifle, VK-9 submachine gun, M-20 marksman rifle, HX-60 machine gun, SG-12 pump shotgun, LR-338 bolt-action sniper and P-17 pistol. You carry two, picked in the main menu. All the names are made up.
 
@@ -50,7 +51,7 @@ You only do this once. Most of it is waiting for downloads.
 **4. The game**
 - Unzip to a short path such as `C:\Games\Breakwater`. Avoid OneDrive folders: long paths and syncing both cause build errors.
 - Run `1_BuildGame.bat` (compiles the code).
-- Run `2_BuildContent.bat` (downloads six photo-scanned surfaces from Poly Haven, imports the art and builds the seven maps). It ends with a list of PASS and FAIL lines, saved as `SetupReport.txt`.
+- Run `2_BuildContent.bat` (downloads six photo-scanned surfaces from Poly Haven, imports the art and builds the eight maps). It ends with a list of PASS and FAIL lines, saved as `SetupReport.txt`.
 - Run `3_Play.bat`. The first start is slow because Unreal compiles shaders. Later starts are quick.
 
 If anything stops or shows FAIL, send the file it names back in the chat.
