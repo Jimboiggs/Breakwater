@@ -211,6 +211,13 @@ void FBWSetup::BuildMap(const FJson& Level)
 	{
 		UStaticMeshComponent* Water = Place(Plane, Level->HasField(TEXT("sealevel")) ? FVector(0.f, 0.f, Number(TEXT("sealevel"))) : FVector(0.f, 32000.f, -160.f), 0.f, TEXT("Water"), TEXT("Backdrop"));
 		Water->SetWorldScale3D(Level->HasField(TEXT("sealevel")) ? FVector(1400.f, 1400.f, 1.f) : FVector(1100.f, 599.f, 1.f));
+		const TArray<TSharedPtr<FJsonValue>>* Sea = nullptr;
+		if (Level->TryGetArrayField(TEXT("sea"), Sea) && Sea->Num() >= 4)
+		{
+			// Only on one side: middle, then size.
+			Water->SetWorldLocation(FVector((*Sea)[0]->AsNumber(), (*Sea)[1]->AsNumber(), Number(TEXT("sealevel"))));
+			Water->SetWorldScale3D(FVector((*Sea)[2]->AsNumber() / 100.0, (*Sea)[3]->AsNumber() / 100.0, 1.0));
+		}
 		Water->SetMaterial(0, Material(TEXT("M_Water")));
 		Water->SetCollisionProfileName(TEXT("NoCollision"));
 		Water->SetCastShadow(false);

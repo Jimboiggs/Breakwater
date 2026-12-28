@@ -5,7 +5,7 @@ A first person shooter against bots, for Unreal Engine 5.9. Everyone comes back 
 **Modes**, picked in the main menu:
 - **Free for all.** You against 7 bots, first to 30 kills, or the most kills after ten minutes.
 - **Team deathmatch.** Four against four, first team to 50. You are with the Wardens in olive, the Raiders wear black. Team mates cannot hurt each other.
-- **Story.** Eight missions, one on each map, called *Lantern*. See below.
+- **Story.** Eight missions, each on a different map, called *Lantern*. See below.
 
 **Maps**, picked in the main menu:
 - **Terminal 4.** A container yard. Close, lots of corners.
@@ -29,12 +29,14 @@ A first person shooter against bots, for Unreal Engine 5.9. Everyone comes back 
 - **Flash grenade.** Blinds anyone looking towards it, you included.
 - **Stun grenade.** Slows people down, feet and hands both.
 - **Stim.** Heals you at once and quickens your step for five seconds.
+- **Skerry Dockyard.** A drained dry dock with a ship in it: fight on the quays, on the dock floor under the hull, through the hold and up to the bridge. Railings and an unseen edge keep you out of the harbour. Three quad bikes and two tugs.
+- **Longacre Depot.** A warehouse that is still running: aisles of racking you can cut through in places, sorting belts, offices on a mezzanine, and trailers you can walk into. Two quad bikes and three tugs.
 
 ## The story
 
 Pick **Story** under Mode in the main menu. Finishing a mission opens the next one.
 
-You are Tern, one of the Wardens, a small crew who recover things for ports and insurers. Somebody has closed a harbour to look for a single crate, and it isn't guns inside. The missions run through all eight maps, from the container yard at dawn to a yacht at sunset.
+You are Tern, one of the Wardens, a small crew who recover things for ports and insurers. Somebody has closed a harbour to look for a single crate, and it isn't guns inside. The missions run through eight of the maps, from the container yard at dawn to a yacht at sunset.
 
 - The orange diamond marks where to go. Hold **F** (D-pad up) for anything you have to do by hand.
 - Dying puts you back at the last checkpoint. "Last checkpoint" in the pause menu does the same.
@@ -65,7 +67,7 @@ You only do this once. Most of it is waiting for downloads.
 **4. The game**
 - Unzip to a short path such as `C:\Games\Breakwater`. Avoid OneDrive folders: long paths and syncing both cause build errors.
 - Run `1_BuildGame.bat` (compiles the code).
-- Run `2_BuildContent.bat` (downloads six photo-scanned surfaces from Poly Haven, imports the art and builds the eight maps). It ends with a list of PASS and FAIL lines, saved as `SetupReport.txt`.
+- Run `2_BuildContent.bat` (downloads six photo-scanned surfaces from Poly Haven, imports the art and builds the ten maps). It ends with a list of PASS and FAIL lines, saved as `SetupReport.txt`.
 - Run `3_Play.bat`. The first start is slow because Unreal compiles shaders. Later starts are quick.
 
 If anything stops or shows FAIL, send the file it names back in the chat.

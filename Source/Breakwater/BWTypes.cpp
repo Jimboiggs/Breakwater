@@ -246,7 +246,7 @@ const FBWModeInfo& FBWData::Mode(EBWMode Mode)
 	static const FBWModeInfo Table[] = {
 		{ TEXT("FREE-FOR-ALL"), TEXT("Everyone is an enemy. Most eliminations wins.") },
 		{ TEXT("TEAM DEATHMATCH"), TEXT("Two sides, one shared score. You can't hurt your own team.") },
-		{ TEXT("STORY"), TEXT("Eight missions with the Wardens, one on each map.") },
+		{ TEXT("STORY"), TEXT("Eight missions with the Wardens, each on a different map.") },
 	};
 	return Table[FMath::Clamp<int32>((int32)Mode, 0, UE_ARRAY_COUNT(Table) - 1)];
 }
@@ -331,6 +331,8 @@ const TArray<FBWMapInfo>& FBWData::Maps()
 		{ TEXT("Hazel"), TEXT("HAZEL AVENUE"), TEXT("Suburb on moving day. Six homes to clear, parked cars and removal trucks in the road.") },
 		{ TEXT("Aldermoor"), TEXT("ALDERMOOR STADIUM"), TEXT("Football ground the evening before a concert. Three stands, a stage, and changing rooms below.") },
 		{ TEXT("Corvane"), TEXT("THE CORVANE"), TEXT("Motor yacht at sunset. Four decks, open stairs and nowhere to run. Mind the edge.") },
+		{ TEXT("Skerry"), TEXT("SKERRY DOCKYARD"), TEXT("Ship repair yard under a grey sky. Fight round, under and through a ship in dry dock.") },
+		{ TEXT("Longacre"), TEXT("LONGACRE DEPOT"), TEXT("Distribution warehouse. Long racking aisles, a sorting line, a mezzanine and trailers on the docks.") },
 	};
 	return Table;
 }

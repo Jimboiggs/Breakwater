@@ -756,6 +756,10 @@ void FBWSetup::BuildMaterials()
 	Instance(TEXT("MI_SkySuburb"), TEXT("M_Sky"), { { TEXT("Brightness"), 1.05f } }, {}, { { TEXT("Sky"), TEXT("T_SkySuburb") } });
 	Instance(TEXT("MI_SkyDusk"), TEXT("M_Sky"), { { TEXT("Brightness"), 1.f } }, {}, { { TEXT("Sky"), TEXT("T_SkyDusk") } });
 	Instance(TEXT("MI_SkySunset"), TEXT("M_Sky"), { { TEXT("Brightness"), 1.f } }, {}, { { TEXT("Sky"), TEXT("T_SkySunset") } });
+	Instance(TEXT("MI_SkyStorm"), TEXT("M_Sky"), { { TEXT("Brightness"), 1.f } }, {}, { { TEXT("Sky"), TEXT("T_SkyStorm") } });
+	Instance(TEXT("MI_SkyTower"), TEXT("M_Sky"), { { TEXT("Brightness"), 1.f } }, {}, { { TEXT("Sky"), TEXT("T_SkyTower") } });
+	Instance(TEXT("MI_SkyRail"), TEXT("M_Sky"), { { TEXT("Brightness"), 1.f } }, {}, { { TEXT("Sky"), TEXT("T_SkyRail") } });
+	Instance(TEXT("MI_SkyZone"), TEXT("M_Sky"), { { TEXT("Brightness"), 1.f } }, {}, { { TEXT("Sky"), TEXT("T_SkyZone") } });
 	Instance(TEXT("MI_Rain"), TEXT("M_Rain"), {}, {}, {});
 	Instance(TEXT("MI_RoadWet"), TEXT("M_Ground"), { { TEXT("Size"), 300.f }, { TEXT("Damp"), 1.f }, { TEXT("Joints"), 0.f } }, { { TEXT("Tint"), Scan(TEXT("Asphalt"), FLinearColor(0.70f, 0.70f, 0.72f)) } }, Set(TEXT("Asphalt")));
 
