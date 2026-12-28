@@ -11,7 +11,7 @@ A first person shooter against bots for Windows, with fifteen maps, four versus 
 **[Playing](Docs/PLAYING.md)** &nbsp;·&nbsp; **[Building it](Docs/BUILDING.md)** &nbsp;·&nbsp; **[How it was made](Docs/HOW_IT_WAS_MADE.md)** &nbsp;·&nbsp; **[Credits](CREDITS.md)**
 
 > [!IMPORTANT]
-> **This game was made with AI.** Claude, an AI model by Anthropic, wrote all of the code and the story, and built the maps, guns, vehicles and buildings. [@Jimboiggs](https://github.com/Jimboiggs) had the idea, decided what went into it, and builds it, plays it and reports what's wrong. Don't assume a person has checked every line. [More about that](Docs/HOW_IT_WAS_MADE.md).
+> **This game was made with AI.** I have developed this game as a side-project to learn how to utilise Claude for development. I have not written the actual code myself.
 
 ## What it looks like
 
