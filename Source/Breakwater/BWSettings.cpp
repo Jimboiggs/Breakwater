@@ -244,9 +244,9 @@ FIntPoint UBWSettings::GetNativeSize() const
 		if (const FMonitorInfo* Monitor = FindMonitor(Metrics, GetDisplayID(), GetDisplayIndex()))
 		{
 			// The panel's own answer, unless Windows is already showing more than that.
-			const FIntPoint Panel(Monitor->NativeWidth, Monitor->NativeHeight);
+			const FIntPoint OwnSize(Monitor->NativeWidth, Monitor->NativeHeight);
 			const FIntPoint Shown(Monitor->DisplayRect.Right - Monitor->DisplayRect.Left, Monitor->DisplayRect.Bottom - Monitor->DisplayRect.Top);
-			const FIntPoint Best = Shown.X * Shown.Y > Panel.X * Panel.Y ? Shown : Panel;
+			const FIntPoint Best = Shown.X * Shown.Y > OwnSize.X * OwnSize.Y ? Shown : OwnSize;
 			if (Best.X > 0 && Best.Y > 0) { return Best; }
 		}
 	}
