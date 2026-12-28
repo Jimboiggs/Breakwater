@@ -8,6 +8,7 @@
 		{ "Name": "BreakwaterSetup", "Type": "Editor", "LoadingPhase": "Default" }
 	],
 	"Plugins": [
-		{ "Name": "EnhancedInput", "Enabled": true }
+		{ "Name": "EnhancedInput", "Enabled": true },
+		{ "Name": "AndroidFileServer", "Enabled": false }
 	]
 }

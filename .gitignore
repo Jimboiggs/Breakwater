@@ -8,6 +8,7 @@ Packaged/
 *.sln
 *.slnx
 *Log.txt
+*.log
 SetupReport.txt
 Tools/EnginePath.txt
 # made by 2_BuildContent.bat
