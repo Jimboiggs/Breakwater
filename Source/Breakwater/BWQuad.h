@@ -57,7 +57,7 @@ public:
 	void SetHome(const FTransform& Where, EBWRide InKind, int32 PaintIndex);
 	EBWRide GetKind() const { return Kind; }
 	const FBWRideSpec& GetSpec() const { return SpecOf(Kind); }
-	static const FBWRideSpec& SpecOf(EBWRide Kind);
+	static const FBWRideSpec& SpecOf(EBWRide Which);
 	virtual void Restore() override;
 	void GoHome();
 

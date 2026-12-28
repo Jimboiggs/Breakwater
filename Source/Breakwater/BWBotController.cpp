@@ -298,8 +298,8 @@ bool ABWBotController::FleeGrenades()
 	{
 		FVector P;
 		if (!Grid->RandomNear(Me, 250.f, 950.f, P)) { continue; }
-		const bool bHidden = !HasLine(Bang + FVector(0.f, 0.f, 25.f), P + FVector(0.f, 0.f, 90.f));
-		const float Score = FMath::Min((float)FVector::Dist2D(P, Bang), 950.f) + (bHidden ? 700.f : 0.f) - 0.6f * FVector::Dist2D(P, Me);
+		const bool bSafe = !HasLine(Bang + FVector(0.f, 0.f, 25.f), P + FVector(0.f, 0.f, 90.f));
+		const float Score = FMath::Min((float)FVector::Dist2D(P, Bang), 950.f) + (bSafe ? 700.f : 0.f) - 0.6f * FVector::Dist2D(P, Me);
 		if (Score > BestScore)
 		{
 			BestScore = Score;

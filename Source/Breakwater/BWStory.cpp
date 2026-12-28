@@ -95,10 +95,10 @@ const FBWStoryBook& FBWStoryBook::Get()
 		else
 		{
 			Root->TryGetStringField(TEXT("title"), B.Title);
-			const TArray<TSharedPtr<FJsonValue>>* Missions = nullptr;
-			if (Root->TryGetArrayField(TEXT("missions"), Missions))
+			const TArray<TSharedPtr<FJsonValue>>* Listed = nullptr;
+			if (Root->TryGetArrayField(TEXT("missions"), Listed))
 			{
-				for (const TSharedPtr<FJsonValue>& V : *Missions)
+				for (const TSharedPtr<FJsonValue>& V : *Listed)
 				{
 					const FJson M = V->AsObject();
 					if (!M) { continue; }
@@ -294,7 +294,7 @@ void ABWStory::FinishObjective()
 	StartObjective(Step + 1);
 }
 
-bool ABWStory::FindPlace(const FVector& Centre, float Spread, bool bHidden, FVector& Out) const
+bool ABWStory::FindPlace(const FVector& Centre, float Spread, bool bOutOfSight, FVector& Out) const
 {
 	const UBWNavGrid* Grid = GetWorld()->GetSubsystem<UBWNavGrid>();
 	const ABWCharacter* Me = GetPlayer();
@@ -312,7 +312,7 @@ bool ABWStory::FindPlace(const FVector& Centre, float Spread, bool bHidden, FVec
 		if (bCrowded) { continue; }
 		Out = P;
 		bAny = true;
-		if (!bHidden || !Me) { return true; }
+		if (!bOutOfSight || !Me) { return true; }
 		// Nobody should pop up in front of you, and only a fair way off where you could turn round and see them.
 		const FVector To = P + FVector(0.f, 0.f, 120.f) - Me->GetEyeLocation();
 		if (To.Size() < 500.f) { continue; }

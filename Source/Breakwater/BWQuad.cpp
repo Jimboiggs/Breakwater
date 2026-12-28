@@ -17,7 +17,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Sound/SoundWave.h"
 
-const FBWRideSpec& ABWQuad::SpecOf(EBWRide Kind)
+const FBWRideSpec& ABWQuad::SpecOf(EBWRide Which)
 {
 	static const TArray<FBWRideSpec> Table = []
 	{
@@ -135,7 +135,7 @@ const FBWRideSpec& ABWQuad::SpecOf(EBWRide Kind)
 		T.Add(Truck);
 		return T;
 	}();
-	return Table[FMath::Clamp((int32)Kind, 0, Table.Num() - 1)];
+	return Table[FMath::Clamp((int32)Which, 0, Table.Num() - 1)];
 }
 
 static constexpr float HarmlessSpeed = 260.f;

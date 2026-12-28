@@ -139,7 +139,7 @@ private:
 	void TickSquad();
 	void PutSquad(const FVector& Near, float Yaw);
 	void AddWarden(const FString& Name, const FVector& Near, float Yaw, bool bFollows);
-	bool FindPlace(const FVector& Centre, float Spread, bool bHidden, FVector& Out) const;
+	bool FindPlace(const FVector& Centre, float Spread, bool bOutOfSight, FVector& Out) const;
 	bool PlayerHolds(const FVector& Place, float Radius) const;
 
 	UPROPERTY() TObjectPtr<ABWGameMode> Mode;

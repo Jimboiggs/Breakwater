@@ -70,7 +70,7 @@ void UBWSettings::UsePreset(EBWPreset Which)
 		{ EBWRayTracing::Ultra,		EBWRayTracing::Software,	85, 3, 3, 3, 3, 3, 3, 3 },
 	};
 	Preset = Which;
-	if ((int32)Which >= UE_ARRAY_COUNT(Rows)) { return; }
+	if ((int32)Which >= (int32)UE_ARRAY_COUNT(Rows)) { return; }
 	const FRow& R = Rows[(int32)Which];
 	// While the engine is still starting up there is no card to ask, so the defaults assume the best.
 	RayTracing = !GIsRHIInitialized || CanTraceRays() ? R.Traced : R.Plain;
