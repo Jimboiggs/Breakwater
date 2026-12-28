@@ -328,6 +328,7 @@ const TArray<FBWMapInfo>& FBWData::Maps()
 		{ TEXT("Airfield"), TEXT("HALDEN FIELD"), TEXT("Regional airport. Airliners, a runway and a lot of fuel. Mind the tankers.") },
 		{ TEXT("Callow"), TEXT("CALLOW STREET"), TEXT("London terrace at night. Three floors, narrow stairs and a wet street. Close and loud.") },
 		{ TEXT("Hazel"), TEXT("HAZEL AVENUE"), TEXT("Suburb on moving day. Six homes to clear, parked cars and removal trucks in the road.") },
+		{ TEXT("Aldermoor"), TEXT("ALDERMOOR STADIUM"), TEXT("Football ground the evening before a concert. Three stands, a stage, and changing rooms below.") },
 	};
 	return Table;
 }
