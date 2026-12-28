@@ -11,6 +11,8 @@ A first person shooter against bots, for Unreal Engine 5.9. Everyone comes back 
 - **Saltwell.** A small desert town with houses you can walk through, and seven quad bikes to ride. Bigger, with longer views.
 - **Upper Fennick.** A Cotswold village: honey-coloured cottages, a pub, a church, a farmyard and a stream with a humped bridge. Seven quad bikes.
 - **Halden Field.** A regional airport: a terminal, two airliners on stand, hangar, runway and working vehicles. Seven baggage tugs and two quad bikes to drive. The biggest map.
+- **Callow Street.** Two knocked-through London townhouses at night, three floors each, with the street, back gardens and an alley round them. The smallest map, and the only one fought mostly indoors.
+- **Hazel Avenue.** A suburb on moving day: six homes you can go through, back gardens, cars, pickups and removal trucks. Four quad bikes.
 
 **Guns.** BR-4 carbine, KR-76 rifle, VK-9 submachine gun, M-20 marksman rifle, HX-60 machine gun, SG-12 pump shotgun, LR-338 bolt-action sniper and P-17 pistol. You carry two, picked in the main menu. All the names are made up.
 
@@ -47,7 +49,7 @@ You only do this once. Most of it is waiting for downloads.
 **4. The game**
 - Unzip to a short path such as `C:\Games\Breakwater`. Avoid OneDrive folders: long paths and syncing both cause build errors.
 - Run `1_BuildGame.bat` (compiles the code).
-- Run `2_BuildContent.bat` (downloads six photo-scanned surfaces from Poly Haven, imports the art and builds the four maps). It ends with a list of PASS and FAIL lines, saved as `SetupReport.txt`.
+- Run `2_BuildContent.bat` (downloads six photo-scanned surfaces from Poly Haven, imports the art and builds the six maps). It ends with a list of PASS and FAIL lines, saved as `SetupReport.txt`.
 - Run `3_Play.bat`. The first start is slow because Unreal compiles shaders. Later starts are quick.
 
 If anything stops or shows FAIL, send the file it names back in the chat.
@@ -84,7 +86,7 @@ You can switch between the two at any moment. Any controller Windows sees as an 
 
 ## Vehicles
 
-Quad bikes wait around Saltwell, Upper Fennick and Halden Field, and baggage tugs around Halden Field. Walk up to one and press F. You cannot shoot while riding, but anyone you hit at speed dies and it counts as your kill. Slow bumps only push people. You are easy to hit on one, and hitting a wall costs you most of your speed. A bike left alone for a while goes back to where it started.
+Quad bikes wait around Saltwell, Upper Fennick, Halden Field and Hazel Avenue, and baggage tugs around Halden Field. Walk up to one and press F. You cannot shoot while riding, but anyone you hit at speed dies and it counts as your kill. Slow bumps only push people. You are easy to hit on one, and hitting a wall costs you most of your speed. A bike left alone for a while goes back to where it started.
 
 Bots do not drive. They run clear when a vehicle comes at them, and they shoot the driver.
 
@@ -121,7 +123,7 @@ Turn on "Show frame rate" to see the effect of each.
 
 - All the C++ compiles against the Unreal 5.9 source code, and so does the material code.
 - The models were checked against what Unreal's importer reads.
-- Saltwell, Upper Fennick and Halden Field were checked with the same walking rules the bots use: every spawn point, every open building and every vehicle can be reached.
+- All the maps were checked with the same walking rules the bots use: every spawn point, every open building and every vehicle can be reached.
 - The quad bike's handling was tested on its own, outside the engine.
 - The map pictures in the menu are renders of the models, not screenshots of the game.
 

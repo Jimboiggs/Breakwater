@@ -326,6 +326,8 @@ const TArray<FBWMapInfo>& FBWData::Maps()
 		{ TEXT("Saltwell"), TEXT("SALTWELL"), TEXT("Small desert town. Open streets, houses to clear, and quad bikes to ride.") },
 		{ TEXT("Fennick"), TEXT("UPPER FENNICK"), TEXT("Cotswold village. Honey stone, low walls and a stream. Quad bikes by the pub.") },
 		{ TEXT("Airfield"), TEXT("HALDEN FIELD"), TEXT("Regional airport. Airliners, a runway and a lot of fuel. Mind the tankers.") },
+		{ TEXT("Callow"), TEXT("CALLOW STREET"), TEXT("London terrace at night. Three floors, narrow stairs and a wet street. Close and loud.") },
+		{ TEXT("Hazel"), TEXT("HAZEL AVENUE"), TEXT("Suburb on moving day. Six homes to clear, parked cars and removal trucks in the road.") },
 	};
 	return Table;
 }

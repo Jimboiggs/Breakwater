@@ -69,6 +69,7 @@ void UBWNavGrid::Build(const FVector2D& HalfExtent, float Ceiling, const TArray<
 		First.Add(Spots.Num());
 		// Down through one floor after another. Starting under container roofs means their insides count as ground too.
 		FVector From(Origin.X + (Column % SizeX + 0.5f) * CellSize, Origin.Y + (Column / SizeX + 0.5f) * CellSize, Ceiling);
+		float Above = Ceiling + 1000.f;
 		for (int32 Try = 0; Try < 60 && From.Z > Lowest; ++Try)
 		{
 			FHitResult Hit;
@@ -79,6 +80,9 @@ void UBWNavGrid::Build(const FVector2D& HalfExtent, float Ceiling, const TArray<
 				continue;
 			}
 			From.Z = Hit.ImpactPoint.Z - 4.f;
+			const float Headroom = Above - Hit.ImpactPoint.Z;
+			Above = Hit.ImpactPoint.Z;
+			if (Headroom < 150.f) { continue; }		// the floor a stair tread stands on is not somewhere to be
 			if (Hit.ImpactNormal.Z < 0.7f || World->OverlapAnyTestByObjectType(Hit.ImpactPoint + FVector(0.f, 0.f, 40.f + 70.f), FQuat::Identity, Solid, Body, Params)) { continue; }
 			FSpot& Spot = Spots.AddDefaulted_GetRef();
 			Spot.Height = Hit.ImpactPoint.Z;

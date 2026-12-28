@@ -151,7 +151,7 @@ namespace
 		"float2 q = abs(fmod(P.xy + 60000.0, 600.0) - 300.0);\n"
 		"float2 e = smoothstep(297.6, 299.0, q);\n"
 		"h -= (1.0 - Damp) * 0.045;\n"
-		"return float3(smoothstep(0.565, 0.615, h), smoothstep(0.40, 0.60, h), max(e.x, e.y));");
+		"return float3(smoothstep(0.565, 0.615, h), smoothstep(0.40, 0.60, h), max(e.x, e.y) * Joints);");
 
 	const TCHAR* GroundColour = TEXT(
 		"float3 c = BC * Tint * lerp(float3(0.52, 0.505, 0.475), float3(0.76, 0.73, 0.68), A.g * 0.35);\n"
@@ -343,7 +343,7 @@ void FBWSetup::BuildMaterials()
 		const FPin A = G.Image(TEXT("GrungeLarge"), Texture(TEXT("T_Grunge")), G.Code(TEXT("Large"), CMOT_Float2, TEXT("return P.xy / 2300.0;"), { { TEXT("P"), P } }));
 		const FPin B = G.Image(TEXT("GrungeSmall"), Texture(TEXT("T_Grunge")), G.Code(TEXT("Small"), CMOT_Float2, TEXT("return P.xy / 560.0;"), { { TEXT("P"), P } }));
 		const FPin Damp = G.Number(TEXT("Damp"), 1.f);
-		const FPin K = G.Code(TEXT("Puddles, damp, joints"), CMOT_Float3, GroundMask, { { TEXT("P"), P }, { TEXT("A"), A }, { TEXT("B"), B }, { TEXT("Damp"), Damp } });
+		const FPin K = G.Code(TEXT("Puddles, damp, joints"), CMOT_Float3, GroundMask, { { TEXT("P"), P }, { TEXT("A"), A }, { TEXT("B"), B }, { TEXT("Damp"), Damp }, { TEXT("Joints"), G.Number(TEXT("Joints"), 1.f) } });
 		const FPin C = G.Code(TEXT("Colour and roughness"), CMOT_Float4, GroundColour, { { TEXT("Damp"), Damp }, { TEXT("BC"), BC }, { TEXT("ORM"), ORM }, { TEXT("A"), A }, { TEXT("K"), K }, { TEXT("Tint"), G.Colour(TEXT("Tint"), FLinearColor::White) } });
 		FGraph::Set(G.Out()->BaseColor, G.Rgb(C));
 		FGraph::Set(G.Out()->Roughness, G.A(C));
@@ -627,6 +627,22 @@ void FBWSetup::BuildMaterials()
 		Finish(M);
 	}
 
+	// Rain, on sheets that hang wherever there is open sky.
+	{
+		UMaterial* M = Begin(TEXT("M_Rain"));
+		M->BlendMode = BLEND_Additive;
+		M->TwoSided = true;
+		M->SetShadingModel(MSM_Unlit);
+		FGraph G(M);
+		const FPin Fall = G.Code(TEXT("Streaks"), CMOT_Float1, TEXT("float x = Uv.x * 30.0;\n"
+			"float h = frac(sin(floor(x) * 12.9898) * 43758.5453);\n"
+			"float f = frac(Uv.y * (0.34 + 0.2 * h) - T * (1.6 + 0.8 * h) + h * 17.0);\n"
+			"float w = (frac(x) - 0.3 - 0.4 * frac(h * 91.7)) * 7.0;\n"
+			"return smoothstep(0.90, 0.99, f) * exp(-w * w) * (0.35 + 0.65 * h);"), { { TEXT("Uv"), G.Uv(1.f) }, { TEXT("T"), G.Seconds() } });
+		FGraph::Set(G.Out()->EmissiveColor, G.Times(G.Colour(TEXT("Colour"), FLinearColor(0.62f, 0.68f, 0.78f)), G.Times(Fall, G.Number(TEXT("Glow"), 0.035f))));
+		Finish(M);
+	}
+
 	// Decals.
 	{
 		UMaterial* M = Begin(TEXT("M_BulletHole"));
@@ -736,6 +752,12 @@ void FBWSetup::BuildMaterials()
 	Instance(TEXT("MI_SkyDesert"), TEXT("M_Sky"), { { TEXT("Brightness"), 1.05f } }, {}, { { TEXT("Sky"), TEXT("T_SkyDesert") } });
 	Instance(TEXT("MI_SkyVillage"), TEXT("M_Sky"), { { TEXT("Brightness"), 1.05f } }, {}, { { TEXT("Sky"), TEXT("T_SkyVillage") } });
 	Instance(TEXT("MI_SkyAir"), TEXT("M_Sky"), { { TEXT("Brightness"), 1.f } }, {}, { { TEXT("Sky"), TEXT("T_SkyAir") } });
+	Instance(TEXT("MI_SkyNight"), TEXT("M_Sky"), { { TEXT("Brightness"), 1.f } }, {}, { { TEXT("Sky"), TEXT("T_SkyNight") } });
+	Instance(TEXT("MI_SkySuburb"), TEXT("M_Sky"), { { TEXT("Brightness"), 1.05f } }, {}, { { TEXT("Sky"), TEXT("T_SkySuburb") } });
+	Instance(TEXT("MI_SkyDusk"), TEXT("M_Sky"), { { TEXT("Brightness"), 1.f } }, {}, { { TEXT("Sky"), TEXT("T_SkyDusk") } });
+	Instance(TEXT("MI_SkySunset"), TEXT("M_Sky"), { { TEXT("Brightness"), 1.f } }, {}, { { TEXT("Sky"), TEXT("T_SkySunset") } });
+	Instance(TEXT("MI_Rain"), TEXT("M_Rain"), {}, {}, {});
+	Instance(TEXT("MI_RoadWet"), TEXT("M_Ground"), { { TEXT("Size"), 300.f }, { TEXT("Damp"), 1.f }, { TEXT("Joints"), 0.f } }, { { TEXT("Tint"), Scan(TEXT("Asphalt"), FLinearColor(0.70f, 0.70f, 0.72f)) } }, Set(TEXT("Asphalt")));
 
 	// Limestone country and the airfield. The last number is how damp the tops of things are.
 	const FLook Shire[] = {
