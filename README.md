@@ -147,8 +147,7 @@ Turn on "Show frame rate" to see the effect of each.
 - All the maps were checked with the same walking rules the bots use: every spawn point, every open building and every vehicle can be reached.
 - The quad bike's handling was tested on its own, outside the engine.
 - Every parked vehicle was checked for room around it and a way out.
-- Nobody has played these maps in Unreal yet apart from you, and frame rates have not been measured. Privolye will be the heaviest.
 - Every place in the story was checked the same way: you can get there, and there is room for everyone who turns up.
 - The map pictures in the menu are renders of the models, not screenshots of the game.
 
-I have not run any of this inside Unreal. Frame rates and the quality levels above are estimates that nobody has measured yet. Expect the first run to turn up something to fix.
+I have not run any of this inside Unreal. Frame rates and the quality levels above are estimates that nobody has measured yet. Privolye will be the heaviest map. Expect the first run to turn up something to fix.
