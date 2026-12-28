@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-<img src="Docs/Images/badges.svg" alt="Unreal Engine 5.9, C++20, Windows with DirectX 12, made with AI">
+<img src="Docs/Images/badges.svg" alt="Unreal Engine 5.9, C++20, Windows with DirectX 12">
 </p>
 
 A first person shooter against bots for Windows, with fifteen maps, four versus modes, an eight-mission story and ray-traced lighting. It plays with a mouse and keyboard or a controller.

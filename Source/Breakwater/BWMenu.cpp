@@ -19,11 +19,15 @@ static constexpr float ListWidth = 620.f;
 static constexpr float BarLeft = ListLeft + 290.f;
 static constexpr float BarWidth = 158.f;
 
-/** The next number along in a list, wrapping round. */
-static int32 Cycle(const TArray<int32>& Choices, int32 Now, int32 Way)
+/** The arrows either side of a value. They stay put while the value changes, so the same one can be clicked again and again. */
+static constexpr float ArrowRight = ListLeft + ListWidth - 40.f;
+static float ArrowLeft(bool bSlider) { return bSlider ? BarLeft + BarWidth + 26.f : BarLeft - 6.f; }
+
+/** The next number along in a list. It stops at the ends, so turning something down never brings back the most it can be. */
+static int32 Along(const TArray<int32>& Choices, int32 Now, int32 Way)
 {
 	const int32 Here = FMath::Max(0, Choices.IndexOfByKey(Now));
-	return Choices[(Here + Way + Choices.Num()) % Choices.Num()];
+	return Choices[FMath::Clamp(Here + Way, 0, Choices.Num() - 1)];
 }
 
 void SBWMenu::Construct(const FArguments& InArgs)
@@ -215,7 +219,7 @@ void SBWMenu::Build()
 			});
 		}
 		if (S->Mode != EBWMode::GunGame) { Guns(); }
-		if (S->Mode != EBWMode::Range) { Option(TEXT("Bot skill"), TEXT("Changes how fast they react, how well they aim and how hard they hit."), [S] { return FString(FBWData::Skill(S->Difficulty).Name); }, [S](int32 Way) { S->Difficulty = (EBWDifficulty)(((int32)S->Difficulty + Way + (int32)EBWDifficulty::Count) % (int32)EBWDifficulty::Count); }); }
+		if (S->Mode != EBWMode::Range) { Option(TEXT("Bot skill"), TEXT("Changes how fast they react, how well they aim and how hard they hit."), [S] { return FString(FBWData::Skill(S->Difficulty).Name); }, [S](int32 Way) { S->Difficulty = (EBWDifficulty)FMath::Clamp((int32)S->Difficulty + Way, 0, (int32)EBWDifficulty::Count - 1); }); }
 		if (S->Mode == EBWMode::TeamDeathmatch || S->Mode == EBWMode::Domination)
 		{
 			Option(TEXT("Team size"), TEXT("Players on each side, counting you. Bots fill the rest. Fewer is easier on a laptop."), [S] { const int32 Size = FBWData::Map(S->Map).bBig ? S->BigTeamSize : S->TeamSize; return FString::Printf(TEXT("%d V %d"), Size, Size); }, [S](int32 Way)
@@ -279,20 +283,20 @@ void SBWMenu::Build()
 		const TArray<FString> Four = { TEXT("LOW"), TEXT("MEDIUM"), TEXT("HIGH"), TEXT("ULTRA") };
 		Option(TEXT("Quality"), TEXT("Sets most of this page in one go. Medium is meant for 4 GB laptop RTX cards, Low for older or built-in graphics."),
 			[S] { static const TCHAR* Names[] = { TEXT("LOW"), TEXT("MEDIUM"), TEXT("HIGH"), TEXT("ULTRA"), TEXT("CUSTOM") }; return FString(Names[FMath::Clamp((int32)S->Preset, 0, 4)]); },
-			[S, Look](int32 Way) { S->UsePreset(S->Preset == EBWPreset::Custom ? EBWPreset::Medium : (EBWPreset)(((int32)S->Preset + Way + 4) % 4)); Look(); });
+			[S, Look](int32 Way) { S->StepPreset(Way); Look(); });
 		Option(TEXT("Lighting"), UBWSettings::CanTraceRays() ? TEXT("Off is fastest. Software adds bounce light. The RT levels trace shadows, reflections and light in hardware.") : TEXT("This graphics card can't trace rays in hardware, so the choice is Off or Software."),
 			[S] { static const TCHAR* Names[] = { TEXT("OFF"), TEXT("SOFTWARE"), TEXT("RT BALANCED"), TEXT("RT HIGH"), TEXT("RT ULTRA") }; return FString(Names[FMath::Clamp((int32)S->RayTracing, 0, 4)]); },
 			[S, Look](int32 Way)
 			{
 				const int32 Count = UBWSettings::CanTraceRays() ? (int32)EBWRayTracing::Count : 2;
-				S->RayTracing = (EBWRayTracing)(((int32)S->RayTracing + Way + Count) % Count);
+				S->RayTracing = (EBWRayTracing)FMath::Clamp((int32)S->RayTracing + Way, 0, Count - 1);
 				S->Preset = EBWPreset::Custom;
 				Look();
 			});
 		Option(TEXT("Render resolution"), TEXT("The biggest lever for speed: a share of your screen's resolution, rebuilt to full size from previous frames."), [S] { return FString::Printf(TEXT("%d%%"), S->ResolutionScale); }, [S, Look](int32 Way) { S->ResolutionScale = FMath::Clamp(S->ResolutionScale + Way * 3, 34, 100); S->Preset = EBWPreset::Custom; Look(); });
 		Option(TEXT("Dynamic resolution"), TEXT("Drops the render resolution for a moment whenever a busy scene would fall below this frame rate."),
 			[S] { return S->TargetRate > 0 ? FString::Printf(TEXT("HOLD %d FPS"), S->TargetRate) : FString(TEXT("OFF")); },
-			[S, Look](int32 Way) { S->TargetRate = Cycle({ 0, 30, 45, 60, 90, 120, 144, 165, 180, 240 }, S->TargetRate, Way); Look(); });
+			[S, Look](int32 Way) { S->TargetRate = Along({ 0, 30, 45, 60, 90, 120, 144, 165, 180, 240 }, S->TargetRate, Way); Look(); });
 		Level(TEXT("Smoothing"), TEXT("TSR is the sharpest and the most work. FXAA is the cheapest and looks best near 100% render resolution."), &S->AntiAliasing, { TEXT("FXAA"), TEXT("TAA"), TEXT("TSR"), TEXT("TSR HIGH") });
 		Level(TEXT("Textures"), TEXT("Uses video memory. High fits a 4 GB card, Ultra wants 8 GB or more."), &S->Textures, Four);
 		Level(TEXT("Shadows"), TEXT("Sun shadows are traced when ray tracing is on. This covers everything else."), &S->Shadows, Four);
@@ -322,15 +326,29 @@ void SBWMenu::Build()
 			});
 		Option(TEXT("Resolution"), WantedWay == EWindowMode::WindowedFullscreen ? TEXT("Borderless always uses the monitor's own size. To draw fewer pixels, turn down Render resolution under Graphics.") : TEXT("Wider shapes show more at the sides, never less at the top and bottom."),
 			[this] { return UBWSettings::DescribeSize(WantedSize); },
-			[this](int32 Way) { if (Sizes.Num()) { WantedSize = Sizes[(FMath::Max(0, Sizes.IndexOfByKey(WantedSize)) + Way + Sizes.Num()) % Sizes.Num()]; } });
+			[this](int32 Way) { if (Sizes.Num()) { WantedSize = Sizes[FMath::Clamp(FMath::Max(0, Sizes.IndexOfByKey(WantedSize)) + Way, 0, Sizes.Num() - 1)]; } });
 		Items.Add({ TEXT("Apply"), TEXT("Changes the window mode and resolution, then asks if you want to keep them."),
 			[this, S] { return FString(WantedWay != S->GetFullscreenMode() || WantedSize != S->GetScreenResolution() ? TEXT("NOT APPLIED YET") : TEXT("")); }, [this] { TryScreen(); }, nullptr });
 		Items.Add({ TEXT("Frame rate cap"), FString::Printf(TEXT("Your screen runs at %d Hz, which is set in Windows. A cap keeps a laptop cooler and quieter."), FPlatformMisc::GetMaxRefreshRate()),
 			[S] { return S->RateCap < 0 ? FString::Printf(TEXT("MATCH SCREEN (%d)"), S->GetRateCap()) : S->RateCap > 0 ? FString::FromInt(S->RateCap) : FString(TEXT("NONE")); }, nullptr,
-			[S](int32 Way) { S->RateCap = Cycle({ 0, -1, 30, 45, 60, 75, 90, 100, 120, 144, 165, 180, 200, 240, 360 }, S->RateCap, Way); S->ApplyDisplay(); } });
+			[S](int32 Way)
+			{
+				// Slowest to fastest, with the screen's own rate where it belongs and no cap at all above everything.
+				const int32 Screen = FPlatformMisc::GetMaxRefreshRate();
+				TArray<int32> Rates;
+				for (int32 Rate : { 30, 45, 60, 75, 90, 100, 120, 144, 165, 180, 200, 240, 360 })
+				{
+					if (Rate > Screen) { Rates.AddUnique(-1); }
+					Rates.Add(Rate);
+				}
+				Rates.AddUnique(-1);
+				Rates.Add(0);
+				S->RateCap = Along(Rates, S->RateCap, Way);
+				S->ApplyDisplay();
+			} });
 		Option(TEXT("Vertical sync"), TEXT("Stops tearing, at the cost of a little delay."), [S] { return FString(S->bSync ? TEXT("ON") : TEXT("OFF")); }, [S](int32) { S->bSync = !S->bSync; S->ApplyDisplay(); });
 		Option(TEXT("HUD width"), TEXT("For ultrawide screens: keeps the radar and ammo closer to the middle."),
-			[S] { static const TCHAR* Names[] = { TEXT("WHOLE SCREEN"), TEXT("21:9"), TEXT("16:9") }; return FString(Names[FMath::Clamp(S->HudWidth, 0, 2)]); }, [S](int32 Way) { S->HudWidth = (S->HudWidth + Way + 3) % 3; });
+			[S] { static const TCHAR* Names[] = { TEXT("WHOLE SCREEN"), TEXT("21:9"), TEXT("16:9") }; return FString(Names[FMath::Clamp(S->HudWidth, 0, 2)]); }, [S](int32 Way) { S->HudWidth = FMath::Clamp(S->HudWidth + Way, 0, 2); });
 		Slider(TEXT("Brightness"), TEXT(""), &S->Brightness, 0.7f, 1.3f, 0.05f, TEXT("%"), [S] { S->ApplyBrightness(); });
 		Toggle(TEXT("Show frame rate"), TEXT(""), &S->bShowFps);
 		Button(TEXT("Back"), TEXT(""), [this] { Back(); });
@@ -475,6 +493,15 @@ bool SBWMenu::BarAt(const FGeometry& Geometry, const FVector2D& ScreenPosition, 
 	return bAnywhere || (X > BarLeft - 14.f && X < BarLeft + BarWidth + 14.f);
 }
 
+int32 SBWMenu::WayAt(const FGeometry& Geometry, const FVector2D& ScreenPosition, int32 Row) const
+{
+	if (!Items.IsValidIndex(Row) || !Items[Row].Adjust) { return 0; }
+	const float Scale = FMath::Max(0.01f, (float)Geometry.GetLocalSize().Y / 1080.f);
+	const float X = (float)Geometry.AbsoluteToLocal(ScreenPosition).X / Scale;
+	const float From = ArrowLeft(Items[Row].Fill != nullptr);
+	return X < From - 14.f ? 0 : X < (From + ArrowRight) * 0.5f ? -1 : 1;
+}
+
 FReply SBWMenu::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
 	if (Dragging == INDEX_NONE) { return FReply::Handled(); }
@@ -517,7 +544,12 @@ FReply SBWMenu::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEve
 			Items[Row].Fill(Fraction);
 			return FReply::Handled().SetUserFocus(AsShared(), EFocusCause::Mouse).CaptureMouse(AsShared());
 		}
-		if (Items[Row].Adjust) { Adjust(MouseEvent.GetEffectingButton() == EKeys::RightMouseButton ? -1 : 1); }
+		if (Items[Row].Adjust)
+		{
+			// The left arrow turns it down and the right one turns it up. The name beside them only picks the row.
+			if (const int32 Way = WayAt(MyGeometry, MouseEvent.GetScreenSpacePosition(), Row)) { Adjust(Way); }
+			else { Click(false); }
+		}
 		else if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton) { Activate(); }
 	}
 	return FReply::Handled().SetUserFocus(AsShared(), EFocusCause::Mouse);
@@ -525,7 +557,13 @@ FReply SBWMenu::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEve
 
 FReply SBWMenu::OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	Adjust(MouseEvent.GetWheelDelta() > 0.f ? 1 : -1);
+	// Only over the value itself, so rolling the wheel to look down a page doesn't change anything.
+	const int32 Row = ItemAt(MyGeometry, MouseEvent.GetScreenSpacePosition());
+	if (Row != INDEX_NONE && WayAt(MyGeometry, MouseEvent.GetScreenSpacePosition(), Row))
+	{
+		Selected = Row;
+		Adjust(MouseEvent.GetWheelDelta() > 0.f ? 1 : -1);
+	}
 	return FReply::Handled();
 }
 
@@ -842,7 +880,21 @@ int32 SBWMenu::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry
 		if (Item.Value)
 		{
 			const FString Value = Item.Value();
-			D.Text(bHere && Item.Adjust ? FString::Printf(TEXT("<  %s  >"), *Value) : Value, ListLeft + ListWidth - 40.f, Y + (Row - 4.f - TextSize * 1.15f) * 0.5f, TextSize * 0.9f, bHere ? White : Dim, 1.f, bHere);
+			const float High = Y + (Row - 4.f - TextSize * 1.15f) * 0.5f;
+			const float From = ArrowLeft(Item.Fill != nullptr);
+			if (Item.Adjust)
+			{
+				const FLinearColor Colour = bHere ? White : Dim;
+				const float Room = ArrowRight - From - 44.f;
+				const float Fit = FMath::Min(1.f, Room / FMath::Max(1.f, (float)D.Measure(Value, TextSize * 0.9f, bHere).X));
+				D.Text(Value, (From + ArrowRight) * 0.5f, High + TextSize * 0.5f * (1.f - Fit), TextSize * 0.9f * Fit, Colour, 0.5f, bHere);
+				if (bHere)
+				{
+					D.Text(TEXT("<"), From, High, TextSize * 0.9f, Colour);
+					D.Text(TEXT(">"), ArrowRight, High, TextSize * 0.9f, Colour, 1.f);
+				}
+			}
+			else { D.Text(Value, ArrowRight, High, TextSize * 0.9f, bHere ? White : Dim, 1.f, bHere); }
 			if (Item.Filled)
 			{
 				const float Full = Item.Filled();
