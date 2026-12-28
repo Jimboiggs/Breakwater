@@ -228,20 +228,20 @@ void ABWExplosive::SetBurnt(bool bBurnt)
 	if (bBurnt)
 	{
 		Clean.Reset();
-		for (UStaticMeshComponent* Panel : Panels)
+		for (UStaticMeshComponent* Sheet : Panels)
 		{
-			for (int32 i = 0; i < Panel->GetNumMaterials(); ++i)
+			for (int32 i = 0; i < Sheet->GetNumMaterials(); ++i)
 			{
-				Clean.Add(Panel->GetMaterial(i));
-				Panel->SetMaterial(i, Assets->BurntMaterial);
+				Clean.Add(Sheet->GetMaterial(i));
+				Sheet->SetMaterial(i, Assets->BurntMaterial);
 			}
 		}
 		return;
 	}
 	int32 Next = 0;
-	for (UStaticMeshComponent* Panel : Panels)
+	for (UStaticMeshComponent* Sheet : Panels)
 	{
-		for (int32 i = 0; i < Panel->GetNumMaterials() && Clean.IsValidIndex(Next); ++i) { Panel->SetMaterial(i, Clean[Next++]); }
+		for (int32 i = 0; i < Sheet->GetNumMaterials() && Clean.IsValidIndex(Next); ++i) { Sheet->SetMaterial(i, Clean[Next++]); }
 	}
 	Clean.Reset();
 }
