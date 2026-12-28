@@ -7,7 +7,7 @@ public class Breakwater : ModuleRules
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
 		PublicDependencyModuleNames.AddRange(new string[] {
-			"Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "AIModule", "PhysicsCore",
+			"Core", "CoreUObject", "Engine", "ApplicationCore", "InputCore", "EnhancedInput", "AIModule", "PhysicsCore",
 			"Slate", "SlateCore", "RenderCore", "RHI", "Json", "ImageCore"
 		});
 
