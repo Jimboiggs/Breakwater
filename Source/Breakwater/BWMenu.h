@@ -82,6 +82,8 @@ private:
 	void Adjust(int32 Direction);
 	void Click(bool bSelect) const;
 	int32 ItemAt(const FGeometry& Geometry, const FVector2D& ScreenPosition) const;
+	/** Which arrow of a row the mouse is on: -1 down, 1 up, 0 neither. */
+	int32 WayAt(const FGeometry& Geometry, const FVector2D& ScreenPosition, int32 Row) const;
 	/** Where the mouse is along a slider's bar. False if this row has no bar, or the mouse is somewhere else on it. */
 	bool BarAt(const FGeometry& Geometry, const FVector2D& ScreenPosition, int32 Row, bool bAnywhere, float& OutFraction) const;
 	void TryScreen();

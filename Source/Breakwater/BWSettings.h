@@ -63,6 +63,8 @@ public:
 
 	/** Sets every graphics option at once. */
 	void UsePreset(EBWPreset Which);
+	/** One preset down or up, stopping at Low and Ultra. */
+	void StepPreset(int32 Way);
 	/** Looks at the graphics card and picks a preset. Runs by itself the first time the game starts. */
 	void DetectPreset();
 	/** True when the card and driver can trace rays in hardware. */

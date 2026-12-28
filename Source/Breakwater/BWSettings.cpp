@@ -69,18 +69,42 @@ void UBWSettings::SetToDefaults()
 	bSplitFriends = false;
 }
 
+/** What each preset sets. */
+struct FBWPresetRow { EBWRayTracing Traced; EBWRayTracing Plain; int32 Scale, Smooth, Textures, Shadows, Distance, Foliage, Effects, Post; };
+static const FBWPresetRow PresetRows[] = {
+	{ EBWRayTracing::Off,		EBWRayTracing::Off,			50, 1, 1, 1, 1, 0, 0, 1 },
+	{ EBWRayTracing::Balanced,	EBWRayTracing::Off,			58, 2, 2, 2, 2, 1, 2, 2 },
+	{ EBWRayTracing::High,		EBWRayTracing::Software,	67, 2, 3, 2, 3, 2, 3, 3 },
+	{ EBWRayTracing::Ultra,		EBWRayTracing::Software,	85, 3, 3, 3, 3, 3, 3, 3 },
+};
+static constexpr int32 PresetCount = (int32)UE_ARRAY_COUNT(PresetRows);
+
+void UBWSettings::StepPreset(int32 Way)
+{
+	if (Preset != EBWPreset::Custom)
+	{
+		UsePreset((EBWPreset)FMath::Clamp((int32)Preset + Way, 0, PresetCount - 1));
+		return;
+	}
+	// From a mix of your own, down is the best preset that asks less of the card and up is the first that asks more.
+	const bool bRays = CanTraceRays();
+	const float Mine = (int32)RayTracing + ResolutionScale / 12.f + AntiAliasing + Textures + Shadows + Distance + Foliage + Effects + PostProcess;
+	int32 Best = Way < 0 ? 0 : PresetCount - 1;
+	for (int32 i = 0; i < PresetCount; ++i)
+	{
+		const FBWPresetRow& R = PresetRows[i];
+		const float Asks = (int32)(bRays ? R.Traced : R.Plain) + R.Scale / 12.f + R.Smooth + R.Textures + R.Shadows + R.Distance + R.Foliage + R.Effects + R.Post;
+		if (Way < 0 && Asks < Mine) { Best = FMath::Max(Best, i); }
+		if (Way > 0 && Asks > Mine) { Best = FMath::Min(Best, i); }
+	}
+	UsePreset((EBWPreset)Best);
+}
+
 void UBWSettings::UsePreset(EBWPreset Which)
 {
-	struct FRow { EBWRayTracing Traced; EBWRayTracing Plain; int32 Scale, Smooth, Textures, Shadows, Distance, Foliage, Effects, Post; };
-	static const FRow Rows[] = {
-		{ EBWRayTracing::Off,		EBWRayTracing::Off,			50, 1, 1, 1, 1, 0, 0, 1 },
-		{ EBWRayTracing::Balanced,	EBWRayTracing::Off,			58, 2, 2, 2, 2, 1, 2, 2 },
-		{ EBWRayTracing::High,		EBWRayTracing::Software,	67, 2, 3, 2, 3, 2, 3, 3 },
-		{ EBWRayTracing::Ultra,		EBWRayTracing::Software,	85, 3, 3, 3, 3, 3, 3, 3 },
-	};
 	Preset = Which;
-	if ((int32)Which >= (int32)UE_ARRAY_COUNT(Rows)) { return; }
-	const FRow& R = Rows[(int32)Which];
+	if ((int32)Which >= PresetCount) { return; }
+	const FBWPresetRow& R = PresetRows[(int32)Which];
 	// While the engine is still starting up there is no card to ask, so the defaults assume the best.
 	RayTracing = !GIsRHIInitialized || CanTraceRays() ? R.Traced : R.Plain;
 	ResolutionScale = R.Scale;
