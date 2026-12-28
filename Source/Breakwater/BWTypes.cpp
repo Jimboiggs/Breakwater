@@ -369,6 +369,8 @@ const TArray<FBWMapInfo>& FBWData::Maps()
 		{ TEXT("Sable"), TEXT("SABLE POINT"), TEXT("Two-storey penthouse at dusk, forty floors up. Glass walls, a pool terrace and a helipad.") },
 		{ TEXT("Meridian"), TEXT("THE MERIDIAN"), TEXT("Eight double-deck coaches at full speed. Two decks, two open terraces and the roof. Mind the edge."), false, true },
 		{ TEXT("Privolye"), TEXT("PRIVOLYE"), TEXT("A whole city, abandoned for forty years. More bots than usual, and quads, 4x4s and trucks to drive."), true },
+		{ TEXT("Vanterre"), TEXT("THE SHOWROOM"), TEXT("Car showroom at dusk. A glass hall under a gallery, a workshop with cars on lifts, and a forecourt that burns.") },
+		{ TEXT("Ashgrove"), TEXT("ASHGROVE WORKS"), TEXT("Car factory on a working day. Presses, robots, an assembly line and a catwalk over all of it."), false, true },
 		{ TEXT("Range"), TEXT("FIRING RANGE"), TEXT("Lanes out to 100 metres, a house to clear and walls to climb. Take any gun and set your sensitivity."), false, false, true },
 	};
 	return Table;

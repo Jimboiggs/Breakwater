@@ -24,6 +24,8 @@ A first person shooter against bots, for Unreal Engine 5.9. Everyone comes back 
 - **Sable Point.** A penthouse on top of a tower at dusk, with a skyline modelled on the feel of Canary Wharf but made up. Two floors indoors, a pool terrace, a roof terrace and a helipad joined by a bridge. You can shoot through the glass but not walk through it.
 - **The Meridian.** On board a modern double-deck train, eight coaches and a little over 200 metres long, with the country going past outside. Fight along both decks, through the bar and the bike store, or go up the open terraces onto the roof. Coming off the train is fatal.
 - **Privolye.** A city that was abandoned in a hurry forty years ago, inspired by Pripyat but with its own streets and an invented name. By far the biggest map, 280 by 220 metres, and it starts with 17 bots, or nine against nine. Flats, a hotel, a school, a supermarket, a theatre and a fairground with a big wheel, most of them open inside. Ten quad bikes, eight 4x4s and seven trucks to drive.
+- **The Showroom.** Vanterre, an invented car maker's dealership at dusk: a double-height glass hall with cars on turntables, a gallery and offices above, a workshop with cars up on lifts, a forecourt of used cars and the street. Cars in the hall blow up like any other. You can shoot through the big windows but not walk through them. Three quad bikes, two 4x4s and a truck.
+- **Ashgrove Works.** The factory where those cars are built: a press shop, robots welding bodies, a paint booth you can walk through, an assembly line with bodies carried overhead, a control room, a T-shaped catwalk over the middle, and a yard full of new cars. Two quad bikes, three tugs, two 4x4s and a truck.
 
 **Guns.** BR-4 carbine, KR-76 rifle, VK-9 submachine gun, M-20 marksman rifle, HX-60 machine gun, SG-12 pump shotgun, LR-338 bolt-action sniper and P-17 pistol. You carry two, picked in the main menu. All the names are made up.
 
@@ -49,7 +51,7 @@ A first person shooter against bots, for Unreal Engine 5.9. Everyone comes back 
 | 5 | Airstrike | Six bombs in a line. The map comes up: point, then fire. Roofs stop them |
 | 7 | Hunter drones | Three drones that find people by themselves. They can be shot down |
 
-Longacre Depot and The Meridian have no airstrike, because of the roof and because the train won't hold still. Drones cost 5 there instead.
+Longacre Depot, Ashgrove Works and The Meridian have no airstrike, because of the roofs and because the train won't hold still. Drones cost 5 there instead.
 
 ## Climbing
 
@@ -100,7 +102,7 @@ You only do this once. Most of it is waiting for downloads.
 **4. The game**
 - Unzip to a short path such as `C:\Games\Breakwater`. Avoid OneDrive folders: long paths and syncing both cause build errors.
 - Run `1_BuildGame.bat` (compiles the code).
-- Run `2_BuildContent.bat` (downloads six photo-scanned surfaces from Poly Haven, imports the art and builds the thirteen maps and the firing range). It ends with a list of PASS and FAIL lines, saved as `SetupReport.txt`.
+- Run `2_BuildContent.bat` (downloads six photo-scanned surfaces from Poly Haven, imports the art and builds the fifteen maps and the firing range). It ends with a list of PASS and FAIL lines, saved as `SetupReport.txt`.
 - Run `3_Play.bat`. The first start is slow because Unreal compiles shaders. Later starts are quick.
 
 If anything stops or shows FAIL, send the file it names back in the chat.
@@ -152,7 +154,7 @@ The match carries on while the map is open, and you can still move. Firing or ai
 
 ## Vehicles
 
-Quad bikes wait on Saltwell, Upper Fennick, Halden Field, Hazel Avenue, Aldermoor, Skerry, Longacre and Privolye. Baggage tugs are at Halden Field, Aldermoor, Skerry and Longacre. Privolye also has 4x4s, which are the fastest thing here, and trucks, which are slow to get going and hardly notice what they hit. Walk up to one and press F. You cannot shoot while riding, but anyone you hit at speed dies and it counts as your kill. Slow bumps only push people. You are easy to hit on one, and hitting a wall costs you most of your speed. A bike left alone for a while goes back to where it started.
+Quad bikes wait on Saltwell, Upper Fennick, Halden Field, Hazel Avenue, Aldermoor, Skerry, Longacre, Privolye, the Showroom and Ashgrove. Baggage tugs are at Halden Field, Aldermoor, Skerry, Longacre and Ashgrove. Privolye, the Showroom and Ashgrove also have 4x4s, which are the fastest thing here, and trucks, which are slow to get going and hardly notice what they hit. Walk up to one and press F. You cannot shoot while riding, but anyone you hit at speed dies and it counts as your kill. Slow bumps only push people. You are easy to hit on one, and hitting a wall costs you most of your speed. A bike left alone for a while goes back to where it started.
 
 Bots drive too. A few at a time will walk to a free vehicle, drive about in it and try to run people over, then get out if they are hurt, stuck or have had enough. On foot, they run clear when a vehicle comes at them, and they shoot the driver.
 
