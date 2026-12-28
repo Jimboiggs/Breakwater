@@ -28,6 +28,6 @@ exit /b 1
 
 :failed
 echo.
-echo The build did not finish. The details are in BuildLog.txt. Send that file back in our chat and I can fix it.
+echo The build did not finish. The reason is in BuildLog.txt.
 pause
 exit /b 1

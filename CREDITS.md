@@ -13,4 +13,10 @@
 | Recordings used in the sound effects | Kenney, <https://kenney.nl>, and OpenGameArt contributors, <https://opengameart.org>, through the "game-sound-effects" collection | CC0 |
 | Barlow Condensed typeface | The Barlow Project Authors | SIL Open Font Licence, see `Licences\Barlow-OFL.txt` |
 
-The guns, grenades, explosions, vehicles, aircraft, buildings, containers, cranes, trees, maps, remaining textures and code were made for this project. The company, pub, airline and place names are invented. Any match with a real one is accidental.
+The guns, grenades, explosions, vehicles, aircraft, buildings, containers, cranes, trees, maps, remaining textures, story and code were made for this project by Claude, an AI model by Anthropic. See `Docs\HOW_IT_WAS_MADE.md`. The company, pub, airline and place names are invented. Any match with a real one is accidental.
+
+## Unreal Engine
+
+Breakwater uses Unreal® Engine. Unreal® is a trademark or registered trademark of Epic Games, Inc. in the United States of America and elsewhere.
+
+Unreal® Engine, Copyright 1998 – 2026, Epic Games, Inc. All rights reserved.
