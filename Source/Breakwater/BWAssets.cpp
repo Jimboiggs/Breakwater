@@ -129,6 +129,22 @@ void UBWAssets::Initialize(FSubsystemCollectionBase& Collection)
 	MineArm = Sound(TEXT("S_MineArm"));
 	MineTrip = Sound(TEXT("S_MineTrip"));
 	Stim = Sound(TEXT("S_Stim"));
+	SmokePop = Sound(TEXT("S_SmokePop"));
+	Swing = Sound(TEXT("S_Swing"));
+	LoadSet(Thud, TEXT("S_Thud"), 2);
+	JetPass = Sound(TEXT("S_JetPass"));
+	DroneLoop = Sound(TEXT("S_DroneLoop"));
+	UavPing = Sound(TEXT("S_UavPing"));
+	Earned = Sound(TEXT("S_Earned"));
+	PointTaken = Sound(TEXT("S_PointTaken"));
+	PointLost = Sound(TEXT("S_PointLost"));
+	TargetRing = Sound(TEXT("S_TargetRing"));
+	FlagPole = Load<UStaticMesh>(AssetPath(TEXT("Weapons"), TEXT("SM_FlagPole")));
+	FlagCloth = Load<UStaticMesh>(AssetPath(TEXT("Weapons"), TEXT("SM_FlagCloth")));
+	for (const TCHAR* Name : { TEXT("MI_FlagNobody"), TEXT("MI_FlagHome"), TEXT("MI_FlagAway") }) { FlagPaints.Add(Load<UMaterialInterface>(AssetPath(TEXT("Materials"), Name))); }
+	Jet = Load<UStaticMesh>(AssetPath(TEXT("Weapons"), TEXT("SM_Jet")));
+	Drone = Load<UStaticMesh>(AssetPath(TEXT("Weapons"), TEXT("SM_Drone")));
+	for (const TCHAR* Name : { TEXT("SM_TargetPlate"), TEXT("SM_TargetStand") }) { Targets.Add(Load<UStaticMesh>(AssetPath(TEXT("Weapons"), Name))); }
 	LoadSet(Splashes, TEXT("S_Splash"), 2);
 	LoadSet(Radio, TEXT("S_Radio"), 3);
 	LoadSet(Explosions, TEXT("S_Explosion"), 3);

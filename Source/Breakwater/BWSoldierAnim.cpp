@@ -67,7 +67,7 @@ void UBWSoldierAnim::NativeUpdateAnimation(float DeltaSeconds)
 	Current.SprintWeight = FMath::FInterpTo(Current.SprintWeight, Sprint, DeltaSeconds, 9.f);
 	Current.RunWeight = FMath::FInterpTo(Current.RunWeight, Run, DeltaSeconds, 12.f);
 	Current.WalkWeight = FMath::FInterpTo(Current.WalkWeight, Walk, DeltaSeconds, 12.f);
-	Current.CrouchWeight = FMath::FInterpTo(Current.CrouchWeight, Owner->IsCrouchedOrSliding() ? 1.f : 0.f, DeltaSeconds, 10.f);
+	Current.CrouchWeight = FMath::FInterpTo(Current.CrouchWeight, Owner->IsCrouchedOrSliding() || Owner->IsClimbing() ? 1.f : 0.f, DeltaSeconds, 10.f);
 
 	// Legs turn towards the direction of travel. Past roughly sideways they run backwards instead.
 	float TargetYaw = 0.f;
@@ -106,7 +106,10 @@ void UBWSoldierAnim::NativeUpdateAnimation(float DeltaSeconds)
 		if (ReloadTime >= ReloadDuration) { ReloadDuration = 0.f; }
 	}
 	Current.ReloadWeight = FMath::FInterpTo(Current.ReloadWeight, ReloadTarget, DeltaSeconds, 12.f);
-	Current.ThrowWeight = FMath::FInterpTo(Current.ThrowWeight, Owner->IsThrowing() ? 1.f : 0.f, DeltaSeconds, 14.f);
+	// A blow with the gun borrows the arm from the throw: back, and over.
+	const bool bBlow = Owner->IsMeleeing();
+	Current.ThrowWeight = FMath::FInterpTo(Current.ThrowWeight, Owner->IsThrowing() || bBlow ? 1.f : 0.f, DeltaSeconds, bBlow ? 26.f : 14.f);
+	if (bBlow) { Current.ThrowPhase = FMath::Lerp(0.30f, 0.85f, FMath::SmoothStep(0.f, 0.7f, Owner->GetMeleeClock() / ABWCharacter::MeleeTime)); }
 	if (Owner->IsThrowing()) { Current.ThrowPhase = Owner->GetThrowPhase(); }
 }
 

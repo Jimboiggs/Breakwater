@@ -14,6 +14,7 @@
 
 static constexpr int32 GlowCount = 72;
 static constexpr int32 SmokeCount = 150;
+static constexpr int32 CloudCount = 96;		// about three smoke grenades at once
 static constexpr int32 BoomCount = 22;
 static constexpr int32 FlameCount = 64;
 static constexpr int32 ChunkCount = 40;
@@ -83,6 +84,7 @@ void ABWEffects::BeginPlay()
 	};
 	MakeSprites(Glows, GlowCount, Assets->FlashMaterial);
 	MakeSprites(Smokes, SmokeCount, Assets->SmokeMaterial);
+	MakeSprites(Clouds, CloudCount, Assets->SmokeMaterial);
 	MakeSprites(Booms, BoomCount, Assets->BoomMaterial);
 	MakeSprites(Flames, FlameCount, Assets->FlameMaterial);
 
@@ -177,6 +179,7 @@ void ABWEffects::Launch(FBWSprite& S, const FVector& Location, const FVector& Ve
 	S.Roll = FMath::FRandRange(0.f, 360.f);
 	S.RollSpeed = FMath::FRandRange(-40.f, 40.f);
 	S.Frames = 0;
+	S.bHold = false;
 	if (S.Material)
 	{
 		S.Material->SetVectorParameterValue(TEXT("Colour"), Colour);
@@ -412,6 +415,17 @@ void ABWEffects::BlackSmoke(const FVector& At, float Scale)
 	S.RollSpeed = FMath::FRandRange(-22.f, 22.f);
 }
 
+void ABWEffects::Cloud(const FVector& At, float Size)
+{
+	if (!Clouds.Num()) { return; }
+	FBWSprite& S = NextOf(Clouds, CloudIndex);
+	const float Shade = FMath::FRandRange(0.86f, 1.05f);
+	Launch(S, At, FVector(FMath::FRandRange(-14.f, 14.f), FMath::FRandRange(-14.f, 14.f), FMath::FRandRange(2.f, 16.f)), FMath::FRandRange(3.3f, 4.1f), Size * 0.72f, Size, 0.96f, FLinearColor(0.50f, 0.51f, 0.52f) * Shade);
+	S.Drag = 0.2f;
+	S.RollSpeed = FMath::FRandRange(-9.f, 9.f);
+	S.bHold = true;
+}
+
 void ABWEffects::Blink(const FVector& At, const FLinearColor& Colour, float Size)
 {
 	if (Glows.Num()) { Launch(NextSprite(true), At, FVector::ZeroVector, 0.16f, Size, Size * 0.6f, 1.f, Colour * 14.f); }
@@ -543,7 +557,7 @@ void ABWEffects::Tick(float DeltaSeconds)
 				// Film strips fade by themselves, apart from flames, which are cut out of a longer film.
 				const bool bFilm = S.Frames > 0;
 				const bool bCut = bFilm && S.Frames < FilmFrames;
-				S.Material->SetScalarParameterValue(TEXT("Opacity"), S.Opacity * (bCut ? FMath::Sin(T * UE_PI) : bFilm ? FMath::Clamp((1.f - T) * 6.f, 0.f, 1.f) : FMath::Square(1.f - T)));
+				S.Material->SetScalarParameterValue(TEXT("Opacity"), S.Opacity * (bCut ? FMath::Sin(T * UE_PI) : bFilm ? FMath::Clamp((1.f - T) * 6.f, 0.f, 1.f) : S.bHold ? FMath::Clamp(T * 5.f, 0.f, 1.f) * FMath::Clamp((1.f - T) * 2.6f, 0.f, 1.f) : FMath::Square(1.f - T)));
 				if (bFilm) { S.Material->SetScalarParameterValue(TEXT("Frame"), FMath::Fmod(S.FirstFrame + T * (bCut ? S.Frames : FilmFrames - 1.01f), (float)FilmFrames)); }
 			}
 			S.Mesh->SetVisibility(true);
@@ -551,6 +565,7 @@ void ABWEffects::Tick(float DeltaSeconds)
 	};
 	TickPool(Glows);
 	TickPool(Smokes);
+	TickPool(Clouds);
 	TickPool(Booms);
 	TickPool(Flames);
 

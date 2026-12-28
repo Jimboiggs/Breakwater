@@ -58,6 +58,8 @@ void UBWSettings::SetToDefaults()
 	ScoreLimit = 30;
 	TeamSize = 4;
 	TeamScoreLimit = 50;
+	PointScoreLimit = 150;
+	bRewards = true;
 	BigBotCount = 17;
 	BigTeamSize = 9;
 	Mission = 0;

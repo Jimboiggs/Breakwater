@@ -4,7 +4,12 @@
 #include "AIController.h"
 #include "BWCharacter.h"
 #include "BWTypes.h"
+#include "BWDriver.h"
 #include "BWBotController.generated.h"
+
+class ABWAirstrike;
+class ABWPoint;
+class ABWQuad;
 
 UCLASS()
 class BREAKWATER_API ABWBotCharacter : public ABWCharacter
@@ -53,6 +58,13 @@ public:
 	/** Blinded or stunned. */
 	void OnDazed(ABWCharacter* By);
 	ABWCharacter* GetTarget() const { return Target.Get(); }
+	/** A UAV has shown it somebody. */
+	void OnTip(const FVector& Place);
+	/** An airstrike has been called, by anybody. */
+	void OnStrike(const ABWAirstrike* Coming);
+	void OnRewardEarned();
+	/** The vehicle it is walking to or driving. */
+	const ABWQuad* GetMount() const { return Plan == EPlan::Ride ? Mount.Get() : nullptr; }
 
 	int32 Outfit = 0;
 
@@ -66,7 +78,8 @@ private:
 		Investigate,
 		Fight,
 		Retreat,
-		Hunt
+		Hunt,
+		Ride			// walking to a vehicle, then driving it at people
 	};
 
 	enum class EDuty : uint8
@@ -109,6 +122,16 @@ private:
 	bool TryGrenade(const FSighting& Seen);
 	/** Equipment that isn't thrown at anybody: mines on the way past, a stim when it hurts. */
 	bool TryQuietGear();
+	/** Domination: goes to a place worth having, and stays until it is taken. */
+	bool DoPoints();
+	/** Uses up whatever a run of kills has earned. */
+	void TryReward();
+	/** Hits whoever is close enough to hit. */
+	bool TryMelee();
+	bool TryRide();
+	void ThinkRide();
+	void Drive(float DeltaSeconds);
+	void LeaveRide(float NotBefore);
 
 	UPROPERTY() TObjectPtr<ABWCharacter> Body;
 	TWeakObjectPtr<ABWCharacter> Target;
@@ -120,6 +143,7 @@ private:
 	float PostRadius = 500.f;
 
 	TArray<FVector> Path;
+	TArray<bool> Climbs;			// which steps of the path go over something
 	int32 PathIndex = 0;
 	bool bPathSprint = false;
 	FVector LastProgress = FVector::ZeroVector;
@@ -136,6 +160,16 @@ private:
 	float FleeUntil = 0.f;
 	float NextGrenade = 0.f;
 	float NextQuiet = 0.f;
+	float NoClimbUntil = 0.f;
+	float NextMelee = 0.f;
+	float RewardAt = -1.f;
+	float NextRide = 0.f;
+	float NextRoute = 0.f;
+	int32 DeadEnds = 0;
+	bool bRamming = false;
+	FBWDriver Driver;
+	TWeakObjectPtr<ABWQuad> Mount;
+	TWeakObjectPtr<ABWPoint> Heading;
 
 	FVector2D AimOffset = FVector2D::ZeroVector;
 	FVector2D AimDrift = FVector2D::ZeroVector;

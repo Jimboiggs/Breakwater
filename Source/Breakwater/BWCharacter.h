@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
 #include "BWEffects.h"
+#include "BWClimb.h"
 #include "BWTypes.h"
 #include "BWCharacter.generated.h"
 
@@ -49,6 +50,10 @@ public:
 	FVector GetChestLocation() const;
 	float SecondsSinceShot() const;
 
+	/** Whoever is, or was, in charge of this body. Still answers once it is dead, so that a grenade thrown just before counts. */
+	AController* GetMind() const { return Mind.Get(); }
+	virtual void PossessedBy(AController* NewController) override;
+
 	// ---- Sides
 	int32 Team = BWTeam::None;
 	bool IsEnemyOf(const ABWCharacter* Other) const { return Other && Other != this && (Team == BWTeam::None || Team != Other->Team); }
@@ -63,15 +68,37 @@ public:
 	void SetWantsSprint(bool bWants) { bWantsSprint = bWants; }
 	bool WantsSprint() const { return bWantsSprint; }
 	void PressCrouch();
+	/** Climbs over what is in front if it can be climbed, and hops if not. */
 	void PressJump();
+	/** Over a wall, up on to a crate or through a window. Way is roughly where to; false if there is nothing to climb there. */
+	bool TryClimb(const FVector& Way);
+	bool IsClimbing() const { return ClimbStart >= 0.f; }
+	/** 0 to 1 through a climb. */
+	float GetClimbAlpha() const { return IsClimbing() ? FMath::Clamp((Clock() - ClimbStart) / Climb.Seconds(), 0.f, 1.f) : 0.f; }
+	/** How far the head has to come down to fit, in cm. */
+	float GetClimbTuck() const;
+
+	// ---- Up close
+	/** A blow with the butt of the gun. */
+	void PressMelee();
+	bool IsMeleeing() const { return Clock() - MeleeStart < MeleeTime; }
+	/** Seconds since the last blow started. */
+	float GetMeleeClock() const { return Clock() - MeleeStart; }
+	static constexpr float MeleeTime = 0.62f;
+	static constexpr float MeleeLands = 0.15f;
+	static constexpr float MeleeReach = 175.f;
 
 	// ---- Gun
 	void EquipWeapon(EBWWeapon InWeapon, bool bInstant = false);
 	EBWWeapon GetWeapon() const { return Weapon; }
 	const FBWWeaponSpec& GetSpec() const { return FBWData::Weapon(Weapon); }
 	void SetTrigger(bool bHeld);
+	/** Puts one gun in your hands with a full magazine. Bare means it has no rounds and never will: use the other end of it. */
+	void Rearm(EBWWeapon InWeapon, bool bInBare, bool bInstant);
+	bool IsBare() const { return bBare; }
+	void EmptyPockets() { GearLeft[0] = GearLeft[1] = 0; }
 	void SetAiming(bool bAim) { bWantsAim = bAim; }
-	bool IsAiming() const { return bWantsAim && !bSprinting && !bReloading && !IsEquipping() && !IsThrowing() && GetCycleAlpha() < 0.f; }
+	bool IsAiming() const { return bWantsAim && !bSprinting && !IsClimbing() && !IsMeleeing() && !bReloading && !IsEquipping() && !IsThrowing() && GetCycleAlpha() < 0.f; }
 	bool IsEquipping() const;
 	void StartReload();
 	int32 GetAmmo() const { return Ammo[(int32)Weapon]; }
@@ -130,6 +157,8 @@ protected:
 	virtual void OnShotFired() {}
 	virtual void OnWeaponChanged() {}
 	virtual void OnReloadStarted(bool bEmpty) {}
+	virtual void OnMelee(bool bHit) {}
+	virtual void OnPlateHit(float Damage, float Range, bool bHead, bool bDown) {}
 	virtual void OnThrowStarted() {}
 	virtual void OnThrowEnded() {}
 	virtual void OnBlinded(float Seconds) {}
@@ -144,6 +173,8 @@ protected:
 	void UpdateWeapon(float DeltaSeconds);
 	void UpdateFootsteps(float DeltaSeconds);
 	void StopSlide();
+	void UpdateClimb();
+	void UpdateMelee();
 	bool CanFire() const;
 	void FireShot();
 	void UpdateThrow();
@@ -200,6 +231,13 @@ protected:
 	float EquipEndTime = 0.f;
 	float SpawnTime = 0.f;
 	float StepDistance = 0.f;
+	FBWClimb Climb;
+	FVector ClimbFrom = FVector::ZeroVector;		// where the feet were
+	FVector ClimbWay = FVector::ForwardVector;
+	float ClimbStart = -1.f;
+	float FloorBelow = 0.f;							// height of the last ground stood on, so a jump doesn't add to your reach
+	float MeleeStart = -100.f;
+	bool bMeleeLanded = true;
 	float CycleStart = -100.f;
 	int32 CycleSoundStep = 2;
 	EBWGear Gear[BWSlot::Count] = { EBWGear::Frag, EBWGear::Flash };
@@ -215,6 +253,8 @@ protected:
 	float ThrowPhase = 0.f;
 	bool bGrenadeHeld = false;
 	bool bThrown = false;
+	bool bBare = false;
+	TWeakObjectPtr<AController> Mind;
 	FVector PlannedThrow = FVector::ZeroVector;		// zero means along the view
 	TWeakObjectPtr<ABWCharacter> LastAttacker;
 };

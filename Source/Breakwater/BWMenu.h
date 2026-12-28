@@ -11,6 +11,8 @@ enum class EBWMenuPage : uint8
 {
 	Main,
 	Match,
+	Options,
+	Career,
 	Settings,
 	Graphics,
 	Display,
@@ -58,7 +60,8 @@ private:
 	};
 
 	void Build();
-	void Go(EBWMenuPage InPage);
+	/** Going back up puts the highlight where it was. */
+	void Go(EBWMenuPage InPage, bool bUp = false);
 	void Back();
 	void Move(int32 Direction);
 	void Activate();
@@ -72,8 +75,9 @@ private:
 	FIntPoint NearestSize() const;
 	bool IsFront() const { return Page == EBWMenuPage::Main || Page == EBWMenuPage::Match; }
 	float RowHeight() const { return IsFront() ? 38.8f : 46.f; }
-	float ListTop() const { return Page == EBWMenuPage::Results ? 800.f : Page == EBWMenuPage::Graphics ? 206.f : Page == EBWMenuPage::Settings || Page == EBWMenuPage::Display ? 236.f : IsFront() ? 368.f : 380.f; }
+	float ListTop() const { return Page == EBWMenuPage::Results ? 800.f : Page == EBWMenuPage::Career ? 852.f : Page == EBWMenuPage::Options ? 236.f : Page == EBWMenuPage::Graphics ? 206.f : Page == EBWMenuPage::Settings || Page == EBWMenuPage::Display ? 236.f : IsFront() ? 368.f : 380.f; }
 	void PaintControls(FBWDraw& D) const;
+	void PaintCareer(FBWDraw& D) const;
 	void PaintMapCard(FBWDraw& D, const ABWPlayerController& Player) const;
 	void LoadPictures();
 
@@ -83,6 +87,8 @@ private:
 	EBWMenuPage Page = EBWMenuPage::Main;
 	EBWMenuPage Parent = EBWMenuPage::Main;
 	int32 Selected = 0;
+	TMap<EBWMenuPage, int32> Kept;		// where the highlight was on each page
+	bool bSure = false;					// one more press clears the career numbers
 	int32 Dragging = INDEX_NONE;		// the slider the mouse has hold of
 	bool bGamepad = false;
 	// The display page collects a choice, and nothing happens until it is applied.

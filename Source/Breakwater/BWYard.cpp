@@ -49,7 +49,7 @@ ABWYard* ABWYard::Get(const UObject* WorldContext)
 	return nullptr;
 }
 
-void UBWNavGrid::Build(const FVector2D& HalfExtent, float Ceiling, const TArray<FTransform>& Seeds)
+void UBWNavGrid::Build(const FVector2D& HalfExtent, float Ceiling, const TArray<FTransform>& Seeds, const TArray<FBWPass>& Passes)
 {
 	const double Started = FPlatformTime::Seconds();
 	UWorld* World = GetWorld();
@@ -155,6 +155,13 @@ void UBWNavGrid::Build(const FVector2D& HalfExtent, float Ceiling, const TArray<
 			}
 			if (!bEdge) { Spots[i].Clearance = Pass; }
 		}
+	}
+	Climbs.Reset();
+	for (const FBWPass& Pass : Passes)
+	{
+		const int32 A = NearestOpen(Pass.From + FVector(0.f, 0.f, 60.f), 60.f);
+		const int32 B = NearestOpen(Pass.To + FVector(0.f, 0.f, 60.f), 90.f);
+		if (A != INDEX_NONE && B != INDEX_NONE && A != B && FMath::Abs(Spots[B].Height - Pass.To.Z) < 60.f) { Climbs.AddUnique(A, B); }
 	}
 	UE_LOG(LogBreakwater, Log, TEXT("Walkability grid: %d squares, %d places to stand, %d within reach, built in %.0f ms"), SizeX * SizeY, Spots.Num(), Walkable, (FPlatformTime::Seconds() - Started) * 1000.0);
 }
@@ -289,13 +296,8 @@ bool UBWNavGrid::CanWalkStraight(const FVector& From, const FVector& To) const
 	return Off(Spots[Spot].Height, To.Z) <= 0.f;		// and on the right floor
 }
 
-bool UBWNavGrid::FindPath(const FVector& From, const FVector& To, TArray<FVector>& OutPath) const
+bool UBWNavGrid::Search(int32 Start, int32 Goal, const FTravel& Travel) const
 {
-	OutPath.Reset();
-	const int32 Start = NearestOpen(From, 300.f);
-	const int32 Goal = NearestOpen(To, 400.f);
-	if (Start == INDEX_NONE || Goal == INDEX_NONE) { return false; }
-
 	struct FNode
 	{
 		float Priority;
@@ -325,16 +327,20 @@ bool UBWNavGrid::FindPath(const FVector& From, const FVector& To, TArray<FVector
 	Touched.Add(Start);
 	Heap.HeapPush({ 0.f, Start });
 
-	bool bFound = false;
+	auto Offer = [&](int32 From, int32 Next, float Price)
+	{
+		const float NewCost = Cost[From] + Price;
+		if (NewCost >= Cost[Next]) { return; }
+		if (Parent[Next] == INDEX_NONE) { Touched.Add(Next); }
+		Cost[Next] = NewCost;
+		Parent[Next] = From;
+		Heap.HeapPush({ NewCost + Lean * Estimate(Next), Next });
+	};
 	while (Heap.Num())
 	{
 		FNode Node;
 		Heap.HeapPop(Node, EAllowShrinking::No);
-		if (Node.Spot == Goal)
-		{
-			bFound = true;
-			break;
-		}
+		if (Node.Spot == Goal) { return true; }
 		if (Settled[Node.Spot]) { continue; }	// an older, longer entry
 		Settled[Node.Spot] = true;
 		for (int32 DY = -1; DY <= 1; ++DY)
@@ -342,41 +348,127 @@ bool UBWNavGrid::FindPath(const FVector& From, const FVector& To, TArray<FVector
 			for (int32 DX = -1; DX <= 1; ++DX)
 			{
 				const int32 Next = DX || DY ? Stride(Node.Spot, DX, DY) : INDEX_NONE;
-				if (Next == INDEX_NONE || Settled[Next]) { continue; }
+				if (Next == INDEX_NONE || Settled[Next] || (Next != Goal && !Fits(Next, Node.Spot, Travel))) { continue; }
 				static constexpr float WallCost[] = { 1.1f, 0.45f, 0.12f, 0.f };
-				const float NewCost = Cost[Node.Spot] + ((DX && DY) ? 1.4142f : 1.f) * (1.f + WallCost[FMath::Min<int32>(Spots[Next].Clearance, 3)]);
-				if (NewCost < Cost[Next])
-				{
-					if (Parent[Next] == INDEX_NONE) { Touched.Add(Next); }
-					Cost[Next] = NewCost;
-					Parent[Next] = Node.Spot;
-					Heap.HeapPush({ NewCost + Lean * Estimate(Next), Next });
-				}
+				Offer(Node.Spot, Next, ((DX && DY) ? 1.4142f : 1.f) * (1.f + WallCost[FMath::Min<int32>(Spots[Next].Clearance, 3)]));
+			}
+		}
+		if (Travel.bClimb && Climbs.Num())
+		{
+			for (TMultiMap<int32, int32>::TConstKeyIterator It(Climbs, Node.Spot); It; ++It)
+			{
+				if (!Settled[It.Value()]) { Offer(Node.Spot, It.Value(), 9.f); }		// worth it if it saves four or five metres
 			}
 		}
 	}
-	if (!bFound) { return false; }
+	return false;
+}
 
-	TArray<FVector> Raw;
-	for (int32 C = Goal; C != INDEX_NONE; C = Parent[C]) { Raw.Add(ToWorld(C)); }
-	Algo::Reverse(Raw);
+bool UBWNavGrid::StraightFor(int32 From, int32 To, const FTravel& Travel) const
+{
+	const FVector A = ToWorld(From);
+	const FVector B = ToWorld(To);
+	const int32 Steps = FMath::Max(1, FMath::CeilToInt((float)FVector::Dist2D(A, B) / (CellSize * 0.4f)));
+	FIntPoint Last = ToCell(A);
+	int32 Spot = From;
+	for (int32 i = 1; i <= Steps; ++i)
+	{
+		const FIntPoint C = ToCell(FMath::Lerp(A, B, (double)i / Steps));
+		if (C == Last) { continue; }
+		const int32 Next = Stride(Spot, C.X - Last.X, C.Y - Last.Y);
+		if (Next == INDEX_NONE || !Fits(Next, Spot, Travel)) { return false; }
+		Spot = Next;
+		Last = C;
+	}
+	return Spot == To;
+}
 
-	// Pull the string tight.
-	OutPath.Add(Raw[0]);
+void UBWNavGrid::PullTight(const TArray<int32>& Raw, const FTravel& Travel, TArray<FVector>& OutPath, TArray<bool>* OutClimbs) const
+{
+	auto IsClimb = [&](int32 At)		// the step that ends here
+	{
+		if (!Travel.bClimb || At < 1) { return false; }
+		const FIntPoint A(Spots[Raw[At - 1]].Column % SizeX, Spots[Raw[At - 1]].Column / SizeX);
+		const FIntPoint B(Spots[Raw[At]].Column % SizeX, Spots[Raw[At]].Column / SizeX);
+		if (FMath::Max(FMath::Abs(A.X - B.X), FMath::Abs(A.Y - B.Y)) > 1) { return true; }
+		return Stride(Raw[At - 1], B.X - A.X, B.Y - A.Y) != Raw[At];
+	};
+	OutPath.Add(ToWorld(Raw[0]));
+	if (OutClimbs) { OutClimbs->Add(false); }
 	int32 Anchor = 0;
 	while (Anchor < Raw.Num() - 1)
 	{
 		int32 Far = Anchor + 1;
-		for (int32 i = FMath::Min(Raw.Num() - 1, Anchor + 24); i > Anchor + 1; --i)
+		const bool bOver = IsClimb(Far);
+		if (!bOver)
 		{
-			if (CanWalkStraight(Raw[Anchor] + FVector(0.f, 0.f, 60.f), Raw[i] + FVector(0.f, 0.f, 60.f)))
+			int32 End = Anchor + 1;
+			while (End < FMath::Min(Raw.Num() - 1, Anchor + 24) && !IsClimb(End + 1)) { ++End; }
+			for (int32 i = End; i > Anchor + 1; --i)
 			{
-				Far = i;
-				break;
+				if (StraightFor(Raw[Anchor], Raw[i], Travel))
+				{
+					Far = i;
+					break;
+				}
 			}
 		}
-		OutPath.Add(Raw[Far]);
+		OutPath.Add(ToWorld(Raw[Far]));
+		if (OutClimbs) { OutClimbs->Add(bOver); }
 		Anchor = Far;
 	}
+}
+
+bool UBWNavGrid::FindPath(const FVector& From, const FVector& To, TArray<FVector>& OutPath, TArray<bool>* OutClimbs) const
+{
+	OutPath.Reset();
+	if (OutClimbs) { OutClimbs->Reset(); }
+	const int32 Start = NearestOpen(From, 300.f);
+	const int32 Goal = NearestOpen(To, 400.f);
+	if (Start == INDEX_NONE || Goal == INDEX_NONE) { return false; }
+	FTravel Travel;
+	Travel.bClimb = OutClimbs != nullptr;
+	if (!Search(Start, Goal, Travel)) { return false; }
+	TArray<int32> Raw;
+	for (int32 C = Goal; C != INDEX_NONE; C = Parent[C]) { Raw.Add(C); }
+	Algo::Reverse(Raw);
+	PullTight(Raw, Travel, OutPath, OutClimbs);
+	return true;
+}
+
+bool UBWNavGrid::FindRoad(const FVector& From, const FVector& To, int32 Room, TArray<FVector>& OutPath) const
+{
+	OutPath.Reset();
+	const int32 Start = NearestOpen(From, 300.f);
+	int32 Goal = NearestOpen(To, 400.f);
+	if (Start == INDEX_NONE || Goal == INDEX_NONE) { return false; }
+	// The last bit may be too tight to drive. Make for the nearest place that isn't.
+	if (Spots[Goal].Clearance < Room)
+	{
+		const FIntPoint C(Spots[Goal].Column % SizeX, Spots[Goal].Column / SizeX);
+		int32 Best = INDEX_NONE;
+		int32 BestOff = 1000;
+		for (int32 Y = -8; Y <= 8; ++Y)
+		{
+			for (int32 X = -8; X <= 8; ++X)
+			{
+				if (!Inside(C.X + X, C.Y + Y) || X * X + Y * Y >= BestOff) { continue; }
+				const int32 Spot = SpotIn(FIntPoint(C.X + X, C.Y + Y), Spots[Goal].Height + 60.f, 60.f);
+				if (Spot == INDEX_NONE || !Spots[Spot].bOpen || Spots[Spot].Clearance < Room) { continue; }
+				Best = Spot;
+				BestOff = X * X + Y * Y;
+			}
+		}
+		if (Best == INDEX_NONE) { return false; }
+		Goal = Best;
+	}
+	FTravel Travel;
+	Travel.Room = Room;
+	Travel.Step = 24.f;
+	if (!Search(Start, Goal, Travel)) { return false; }
+	TArray<int32> Raw;
+	for (int32 C = Goal; C != INDEX_NONE; C = Parent[C]) { Raw.Add(C); }
+	Algo::Reverse(Raw);
+	PullTight(Raw, Travel, OutPath, nullptr);
 	return true;
 }

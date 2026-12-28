@@ -277,7 +277,7 @@ void ABWQuad::SetControls(float InThrottle, float InSteer, bool bInHandbrake)
 
 bool ABWQuad::CanMount(const ABWCharacter* Who) const
 {
-	return Who && Who->IsAlive() && !Who->IsRiding() && !Who->IsThrowing() && !Driver.IsValid() && !IsWrecked() && GetSpeed() < 450.f && FVector::Dist2D(Who->GetActorLocation(), GetActorLocation()) < GetSpec().Reach
+	return Who && Who->IsAlive() && !Who->IsRiding() && !Who->IsThrowing() && !Who->IsClimbing() && !Driver.IsValid() && !IsWrecked() && GetSpeed() < 450.f && FVector::Dist2D(Who->GetActorLocation(), GetActorLocation()) < GetSpec().Reach
 		&& FMath::Abs(Who->GetActorLocation().Z - 91.f - GetActorLocation().Z) < 120.f;
 }
 

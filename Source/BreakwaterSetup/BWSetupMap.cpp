@@ -507,10 +507,36 @@ void FBWSetup::BuildMap(const FJson& Level)
 		if (B->HasField(TEXT("low"))) { Block.Low = B->GetNumberField(TEXT("low")); }
 		if (B->HasField(TEXT("high"))) { Block.High = B->GetNumberField(TEXT("high")); }
 	}
+	const TArray<TSharedPtr<FJsonValue>>* List = nullptr;
+	if (Level->TryGetArrayField(TEXT("points"), List))
+	{
+		for (const TSharedPtr<FJsonValue>& V : *List) { Yard->Points.Add(FVector(V->AsArray()[0]->AsNumber(), V->AsArray()[1]->AsNumber(), V->AsArray()[2]->AsNumber())); }
+	}
+	if (Level->TryGetArrayField(TEXT("passes"), List))
+	{
+		for (const TSharedPtr<FJsonValue>& V : *List)
+		{
+			const TArray<TSharedPtr<FJsonValue>>& P = V->AsArray();		// from, to
+			FBWPass& Pass = Yard->Passes.AddDefaulted_GetRef();
+			Pass.From = FVector(P[0]->AsNumber(), P[1]->AsNumber(), P[2]->AsNumber());
+			Pass.To = FVector(P[3]->AsNumber(), P[4]->AsNumber(), P[5]->AsNumber());
+		}
+	}
+	if (Level->TryGetArrayField(TEXT("targets"), List))
+	{
+		for (const TSharedPtr<FJsonValue>& V : *List)
+		{
+			FBWRangeTarget& Target = Yard->Targets.AddDefaulted_GetRef();
+			Target.Spot = ReadSpot(V);
+			Target.Slide = V->AsObject()->GetNumberField(TEXT("slide"));
+			Target.Speed = V->AsObject()->GetNumberField(TEXT("speed"));
+		}
+	}
 	const FVector Eye = ReadVector(Level, TEXT("eye"));
 	Yard->MenuCamera = FTransform((ReadVector(Level, TEXT("look")) - Eye).Rotation(), Eye);
 	Yard->RerunConstructionScripts();
-	Check(Yard->Spawns.Num() >= 12 && Yard->Hotspots.Num() >= 8, FString::Printf(TEXT("Yard: %d spawn points, %d hotspots, %d vehicles to drive, %d minimap blocks"), Yard->Spawns.Num(), Yard->Hotspots.Num(), Yard->Quads.Num(), Yard->Blocks.Num()));
+	const bool bRange = Yard->Targets.Num() > 0;		// the firing range needs no opponents, so no crowd of spawn points either
+	Check(bRange ? Yard->Spawns.Num() > 0 : Yard->Spawns.Num() >= 12 && Yard->Hotspots.Num() >= 8 && Yard->Points.Num() == 3, FString::Printf(TEXT("Yard: %d spawn points, %d hotspots, %d points to hold, %d vehicles to drive, %d places to climb, %d targets, %d minimap blocks"), Yard->Spawns.Num(), Yard->Hotspots.Num(), Yard->Points.Num(), Yard->Quads.Num(), Yard->Passes.Num(), Yard->Targets.Num(), Yard->Blocks.Num()));
 	if (Yard->Spawns.Num())
 	{
 		World->SpawnActor<APlayerStart>(Yard->Spawns[0].GetLocation() + FVector(0.f, 0.f, 95.f), Yard->Spawns[0].Rotator());

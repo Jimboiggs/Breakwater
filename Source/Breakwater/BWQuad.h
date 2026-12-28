@@ -75,6 +75,7 @@ public:
 	float GetSteer() const { return Motion.Steer; }
 	float GetTopSpeed() const { return Motion.TopSpeed; }
 	bool IsAirborne() const { return Motion.bAirborne; }
+	const FBWQuadMotion& GetMotion() const { return Motion; }
 
 protected:
 	virtual void OnBlown() override;

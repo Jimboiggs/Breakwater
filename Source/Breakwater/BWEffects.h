@@ -37,6 +37,7 @@ struct FBWSprite
 	float Opacity = 1.f;
 	float Roll = 0.f;
 	float RollSpeed = 0.f;
+	bool bHold = false;			// stays thick for most of its life instead of thinning from the start
 	int32 Frames = 0;			// film strip to play over its life; 0 is a still
 	float FirstFrame = 0.f;
 };
@@ -92,6 +93,8 @@ public:
 	void Explosion(const FVector& At, float Scale);
 	void Flame(const FVector& At, float Scale);
 	void BlackSmoke(const FVector& At, float Scale);
+	/** One slow, thick puff of a smoke grenade. */
+	void Cloud(const FVector& At, float Size);
 	/** A flash grenade: far too much light and hardly any smoke. */
 	void WhiteFlash(const FVector& At);
 	/** A stun grenade: a thump of dust and a ring of sparks. */
@@ -109,6 +112,7 @@ private:
 
 	UPROPERTY() TArray<FBWSprite> Glows;
 	UPROPERTY() TArray<FBWSprite> Smokes;
+	UPROPERTY() TArray<FBWSprite> Clouds;
 	UPROPERTY() TArray<FBWSprite> Booms;
 	UPROPERTY() TArray<FBWSprite> Flames;
 	UPROPERTY() TArray<FBWTracer> Tracers;
@@ -124,6 +128,7 @@ private:
 
 	int32 GlowIndex = 0;
 	int32 SmokeIndex = 0;
+	int32 CloudIndex = 0;
 	int32 TracerIndex = 0;
 	int32 CasingIndex = 0;
 	int32 HoleIndex = 0;

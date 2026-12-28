@@ -117,6 +117,22 @@ public:
 	UPROPERTY() TObjectPtr<USoundWave> MineArm;
 	UPROPERTY() TObjectPtr<USoundWave> MineTrip;
 	UPROPERTY() TObjectPtr<USoundWave> Stim;
+	UPROPERTY() TObjectPtr<USoundWave> SmokePop;
+	UPROPERTY() TObjectPtr<USoundWave> Swing;
+	UPROPERTY() TArray<TObjectPtr<USoundWave>> Thud;			// a rifle butt landing
+	UPROPERTY() TObjectPtr<USoundWave> JetPass;
+	UPROPERTY() TObjectPtr<USoundWave> DroneLoop;
+	UPROPERTY() TObjectPtr<USoundWave> UavPing;
+	UPROPERTY() TObjectPtr<USoundWave> Earned;
+	UPROPERTY() TObjectPtr<USoundWave> PointTaken;
+	UPROPERTY() TObjectPtr<USoundWave> PointLost;
+	UPROPERTY() TObjectPtr<USoundWave> TargetRing;
+	UPROPERTY() TObjectPtr<UStaticMesh> FlagPole;
+	UPROPERTY() TObjectPtr<UStaticMesh> FlagCloth;
+	UPROPERTY() TArray<TObjectPtr<UMaterialInterface>> FlagPaints;	// nobody's, Home's, Away's
+	UPROPERTY() TObjectPtr<UStaticMesh> Jet;
+	UPROPERTY() TObjectPtr<UStaticMesh> Drone;
+	UPROPERTY() TArray<TObjectPtr<UStaticMesh>> Targets;			// firing range: the plate that falls and the stand it falls from
 	UPROPERTY() TArray<TObjectPtr<USoundWave>> Splashes;
 	UPROPERTY() TArray<TObjectPtr<USoundWave>> Radio;
 	UPROPERTY() TArray<TObjectPtr<USoundWave>> Explosions;

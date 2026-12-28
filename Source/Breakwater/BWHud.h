@@ -36,6 +36,10 @@ private:
 	void PaintRiding(FBWDraw& D, const ABWPlayerController& Player) const;
 	void PaintDeath(FBWDraw& D, const ABWPlayerController& Player) const;
 	void PaintStory(FBWDraw& D, const ABWPlayerController& Player) const;
+	void PaintPoints(FBWDraw& D, const ABWPlayerController& Player) const;
+	void PaintRewards(FBWDraw& D, const ABWPlayerController& Player) const;
+	void PaintNotices(FBWDraw& D, const ABWPlayerController& Player) const;
+	void PaintRange(FBWDraw& D, const ABWPlayerController& Player) const;
 
 	TWeakObjectPtr<ABWPlayerController> Owner;
 	mutable float SmoothedFrame = 0.016f;

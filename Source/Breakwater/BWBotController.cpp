@@ -1,7 +1,9 @@
 #include "BWBotController.h"
 #include "BWGameMode.h"
 #include "BWGrenade.h"
+#include "BWPoint.h"
 #include "BWQuad.h"
+#include "BWRewards.h"
 #include "BWYard.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -33,6 +35,12 @@ void ABWBotController::OnPossess(APawn* InPawn)
 	NoticedGrenade = -1.f;
 	NextGrenade = Now + FMath::FRandRange(4.f, 14.f);
 	NextQuiet = Now + FMath::FRandRange(2.f, 10.f);
+	NoClimbUntil = 0.f;
+	NextMelee = Now + 0.5f;
+	RewardAt = -1.f;
+	NextRide = Now + FMath::FRandRange(3.f, 30.f);
+	Mount = nullptr;
+	Heading = nullptr;
 }
 
 // ---------------------------------------------------------------- senses
@@ -53,6 +61,8 @@ bool ABWBotController::CanSee(const ABWCharacter* Other, bool bAlreadyTracking) 
 	const float Facing = GetControlRotation().Vector().Dot(To / FMath::Max(Distance, 1.f));
 	const float Needed = bAlreadyTracking ? 0.05f : Distance < 450.f ? -0.1f : 0.5f;		// about 120 degrees, wider when close
 	if (Facing < Needed) { return false; }
+	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
+	if (Mode && Mode->IsSmokeBetween(Eye, Other->GetChestLocation())) { return false; }
 	return HasLine(Eye, Other->GetChestLocation()) || HasLine(Eye, Other->GetEyeLocation());
 }
 
@@ -96,9 +106,10 @@ void ABWBotController::Look()
 
 void ABWBotController::OnNoise(ABWCharacter* Source, const FVector& Location)
 {
-	if (!Body || !Body->IsAlive() || !Source || Target.IsValid()) { return; }
+	if (!Body || !Body->IsAlive() || !Source || Target.IsValid() || Plan == EPlan::Ride) { return; }
 	const float Now = GetWorld()->GetTimeSeconds();
 	const float Distance = FVector::Dist(Body->GetActorLocation(), Location);
+	if (const ABWPoint* Point = Heading.Get(); Point && Point->Covers(Body) && Point->GetHolder() != Body->Team && Distance > 800.f) { return; }		// busy taking this place
 	if (!Source->IsEnemyOf(Body))
 	{
 		// A team mate is shooting at somebody. Go and help, if it is near enough to matter.
@@ -136,7 +147,7 @@ void ABWBotController::OnShotBy(ABWCharacter* Attacker)
 		TrackTime = 0.f;
 		const float Spread = Skill().AimError * 1.6f;
 		AimOffset = FVector2D(FMath::FRandRange(-Spread, Spread), FMath::FRandRange(-Spread, Spread) * 0.6f);
-		SetPlan(EPlan::Fight);
+		if (!Body->IsRiding()) { SetPlan(EPlan::Fight); }
 	}
 	NextThink = FMath::Min(NextThink, Now + 0.1f);
 }
@@ -156,6 +167,81 @@ void ABWBotController::OnDazed(ABWCharacter* By)
 		if (Plan == EPlan::Roam) { SetPlan(EPlan::Investigate); }
 	}
 	NextThink = Now + 0.3f;
+}
+
+void ABWBotController::OnTip(const FVector& Place)
+{
+	if (!Body || !Body->IsAlive() || Target.IsValid() || Plan != EPlan::Roam || FMath::FRand() > 0.35f + 0.3f * Skill().Aggression) { return; }
+	Curiosity = Place + FMath::VRand() * FVector(300.f, 300.f, 0.f);
+	SetPlan(EPlan::Investigate);
+}
+
+void ABWBotController::OnStrike(const ABWAirstrike* Coming)
+{
+	// Everyone hears the call. Whoever is standing under it has a moment to do something about it.
+	if (!Body || !Body->IsAlive() || !Coming) { return; }
+	NextThink = GetWorld()->GetTimeSeconds() + Skill().ReactionTime * FMath::FRandRange(1.f, 2.5f);
+}
+
+void ABWBotController::OnRewardEarned()
+{
+	RewardAt = GetWorld()->GetTimeSeconds() + FMath::FRandRange(1.5f, 7.f);
+}
+
+void ABWBotController::TryReward()
+{
+	const float Now = GetWorld()->GetTimeSeconds();
+	ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
+	const ABWPlayerState* State = GetPlayerState<ABWPlayerState>();
+	if (!Mode || !State || Now < RewardAt || !Mode->HasRewards() || Body->IsRiding()) { return; }
+	RewardAt = Now + 1.f;
+	const FSighting* Seen = Target.IsValid() ? FindSighting(Target.Get()) : nullptr;
+	if (Seen && Seen->bVisible) { return; }		// hands full
+	for (const EBWReward Reward : { EBWReward::Drones, EBWReward::Uav })
+	{
+		if (State->Held[(int32)Reward] > 0 && Mode->CallReward(this, Reward, Body->GetActorLocation()))
+		{
+			RewardAt = Now + FMath::FRandRange(3.f, 9.f);
+			return;
+		}
+	}
+	if (State->Held[(int32)EBWReward::Airstrike] <= 0 || Mode->GetStrike()) { return; }
+
+	// Somebody out in the open, not too near, with none of our own beside them. It guesses rather than knows where they are.
+	const FVector Me = Body->GetActorLocation();
+	FVector Best = FVector::ZeroVector;
+	float BestScore = 0.f;
+	for (const ABWCharacter* Other : Mode->GetFighters())
+	{
+		if (!Other || !Other->IsAlive() || !Other->IsEnemyOf(Body)) { continue; }
+		const FVector At = Other->GetActorLocation();
+		if (FVector::Dist2D(At, Me) < 1900.f || !HasLine(At + FVector(0.f, 0.f, 100.f), At + FVector(0.f, 0.f, 6000.f))) { continue; }
+		bool bOurs = false;
+		for (const ABWCharacter* Mate : Mode->GetFighters()) { bOurs |= Mate && Mate != Body && Mate->IsAlive() && !Mate->IsEnemyOf(Body) && FVector::Dist2D(Mate->GetActorLocation(), At) < 900.f; }
+		const float Score = bOurs ? 0.f : FMath::FRandRange(0.2f, 1.f);
+		if (Score > BestScore)
+		{
+			BestScore = Score;
+			const float Guess = 350.f + Skill().AimFloor * 260.f;
+			Best = At + FVector(FMath::FRandRange(-Guess, Guess), FMath::FRandRange(-Guess, Guess), 0.f);
+		}
+	}
+	if (BestScore > 0.f) { Mode->CallReward(this, EBWReward::Airstrike, Best); }
+	RewardAt = Now + 3.f;
+}
+
+bool ABWBotController::TryMelee()
+{
+	const float Now = GetWorld()->GetTimeSeconds();
+	const FSighting* Seen = Target.IsValid() ? FindSighting(Target.Get()) : nullptr;
+	if (!Seen || !Seen->bVisible || Now < NextMelee || Body->GetBlindness() > 0.3f) { return false; }
+	const FVector To = Target->GetActorLocation() - Body->GetActorLocation();
+	if (To.Size() > (Body->IsBare() ? 230.f : 165.f) || GetControlRotation().Vector().GetSafeNormal2D().Dot(To.GetSafeNormal2D()) < 0.8f) { return false; }
+	NextMelee = Now + (Body->IsBare() ? FMath::FRandRange(0.8f, 1.2f) : FMath::FRandRange(1.f, 2.6f));
+	if (!Body->IsBare() && !Body->IsReloading() && FMath::FRand() > 0.35f + 0.4f * Skill().Aggression) { return false; }
+	Body->SetTrigger(false);
+	Body->PressMelee();
+	return true;
 }
 
 void ABWBotController::ChooseTarget()
@@ -196,13 +282,15 @@ void ABWBotController::SetPlan(EPlan NewPlan)
 	Plan = NewPlan;
 	PlanStarted = GetWorld()->GetTimeSeconds();
 	Path.Reset();
+	Climbs.Reset();
 	PathIndex = 0;
 }
 
 void ABWBotController::GoTo(const FVector& Place, bool bSprint)
 {
 	const UBWNavGrid* Grid = GetWorld()->GetSubsystem<UBWNavGrid>();
-	if (Grid && Grid->FindPath(Body->GetActorLocation(), Place, Path))
+	Climbs.Reset();
+	if (Grid && Grid->FindPath(Body->GetActorLocation(), Place, Path, GetWorld()->GetTimeSeconds() > NoClimbUntil ? &Climbs : nullptr))
 	{
 		PathIndex = Path.Num() > 1 ? 1 : 0;
 		bPathSprint = bSprint;
@@ -266,7 +354,7 @@ bool ABWBotController::FleeGrenades()
 	FVector Bang = Me;
 	for (const ABWGrenade* Grenade : Mode->GetGrenades())
 	{
-		if (!Grenade || Grenade->IsPlanted() || (Grenade->GetThrower() && Grenade->GetThrower() != Body && !Body->IsEnemyOf(Grenade->GetThrower()))) { continue; }
+		if (!Grenade || Grenade->IsPlanted() || Grenade->GetKind() == EBWGear::Smoke || (Grenade->GetThrower() && Grenade->GetThrower() != Body && !Body->IsEnemyOf(Grenade->GetThrower()))) { continue; }
 		const FVector At = Grenade->GetActorLocation();
 		if (FVector::Dist(At, Me) < 720.f && HasLine(Body->GetEyeLocation(), At + FVector(0.f, 0.f, 6.f)))
 		{
@@ -282,6 +370,28 @@ bool ABWBotController::FleeGrenades()
 			bHot = true;
 			Bang = Fire->GetActorLocation();
 			NoticedGrenade = FMath::Min(NoticedGrenade < 0.f ? Now : NoticedGrenade, Now - 0.25f);		// nobody needs long to notice being on fire
+		}
+	}
+	for (const ABWDrone* Drone : Mode->GetDrones())
+	{
+		const ABWCharacter* Sender = Drone ? Drone->GetCaller() : nullptr;
+		if (!Drone || (Sender && Sender != Body && !Body->IsEnemyOf(Sender)) || FVector::Dist(Drone->GetActorLocation(), Me) > 650.f || !HasLine(Body->GetEyeLocation(), Drone->GetActorLocation())) { continue; }
+		bHot = true;
+		Bang = Drone->GetActorLocation();
+	}
+	if (const ABWAirstrike* Coming = Mode->GetStrike())
+	{
+		// Under a roof there is nothing to run from.
+		const ABWCharacter* Caller = Coming->GetCaller();
+		const FVector Way = Coming->GetActorForwardVector();
+		const FVector Off = (Me - Coming->GetTarget()) * FVector(1.f, 1.f, 0.f);
+		const float Along = FMath::Clamp((float)Off.Dot(Way), -1300.f, 1300.f);
+		const bool bOurs = Caller && Caller != Body && !Body->IsEnemyOf(Caller);
+		if (!bOurs && (Off - Way * Along).Size2D() < 900.f && HasLine(Me + FVector(0.f, 0.f, 100.f), Me + FVector(0.f, 0.f, 4000.f)))
+		{
+			bHot = true;
+			Bang = Coming->GetTarget() + Way * Along;
+			Bang.Z = Me.Z;
 		}
 	}
 	if (!bHot)
@@ -394,6 +504,259 @@ bool ABWBotController::TryQuietGear()
 	return false;
 }
 
+bool ABWBotController::DoPoints()
+{
+	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
+	const UBWNavGrid* Grid = GetWorld()->GetSubsystem<UBWNavGrid>();
+	if (!Mode || !Grid || !Mode->IsDomination() || Mode->GetPoints().Num() == 0) { return false; }
+	const float Now = GetWorld()->GetTimeSeconds();
+	const FVector Me = Body->GetActorLocation();
+	FVector P;
+	for (ABWPoint* Point : Mode->GetPoints())
+	{
+		if (!Point || !Point->Covers(Body) || (Point->GetHolder() == Body->Team && Point->CountOf(1 - Body->Team) == 0)) { continue; }
+		// It isn't ours yet, so stay on it, and keep moving about.
+		Heading = Point;
+		if (Path.Num() == 0 && Now >= PauseUntil)
+		{
+			if (Grid->RandomNear(Point->GetActorLocation(), 0.f, ABWPoint::Radius * 0.65f, P)) { GoTo(P, false); }
+			PauseUntil = Now + FMath::FRandRange(1.2f, 3.5f);
+		}
+		return true;
+	}
+	// Somebody else has taken it since we set off.
+	if (const ABWPoint* Point = Heading.Get(); Point && Path.Num() && Now - PlanStarted > 3.f && Point->GetHolder() == Body->Team && Point->CountOf(1 - Body->Team) == 0 && FMath::FRand() < 0.05f) { Path.Reset(); }
+	if (Path.Num() > 0 || Now < PauseUntil) { return true; }
+
+	ABWPoint* Best = nullptr;
+	float BestScore = -TNumericLimits<float>::Max();
+	for (ABWPoint* Point : Mode->GetPoints())
+	{
+		if (!Point) { continue; }
+		const bool bOurs = Point->GetHolder() == Body->Team;
+		const bool bInDanger = bOurs && Point->CountOf(1 - Body->Team) > 0;
+		float Score = FMath::FRandRange(0.f, 1700.f) - (float)FVector::Dist2D(Point->GetActorLocation(), Me) * 0.32f + (bInDanger ? 2200.f : bOurs ? 0.f : 1900.f);
+		for (const ABWCharacter* Mate : Mode->GetFighters())
+		{
+			if (Mate && Mate != Body && Mate->IsAlive() && Mate->Team == Body->Team && FVector::Dist2D(Mate->GetActorLocation(), Point->GetActorLocation()) < 700.f) { Score -= bOurs ? 900.f : 450.f; }
+		}
+		if (Score > BestScore)
+		{
+			BestScore = Score;
+			Best = Point;
+		}
+	}
+	Heading = Best;
+	PlanStarted = Now;
+	if (Best && Grid->RandomNear(Best->GetActorLocation(), 0.f, Best->GetHolder() == Body->Team ? 650.f : 230.f, P)) { GoTo(P, FMath::FRand() < 0.75f); }
+	PauseUntil = Now + (Best && Best->GetHolder() == Body->Team ? FMath::FRandRange(1.5f, 5.f) : FMath::FRandRange(0.f, 0.5f));
+	return true;
+}
+
+// ---------------------------------------------------------------- driving
+
+/** Squares of clearance a vehicle wants on each side. */
+static int32 RoomFor(const ABWQuad* Quad)
+{
+	return Quad->GetSpec().HullHalf.Y > 80.0 ? 3 : 2;
+}
+
+bool ABWBotController::TryRide()
+{
+	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (!Mode || Now < NextRide || Duty != EDuty::Free || Mode->IsGunGame() || Mode->GetQuads().Num() == 0) { return false; }
+	NextRide = Now + FMath::FRandRange(4.f, 9.f);
+	// Only so many on the road at once.
+	int32 Busy = 0;
+	for (const ABWCharacter* Other : Mode->GetFighters())
+	{
+		const ABWBotController* Bot = Other && Other->IsAlive() ? Cast<ABWBotController>(Other->GetController()) : nullptr;
+		Busy += Bot && Bot->GetMount() ? 1 : 0;
+	}
+	if (Busy >= FMath::Clamp(Mode->GetFighters().Num() / 5, 1, 4)) { return false; }
+	const FVector Me = Body->GetActorLocation();
+	ABWQuad* Best = nullptr;
+	float BestOff = 1800.f;
+	for (ABWQuad* Quad : Mode->GetQuads())
+	{
+		if (!Quad || Quad->GetDriver() || Quad->IsWrecked() || Quad->IsBurning() || Quad->GetSpeed() > 50.f || FMath::Abs(Quad->GetActorLocation().Z + 90.f - Me.Z) > 150.f) { continue; }
+		const float Off = (float)FVector::Dist2D(Quad->GetActorLocation(), Me);
+		if (Off >= BestOff) { continue; }
+		bool bSpoken = false;
+		for (const ABWCharacter* Other : Mode->GetFighters())
+		{
+			const ABWBotController* Bot = Other && Other != Body ? Cast<ABWBotController>(Other->GetController()) : nullptr;
+			bSpoken |= Bot && Bot->GetMount() == Quad;
+		}
+		if (bSpoken) { continue; }
+		BestOff = Off;
+		Best = Quad;
+	}
+	if (!Best) { return false; }
+	SetPlan(EPlan::Ride);
+	Mount = Best;
+	GoTo(Best->GetActorLocation() + Best->GetActorRightVector() * (Best->GetSpec().HullHalf.Y + 60.0), true);
+	if (Path.Num() == 0)
+	{
+		SetPlan(EPlan::Roam);
+		return false;
+	}
+	return true;
+}
+
+void ABWBotController::LeaveRide(float NotBefore)
+{
+	if (Body->IsRiding()) { Body->GetQuad()->Dismount(); }
+	Mount = nullptr;
+	bRamming = false;
+	NextRide = GetWorld()->GetTimeSeconds() + NotBefore;
+	SetPlan(Target.IsValid() ? EPlan::Fight : EPlan::Roam);
+}
+
+void ABWBotController::ThinkRide()
+{
+	const float Now = GetWorld()->GetTimeSeconds();
+	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
+	const UBWNavGrid* Grid = GetWorld()->GetSubsystem<UBWNavGrid>();
+	const ABWYard* Yard = ABWYard::Get(this);
+	ABWQuad* Quad = Mount.Get();
+	if (!Quad || !Mode || !Grid || !Yard)
+	{
+		LeaveRide(20.f);
+		return;
+	}
+	const FVector Me = Body->GetActorLocation();
+	if (!Body->IsRiding())
+	{
+		// Still on foot. Somebody to shoot at comes first, and so does somebody else getting in.
+		const FSighting* Seen = Target.IsValid() ? FindSighting(Target.Get()) : nullptr;
+		if (Quad->GetDriver() || Quad->IsWrecked() || Quad->IsBurning() || Now - PlanStarted > 14.f || (Seen && Seen->bVisible && FVector::Dist(Me, Seen->LastPlace) < 2500.f && FVector::Dist2D(Me, Quad->GetActorLocation()) > 300.f))
+		{
+			LeaveRide(15.f);
+			return;
+		}
+		if (Quad->CanMount(Body))
+		{
+			Path.Reset();
+			Quad->Mount(Body);
+			if (!Body->IsRiding()) { return; }
+			PlanStarted = Now;
+			NextRoute = 0.f;
+			DeadEnds = 0;
+			Driver.Begin();
+			Body->SetTrigger(false);
+		}
+		else if (Path.Num() == 0) { LeaveRide(15.f); }
+		return;
+	}
+
+	// Time to get off?
+	const bool bStuckFast = Driver.Jams >= 4 || DeadEnds >= 4;
+	if (Quad->IsBurning() || bStuckFast || Body->GetHealthFraction() < 0.35f || Now - PlanStarted > 55.f)
+	{
+		if (Quad->GetSpeed() < 420.f || Quad->IsBurning())
+		{
+			LeaveRide(FMath::FRandRange(20.f, 50.f));
+			return;
+		}
+		Path.Reset();		// roll to a stop first
+		return;
+	}
+	if (Now < NextRoute) { return; }
+	NextRoute = Now + 0.55f;
+
+	// Somebody on foot and in the open is what this is for.
+	const ABWCharacter* Prey = nullptr;
+	FVector PreyAt = FVector::ZeroVector;
+	float Best = 7000.f;
+	for (const FSighting& S : Memory)
+	{
+		const ABWCharacter* Who = S.Who.Get();
+		if (!Who || !Who->IsAlive() || Who->IsRiding() || Now - S.LastSeen > 4.f || FMath::Abs(S.LastPlace.Z - Me.Z) > 170.f) { continue; }
+		const float Off = (float)FVector::Dist2D(S.LastPlace, Me);
+		if (Off < Best)
+		{
+			Best = Off;
+			Prey = Who;
+			PreyAt = S.bVisible ? Who->GetActorLocation() + Who->GetVelocity() * FMath::Clamp(Off / FMath::Max(500.f, Quad->GetSpeed()), 0.f, 0.9f) : S.LastPlace;
+		}
+	}
+	const FVector From = Quad->GetActorLocation() + FVector(0.f, 0.f, 60.f);
+	const int32 Room = RoomFor(Quad);
+	if (Prey)
+	{
+		TArray<FVector> Route;
+		// Straight at them if there is nothing in the way, otherwise round by the road.
+		if (Best < 1500.f && HasLine(From, PreyAt) && Grid->CanWalkStraight(From, PreyAt)) { Route = { From, PreyAt + (PreyAt - From).GetSafeNormal2D() * 350.f }; }
+		else { Grid->FindRoad(From, PreyAt, Room, Route); }
+		if (Route.Num() > 1)
+		{
+			Path = Route;
+			Driver.At = 1;
+			bRamming = true;
+			DeadEnds = 0;
+			return;
+		}
+	}
+	if (Path.Num() > 0 && !bRamming) { return; }		// already on its way somewhere
+	bRamming = false;
+
+	// Otherwise drive about, or to somewhere that needs taking.
+	TArray<FVector> Places = Yard->Hotspots;
+	if (Mode->IsDomination())
+	{
+		Places.Reset();
+		for (const ABWPoint* Point : Mode->GetPoints())
+		{
+			if (Point && Point->GetHolder() != Body->Team) { Places.Add(Point->GetActorLocation()); }
+		}
+		for (const FVector& Place : Places)
+		{
+			if (FVector::Dist2D(Place, Me) < 750.f)
+			{
+				DeadEnds = 4;		// near enough to walk
+				Path.Reset();
+				return;
+			}
+		}
+		if (Places.Num() == 0) { Places = Yard->Hotspots; }
+	}
+	for (int32 Try = 0; Try < 3 && Places.Num(); ++Try)
+	{
+		const FVector Place = Places[FMath::RandHelper(Places.Num())];
+		if (FVector::Dist2D(Place, Me) < 900.f || FMath::Abs(Place.Z - Quad->GetActorLocation().Z) > 170.f) { continue; }
+		if (Grid->FindRoad(From, Place, Room, Path) && Path.Num() > 1)
+		{
+			Driver.Begin();
+			Driver.At = 1;
+			DeadEnds = 0;
+			return;
+		}
+	}
+	Path.Reset();
+	++DeadEnds;
+}
+
+void ABWBotController::Drive(float DeltaSeconds)
+{
+	ABWQuad* Quad = Body->GetQuad();
+	if (!Quad) { return; }
+	const bool bGoing = Driver.Drive(Quad->GetMotion(), Path, bRamming, FMath::Min(DeltaSeconds, 0.1f));
+	if (!bGoing)
+	{
+		Path.Reset();
+		Quad->SetControls(0.f, 0.f, Quad->GetSpeed() > 60.f);
+	}
+	else { Quad->SetControls(Driver.Throttle, Driver.Steer, Driver.bHandbrake); }
+
+	// Eyes on the road, or on whoever is in it.
+	const float Yaw = (float)Quad->GetActorRotation().Yaw;
+	const FSighting* Seen = Target.IsValid() ? FindSighting(Target.Get()) : nullptr;
+	const float Wanted = Seen && Seen->bVisible ? Yaw + FMath::Clamp(FRotator::NormalizeAxis((float)(Seen->LastPlace - Body->GetActorLocation()).Rotation().Yaw - Yaw), -70.f, 70.f) : Yaw + FMath::Sin((float)GetWorld()->GetTimeSeconds() * 0.9f + DriftSeed) * 32.f;
+	SetControlRotation(FMath::RInterpTo(GetControlRotation(), FRotator(0.f, Wanted, 0.f), DeltaSeconds, 5.f));
+}
+
 bool ABWBotController::DoDuty()
 {
 	const float Now = GetWorld()->GetTimeSeconds();
@@ -436,6 +799,13 @@ void ABWBotController::Think()
 	const ABWYard* Yard = ABWYard::Get(this);
 	if (!Grid || !Yard) { return; }
 	ChooseTarget();
+	TryReward();
+	if (Plan == EPlan::Ride)
+	{
+		ThinkRide();
+		return;
+	}
+	if (Body->IsClimbing()) { return; }
 	if (FleeGrenades()) { return; }
 	if (Body->GetBlindness() > 0.3f && Path.Num() == 0 && Now - PlanStarted > 0.6f)
 	{
@@ -449,6 +819,13 @@ void ABWBotController::Think()
 	const FSighting* Seen = Target.IsValid() ? FindSighting(Target.Get()) : nullptr;
 	const bool bVisible = Seen && Seen->bVisible;
 	const bool bHurt = Body->GetHealthFraction() < FMath::Lerp(0.55f, 0.3f, Skill().Aggression);
+	if (Body->IsBare() && Seen && Now - Seen->LastSeen < 6.f)
+	{
+		// Nothing left to shoot with. The only way is in.
+		if (Plan != EPlan::Fight) { SetPlan(EPlan::Fight); }
+		if (Path.Num() == 0 || FVector::Dist2D(Path.Last(), Seen->LastPlace) > 120.f) { GoTo(Seen->LastPlace, true); }
+		return;
+	}
 
 	if (Target.IsValid() && (bHurt || (Body->IsReloading() && Body->GetReloadAlpha() < 0.6f)) && Plan != EPlan::Retreat && Now - PlanStarted > 0.5f)
 	{
@@ -541,7 +918,7 @@ void ABWBotController::Think()
 			SetPlan(EPlan::Fight);
 			break;
 		}
-		if (DoDuty()) { break; }
+		if (DoDuty() || TryRide() || DoPoints()) { break; }
 		if (Path.Num() == 0 && Now >= PauseUntil)
 		{
 			// Prefer places a fight is likely, but not the one we're standing in, and not where a crowd already is.
@@ -645,6 +1022,12 @@ bool ABWBotController::DodgeQuads(FVector& Direction)
 void ABWBotController::Steer(float DeltaSeconds)
 {
 	const float Now = GetWorld()->GetTimeSeconds();
+	if (Body->IsClimbing())
+	{
+		LastProgressTime = Now;
+		LastProgress = Body->GetActorLocation();
+		return;
+	}
 	FVector Away = FVector::ZeroVector;
 	if (DodgeQuads(Away))
 	{
@@ -660,8 +1043,14 @@ void ABWBotController::Steer(float DeltaSeconds)
 		return;
 	}
 	const FVector Me = Body->GetActorLocation();
-	auto Reached = [&Me](const FVector& P) { return FVector::Dist2D(Me, P) < ArriveDistance && FMath::Abs(Me.Z - 90.f - P.Z) < 110.f; };
-	while (Path.IsValidIndex(PathIndex) && Reached(Path[PathIndex])) { ++PathIndex; }
+	// Line up properly for a window or a wall. Anywhere else, near enough is good enough.
+	auto OverNext = [this](int32 i) { return Climbs.IsValidIndex(i + 1) && Climbs[i + 1]; };
+	auto Reached = [&](int32 i) { return FVector::Dist2D(Me, Path[i]) < (OverNext(i) ? 32.f : ArriveDistance) && FMath::Abs(Me.Z - 90.f - Path[i].Z) < 110.f; };
+	while (Path.IsValidIndex(PathIndex) && Reached(PathIndex)) { ++PathIndex; }
+	if (Path.IsValidIndex(PathIndex) && Climbs.IsValidIndex(PathIndex) && Climbs[PathIndex] && FVector::Dist2D(Me, Path[PathIndex - 1]) < 60.f)
+	{
+		if (Body->TryClimb(Path[PathIndex] - Me)) { return; }
+	}
 	if (!Path.IsValidIndex(PathIndex))
 	{
 		Path.Reset();
@@ -678,6 +1067,8 @@ void ABWBotController::Steer(float DeltaSeconds)
 	{
 		Body->PressJump();
 		LastProgressTime = Now;
+		NoClimbUntil = Now + 6.f;
+		if (Body->IsClimbing()) { return; }
 		const FVector Goal = Path.Last();
 		FVector Side;
 		if (FMath::FRand() < 0.5f && GetWorld()->GetSubsystem<UBWNavGrid>()->RandomNear(Me, 100.f, 300.f, Side)) { GoTo(Side, false); }
@@ -794,6 +1185,13 @@ void ABWBotController::Shoot(float DeltaSeconds)
 {
 	const float Now = GetWorld()->GetTimeSeconds();
 	const FSighting* Seen = Target.IsValid() ? FindSighting(Target.Get()) : nullptr;
+	TryMelee();
+	if (Body->IsBare())
+	{
+		Body->SetAiming(false);
+		Body->SetTrigger(false);
+		return;
+	}
 	const bool bCanShoot = Seen && Seen->bVisible && Body->GetBlindness() < 0.3f && !Body->IsReloading() && !Body->IsSprinting() && !Body->IsThrowing();
 	const FVector To = Seen ? Target->GetChestLocation() - Body->GetEyeLocation() : FVector::ForwardVector;
 	const float Distance = To.Size();
@@ -863,6 +1261,13 @@ void ABWBotController::Tick(float DeltaSeconds)
 	{
 		NextThink = Now + 0.18f;
 		Think();
+	}
+	if (!Body->IsAlive()) { return; }
+	if (Body->IsRiding())
+	{
+		if (Plan != EPlan::Ride) { Body->GetQuad()->Dismount(); }
+		else { Drive(DeltaSeconds); }
+		return;
 	}
 	Steer(DeltaSeconds);
 	Aim(DeltaSeconds);

@@ -110,6 +110,9 @@ void ABWPlayerController::BuildInput()
 	CrouchAction = Make(TEXT("Crouch"), EInputActionValueType::Boolean);
 	ReloadAction = Make(TEXT("Reload"), EInputActionValueType::Boolean);
 	InteractAction = Make(TEXT("Interact"), EInputActionValueType::Boolean);
+	MeleeAction = Make(TEXT("Melee"), EInputActionValueType::Boolean);
+	for (int32 i = 0; i < (int32)EBWReward::Count; ++i) { RewardActions.Add(Make(*FString::Printf(TEXT("Reward%d"), i + 1), EInputActionValueType::Boolean)); }
+	for (int32 i = 0; i < 4; ++i) { TuneActions.Add(Make(*FString::Printf(TEXT("Tune%d"), i + 1), EInputActionValueType::Boolean)); }
 	NextAction = Make(TEXT("NextWeapon"), EInputActionValueType::Boolean);
 	GrenadeAction = Make(TEXT("Grenade"), EInputActionValueType::Boolean);
 	TacticalAction = Make(TEXT("Tactical"), EInputActionValueType::Boolean);
@@ -149,6 +152,18 @@ void ABWPlayerController::BuildInput()
 	Context->MapKey(CrouchAction, EKeys::Gamepad_FaceButton_Right);
 	Context->MapKey(ReloadAction, EKeys::R);
 	Context->MapKey(ReloadAction, EKeys::Gamepad_FaceButton_Left);
+	Context->MapKey(MeleeAction, EKeys::MiddleMouseButton);
+	Context->MapKey(MeleeAction, EKeys::Gamepad_RightThumbstick);
+	const FKey Calls[] = { EKeys::Z, EKeys::X, EKeys::V };
+	const FKey PadCalls[] = { EKeys::Gamepad_DPad_Right, EKeys::Gamepad_DPad_Left, EKeys::Gamepad_DPad_Down };
+	static_assert(UE_ARRAY_COUNT(Calls) == (int32)EBWReward::Count && UE_ARRAY_COUNT(PadCalls) == (int32)EBWReward::Count, "one key for each reward");
+	for (int32 i = 0; i < RewardActions.Num(); ++i)
+	{
+		Context->MapKey(RewardActions[i], Calls[i]);
+		Context->MapKey(RewardActions[i], PadCalls[i]);
+	}
+	const FKey Tunes[] = { EKeys::LeftBracket, EKeys::RightBracket, EKeys::Hyphen, EKeys::Equals };		// firing range only
+	for (int32 i = 0; i < TuneActions.Num(); ++i) { Context->MapKey(TuneActions[i], Tunes[i]); }
 	Context->MapKey(InteractAction, EKeys::F);
 	Context->MapKey(InteractAction, EKeys::Gamepad_DPad_Up);
 	Context->MapKey(NextAction, EKeys::Q);
@@ -196,6 +211,9 @@ void ABWPlayerController::SetupInputComponent()
 	Input->BindAction(CrouchAction, ETriggerEvent::Started, this, &ABWPlayerController::OnCrouch);
 	Input->BindAction(ReloadAction, ETriggerEvent::Started, this, &ABWPlayerController::OnReload);
 	Input->BindAction(InteractAction, ETriggerEvent::Started, this, &ABWPlayerController::OnInteract);
+	Input->BindAction(MeleeAction, ETriggerEvent::Started, this, &ABWPlayerController::OnMelee);
+	for (int32 i = 0; i < RewardActions.Num(); ++i) { Input->BindAction(RewardActions[i], ETriggerEvent::Started, this, &ABWPlayerController::OnReward, i); }
+	for (int32 i = 0; i < TuneActions.Num(); ++i) { Input->BindAction(TuneActions[i], ETriggerEvent::Started, this, &ABWPlayerController::OnTune, i); }
 	Input->BindAction(NextAction, ETriggerEvent::Started, this, &ABWPlayerController::OnNextWeapon);
 	for (int32 i = 0; i < PickActions.Num(); ++i) { Input->BindAction(PickActions[i], ETriggerEvent::Started, this, &ABWPlayerController::OnPickWeapon, i); }
 	Input->BindAction(MapAction, ETriggerEvent::Started, this, &ABWPlayerController::OnMap);
@@ -237,6 +255,11 @@ void ABWPlayerController::ApplyLook(float Yaw, float Pitch)
 	const UBWSettings* Settings = UBWSettings::Get();
 	ABWPlayerCharacter* Fighter = GetFighter();
 	if (!Fighter || !Settings) { return; }
+	if (Feed.bPointing)
+	{
+		MovePointer(Yaw, Pitch);
+		return;
+	}
 	if (Settings->bInvertLook) { Pitch = -Pitch; }
 	if (FMath::Abs(Yaw) + FMath::Abs(Pitch) > 0.02f) { LastLookTime = GetWorld()->GetTimeSeconds(); }
 	// Slow the view with the zoom so the same hand movement covers the same distance on screen.
@@ -287,6 +310,7 @@ float ABWPlayerController::AimAssistScale(FVector2D& OutPull, float DeltaTime)
 		if (Angle > Cone || Angle > BestAngle) { continue; }
 		FHitResult Hit;
 		if (GetWorld()->LineTraceSingleByChannel(Hit, Eye, Other->GetChestLocation(), ECC_Visibility, FCollisionQueryParams(SCENE_QUERY_STAT(BWAssist), false, Me)) && Hit.GetActor() != Other) { continue; }
+		if (Mode->IsSmokeBetween(Eye, Other->GetChestLocation())) { continue; }		// it can't see through smoke either
 		Best = Other;
 		BestAngle = Angle;
 		BestCone = Cone;
@@ -307,6 +331,11 @@ float ABWPlayerController::AimAssistScale(FVector2D& OutPull, float DeltaTime)
 void ABWPlayerController::OnFire(const FInputActionValue& Value)
 {
 	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
+	if (Feed.bPointing)
+	{
+		if (Value.Get<bool>()) { StopPointing(true); }
+		return;
+	}
 	if (Value.Get<bool>()) { Feed.bMap = false; }		// fighting puts the map away
 	if (ABWPlayerCharacter* Fighter = GetFighter()) { Fighter->SetTrigger(Value.Get<bool>() && Mode && Mode->IsPlaying() && !Fighter->IsRiding()); }
 }
@@ -315,6 +344,11 @@ void ABWPlayerController::OnAim(const FInputActionValue& Value)
 {
 	const UBWSettings* Settings = UBWSettings::Get();
 	const bool bPressed = Value.Get<bool>();
+	if (bPressed && Feed.bPointing)
+	{
+		StopPointing(false);
+		return;
+	}
 	if (bPressed) { Feed.bMap = false; }
 	if (Settings && Settings->bToggleAim && !bGamepad)
 	{
@@ -446,7 +480,8 @@ void ABWPlayerController::OnReload()
 void ABWPlayerController::SwitchWeapon(EBWWeapon Weapon)
 {
 	ABWPlayerCharacter* Fighter = GetFighter();
-	if (!Fighter || Fighter->GetWeapon() == Weapon || Fighter->IsEquipping() || Fighter->IsThrowing()) { return; }
+	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
+	if (!Fighter || Fighter->GetWeapon() == Weapon || Fighter->IsEquipping() || Fighter->IsThrowing() || Fighter->IsClimbing() || (Mode && Mode->IsGunGame())) { return; }
 	Fighter->EquipWeapon(Weapon);
 	if (const UBWAssets* Assets = UBWAssets::Get(this)) { Assets->Play2D(this, Assets->AimIn, 0.6f, 0.8f); }
 }
@@ -463,6 +498,12 @@ void ABWPlayerController::OnNextWeapon()
 	}
 	const UBWSettings* Settings = UBWSettings::Get();
 	const ABWPlayerCharacter* Fighter = GetFighter();
+	if (Fighter && IsPlayingRange())
+	{
+		// Every gun is on the table.
+		SwitchWeapon((EBWWeapon)(((int32)Fighter->GetWeapon() + (WasInputKeyJustPressed(EKeys::MouseScrollUp) ? (int32)EBWWeapon::Count - 1 : 1)) % (int32)EBWWeapon::Count));
+		return;
+	}
 	if (Fighter && Settings) { SwitchWeapon(Fighter->GetWeapon() == Settings->Loadout ? Settings->Sidearm : Settings->Loadout); }
 }
 
@@ -471,7 +512,13 @@ void ABWPlayerController::OnPickWeapon(int32 Slot)
 	UBWSettings* Settings = UBWSettings::Get();
 	const ABWPlayerCharacter* Fighter = GetFighter();
 	const EBWWeapon Wanted = (EBWWeapon)Slot;
-	if (!Settings || !Fighter || Fighter->IsEquipping() || Fighter->IsThrowing()) { return; }
+	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
+	if (!Settings || !Fighter || Fighter->IsEquipping() || Fighter->IsThrowing() || Fighter->IsClimbing() || (Mode && Mode->IsGunGame())) { return; }
+	if (IsPlayingRange())
+	{
+		SwitchWeapon(Wanted);
+		return;
+	}
 	// You carry two. Asking for a third puts it in place of the one in your hands.
 	if (Wanted != Settings->Loadout && Wanted != Settings->Sidearm)
 	{
@@ -485,7 +532,8 @@ void ABWPlayerController::ApplyLoadout()
 {
 	const UBWSettings* Settings = UBWSettings::Get();
 	ABWPlayerCharacter* Fighter = GetFighter();
-	if (!Settings) { return; }
+	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
+	if (!Settings || (Mode && Mode->IsGunGame())) { return; }
 	if (Fighter) { Fighter->SetGear(Settings->Lethal, Settings->Tactical, false); }
 	if (ABWPlayerState* State = GetPlayerState<ABWPlayerState>()) { State->Weapon = Settings->Loadout; }
 	if (Fighter && Fighter->GetWeapon() != Settings->Loadout && Fighter->GetWeapon() != Settings->Sidearm) { SwitchWeapon(Settings->Loadout); }
@@ -509,8 +557,167 @@ void ABWPlayerController::OnMap()
 {
 	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
 	if (!Mode || Mode->GetPhase() == EBWMatchPhase::Menu || Mode->GetPhase() == EBWMatchPhase::Finished) { return; }
+	if (Feed.bPointing)
+	{
+		StopPointing(false);
+		return;
+	}
 	Feed.bMap = !Feed.bMap;
 	if (const UBWAssets* Assets = UBWAssets::Get(this)) { Assets->Play2D(this, Feed.bMap ? Assets->MenuSelect : Assets->MenuMove, 0.4f); }
+}
+
+void ABWPlayerController::OnMelee()
+{
+	if (ABWPlayerCharacter* Fighter = GetFighter(); Fighter && !Feed.bPointing) { Fighter->PressMelee(); }
+}
+
+bool ABWPlayerController::IsPlayingRange() const
+{
+	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
+	return Mode && Mode->IsRange() && Mode->IsPlaying();
+}
+
+void ABWPlayerController::OnReward(int32 Which)
+{
+	ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
+	const ABWPlayerState* State = GetPlayerState<ABWPlayerState>();
+	const ABWPlayerCharacter* Fighter = GetFighter();
+	if (IsPlayingRange() && bGamepad)
+	{
+		// There is nothing to call in here, so the pad tunes the sticks instead.
+		if (Which == 2) { Feed.TuneRow = 1 - Feed.TuneRow; }
+		else { OnTune(Feed.TuneRow * 2 + (Which == 0 ? 1 : 0)); }
+		return;
+	}
+	if (!Mode || !State || !Fighter || !Mode->IsPlaying() || !Mode->HasRewards()) { return; }
+	const EBWReward Reward = (EBWReward)Which;
+	if (Feed.bPointing)
+	{
+		StopPointing(false);
+		return;
+	}
+	if (State->Held[Which] <= 0) { return; }
+	if (Reward != EBWReward::Airstrike)
+	{
+		Mode->CallReward(this, Reward, Fighter->GetActorLocation());
+		return;
+	}
+	if (Mode->GetStrike())
+	{
+		Notify(TEXT("WAIT FOR THE LAST ONE"), FString(), EBWTone::Plain);
+		return;
+	}
+	// Up comes the map, with the pointer on whatever you are looking at.
+	Feed.bMap = true;
+	Feed.bPointing = true;
+	Feed.MapZoom = 0;
+	const FVector Eye = PlayerCameraManager->GetCameraLocation();
+	const FVector Ahead = GetControlRotation().Vector();
+	FHitResult Hit;
+	const FVector Far = Eye + Ahead * 9000.f;
+	const bool bHit = GetWorld()->LineTraceSingleByChannel(Hit, Eye, Far, ECC_Visibility, FCollisionQueryParams(SCENE_QUERY_STAT(BWPoint), false, Fighter));
+	Feed.Pointer = FVector2D(bHit ? Hit.ImpactPoint : FVector(Eye + Ahead.GetSafeNormal2D() * 2500.f));
+	MovePointer(0.f, 0.f);
+	if (const UBWAssets* Assets = UBWAssets::Get(this)) { Assets->Play2D(this, Assets->MenuSelect, 0.5f); }
+}
+
+void ABWPlayerController::MovePointer(float X, float Y)
+{
+	const ABWYard* Yard = ABWYard::Get(this);
+	if (!Yard) { return; }
+	const FVector2D Half = Yard->HalfExtent;
+	const bool bTurn = Half.Y > Half.X * 1.15f;			// the same rule the map is drawn by
+	const float Speed = (float)FMath::Max(Half.X, Half.Y) / 38.f;		// a quick flick crosses the map
+	const FVector2D Screen(X * Speed, -Y * Speed);
+	Feed.Pointer += bTurn ? FVector2D(Screen.Y, -Screen.X) : Screen;
+	Feed.Pointer.X = FMath::Clamp(Feed.Pointer.X, -Half.X, Half.X);
+	Feed.Pointer.Y = FMath::Clamp(Feed.Pointer.Y, -Half.Y, Half.Y);
+}
+
+void ABWPlayerController::StopPointing(bool bCall)
+{
+	if (!Feed.bPointing) { return; }
+	Feed.bPointing = false;
+	Feed.bMap = false;
+	const UBWAssets* Assets = UBWAssets::Get(this);
+	if (!bCall)
+	{
+		if (Assets) { Assets->Play2D(this, Assets->MenuMove, 0.4f); }
+		return;
+	}
+	ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
+	const ABWPlayerCharacter* Fighter = GetFighter();
+	if (Mode && Fighter) { Mode->CallReward(this, EBWReward::Airstrike, FVector(Feed.Pointer.X, Feed.Pointer.Y, Fighter->GetActorLocation().Z)); }
+}
+
+void ABWPlayerController::OnTune(int32 Which)
+{
+	UBWSettings* Settings = UBWSettings::Get();
+	if (!Settings || !IsPlayingRange()) { return; }
+	const float Way = Which % 2 ? 1.f : -1.f;
+	const bool bAim = Which >= 2;
+	float& Number = bAim ? Settings->AimSensitivity : bGamepad ? Settings->PadSensitivity : Settings->MouseSensitivity;
+	const float At = Number + Way * 0.02f;
+	const float Step = At < 1.99f ? 0.05f : At < 4.99f ? 0.1f : 0.5f;
+	Number = FMath::Clamp(FMath::RoundToFloat((Number + Way * Step) / Step) * Step, bAim || bGamepad ? 0.3f : 0.1f, bAim ? 2.f : bGamepad ? 3.f : 20.f);
+	Settings->SaveSettings();
+	if (const UBWAssets* Assets = UBWAssets::Get(this)) { Assets->Play2D(this, Assets->MenuMove, 0.4f); }
+}
+
+void ABWPlayerController::Notify(const FString& Line, const FString& Sub, EBWTone Tone)
+{
+	FBWNotice& New = Feed.Notices.AddDefaulted_GetRef();
+	New.Line = Line;
+	New.Sub = Sub;
+	New.Tone = Tone;
+	New.Time = GetWorld()->GetRealTimeSeconds();
+	if (Feed.Notices.Num() > 3) { Feed.Notices.RemoveAt(0); }
+}
+
+void ABWPlayerController::OnRewardEarned(EBWReward Reward)
+{
+	static const TCHAR* const Keys[] = { TEXT("Z"), TEXT("X"), TEXT("V") };
+	static const TCHAR* const PadKeys[] = { TEXT("D-PAD RIGHT"), TEXT("D-PAD LEFT"), TEXT("D-PAD DOWN") };
+	Notify(FString::Printf(TEXT("%s READY"), FBWData::Reward(Reward).Name), FString::Printf(TEXT("%s to use it"), bGamepad ? PadKeys[(int32)Reward] : Keys[(int32)Reward]), EBWTone::Good);
+	if (const UBWAssets* Assets = UBWAssets::Get(this)) { Assets->Play2D(this, Assets->Earned, 0.7f); }
+}
+
+void ABWPlayerController::OnSweep()
+{
+	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
+	const ABWPlayerCharacter* Fighter = GetFighter();
+	if (!Mode || !Fighter) { return; }
+	const double Now = GetWorld()->GetRealTimeSeconds();
+	for (ABWCharacter* Other : Mode->GetFighters())
+	{
+		if (!Other || !Other->IsAlive() || !Other->IsEnemyOf(Fighter)) { continue; }
+		FBWRadarBlip* Known = Feed.Blips.FindByPredicate([Other](const FBWRadarBlip& B) { return B.Who.Get() == Other; });
+		if (Known) { Known->Time = Now; }
+		else { Feed.Blips.Add({ Other, Now }); }
+	}
+	if (const UBWAssets* Assets = UBWAssets::Get(this)) { Assets->Play2D(this, Assets->UavPing, 0.25f); }
+}
+
+void ABWPlayerController::OnGunUp(int32 Rung)
+{
+	const TArray<EBWWeapon>& Guns = FBWData::Ladder();
+	if (Rung < Guns.Num()) { Notify(FBWData::Weapon(Guns[Rung]).DisplayName, FString::Printf(TEXT("Gun %d of %d"), Rung + 1, Guns.Num() + 1), EBWTone::Good); }
+	else { Notify(TEXT("LAST ONE, AND NO ROUNDS"), bGamepad ? TEXT("Finish it up close: click the right stick") : TEXT("Finish it up close: click the mouse wheel"), EBWTone::Good); }
+	if (const UBWAssets* Assets = UBWAssets::Get(this)) { Assets->Play2D(this, Assets->Earned, 0.5f, 1.1f); }
+}
+
+void ABWPlayerController::OnPlateHit(float Damage, float Range, bool bHead, bool bDown)
+{
+	const double Now = GetWorld()->GetRealTimeSeconds();
+	if (Now - Feed.PlateTime > 0.001) { ++Feed.PlateHits; }		// a shotgun's pellets are one shot
+	Feed.PlateDamage = Damage;
+	Feed.PlateRange = Range;
+	Feed.bPlateHead = bHead;
+	Feed.PlateTime = Now;
+	Feed.PlatesDown += bDown ? 1 : 0;
+	Feed.LastHit = Now;
+	Feed.bLastHitHead = bHead;
+	if (const UBWAssets* Assets = UBWAssets::Get(this)) { Assets->Play2D(this, Assets->HitMarker, 0.45f, bHead ? 1.15f : 1.f); }
 }
 
 void ABWPlayerController::OnView(const FInputActionValue& Value)
@@ -586,6 +793,8 @@ void ABWPlayerController::PlayerTick(float DeltaTime)
 	const double Now = GetWorld()->GetRealTimeSeconds();
 	Feed.Kills.RemoveAll([Now](const FBWKillEntry& K) { return Now - K.Time > 6.0; });
 	Feed.Hurts.RemoveAll([Now](const FBWDamageMark& H) { return Now - H.Time > 1.6; });
+	Feed.Notices.RemoveAll([Now](const FBWNotice& N) { return Now - N.Time > 3.6; });
+	if (Feed.bPointing && !GetFighter()) { StopPointing(false); }		// shot while reading the map
 	Feed.Blips.RemoveAll([Now](const FBWRadarBlip& B) { return !B.Who.IsValid() || Now - B.Time > 2.2; });
 
 	if (Mode->GetPhase() == EBWMatchPhase::Menu) { UpdateMenuCamera(DeltaTime); }
@@ -648,6 +857,7 @@ void ABWPlayerController::OnPhaseChanged(EBWMatchPhase Phase)
 		if (ABWPlayerCharacter* Fighter = GetFighter()) { Fighter->SetTrigger(false); }
 		Feed.bScoreboard = false;
 		Feed.bMap = false;
+		Feed.bPointing = false;
 		ShowMenu((int32)EBWMenuPage::Results);
 	}
 }
@@ -769,6 +979,12 @@ void ABWPlayerController::StartMatch()
 		const int32 Where = FBWStoryBook::MapOf(Choice->Mission);
 		if (Where != INDEX_NONE) { Choice->Map = Where; }
 	}
+	else if (Choice)
+	{
+		// The range is a place of its own, and nobody fights there.
+		const bool bWantsRange = Choice->Mode == EBWMode::Range;
+		if (bWantsRange != FBWData::Map(Choice->Map).bRange) { Choice->Map = FBWData::Maps().IndexOfByPredicate([bWantsRange](const FBWMapInfo& M) { return M.bRange == bWantsRange; }); }
+	}
 	if (Choice && GetCurrentMap() != Choice->Map && TravelIn == 0)
 	{
 		if (IsMapBuilt(Choice->Map))
@@ -795,7 +1011,9 @@ void ABWPlayerController::StartMatch()
 	const bool bBig = FBWData::Map(Settings->Map).bBig;
 	Options.BotCount = bBig ? Settings->BigBotCount : Settings->BotCount;
 	Options.TeamSize = bBig ? Settings->BigTeamSize : Settings->TeamSize;
-	Options.ScoreLimit = Settings->Mode == EBWMode::TeamDeathmatch ? Settings->TeamScoreLimit : Settings->ScoreLimit;
+	Options.ScoreLimit = Settings->Mode == EBWMode::TeamDeathmatch ? Settings->TeamScoreLimit : Settings->Mode == EBWMode::Domination ? Settings->PointScoreLimit : Settings->ScoreLimit;
+	Options.bRewards = Settings->bRewards;
+	Options.bRoof = FBWData::Map(Settings->Map).bRoof;
 	Options.Difficulty = Settings->Difficulty;
 	Options.Mission = Settings->Mission;
 	Mode->StartMatch(Options);
@@ -807,6 +1025,7 @@ void ABWPlayerController::OpenPause()
 	if (bMenuOpen || !Mode || Mode->GetPhase() == EBWMatchPhase::Menu || Mode->GetPhase() == EBWMatchPhase::Finished) { return; }
 	if (Feed.bMap)
 	{
+		Feed.bPointing = false;
 		Feed.bMap = false;		// the first press only puts the map away
 		return;
 	}

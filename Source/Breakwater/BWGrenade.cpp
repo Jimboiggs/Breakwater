@@ -89,6 +89,7 @@ void ABWGrenade::GoOff()
 	{
 	case EBWGear::Flash: BWBlast::Blind(World, At, Who, this); break;
 	case EBWGear::Stun: BWBlast::Stun(World, At, Who, this); break;
+	case EBWGear::Smoke: World->SpawnActor<ABWSmoke>(At, FRotator::ZeroRotator); break;
 	case EBWGear::Molotov: break;		// never hit anything, so it never broke
 	case EBWGear::Mine: BWBlast::Detonate(World, At, Who, EBWCause::Mine, 0.85f, this); break;
 	case EBWGear::Semtex: BWBlast::Detonate(World, At, Who, EBWCause::Semtex, 1.f, this); break;
@@ -275,6 +276,76 @@ void ABWGrenade::Fly(float DeltaSeconds)
 	const float Turn = Spin.Size();
 	const FQuat Rotation = Turn > 0.01f ? FQuat(Spin / Turn, Turn * DeltaSeconds) * GetActorQuat() : GetActorQuat();
 	SetActorLocationAndRotation(At, Rotation);
+}
+
+// ---------------------------------------------------------------- smoke
+
+ABWSmoke::ABWSmoke()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+}
+
+void ABWSmoke::BeginPlay()
+{
+	Super::BeginPlay();
+	if (const UBWAssets* Assets = UBWAssets::Get(this)) { Assets->PlayAt(this, Assets->SmokePop, GetActorLocation(), 1.f, 1.f, true); }
+	if (ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>()) { Mode->SmokeOut(this, true); }
+}
+
+void ABWSmoke::EndPlay(const EEndPlayReason::Type Reason)
+{
+	if (ABWGameMode* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<ABWGameMode>() : nullptr) { Mode->SmokeOut(this, false); }
+	Super::EndPlay(Reason);
+}
+
+float ABWSmoke::RadiusNow() const
+{
+	const float Out = FMath::Clamp(Age / 2.2f, 0.f, 1.f);
+	return Full * Out * (2.f - Out) * FMath::Clamp((Lasts + 2.5f - Age) / 3.f, 0.f, 1.f);
+}
+
+bool ABWSmoke::Blocks(const FVector& From, const FVector& To) const
+{
+	const float R = RadiusNow() * 0.92f;
+	const FVector Line = To - From;
+	const float Length = (float)Line.Size();
+	if (R < 90.f || Length < 1.f) { return false; }
+	const FVector Way = Line / Length;
+	const FVector Off = From - Heart();
+	const float B = (float)Off.Dot(Way);
+	const float Under = B * B - ((float)Off.SizeSquared() - R * R);
+	if (Under <= 0.f) { return false; }
+	const float Root = FMath::Sqrt(Under);
+	return FMath::Min(Length, -B + Root) - FMath::Max(0.f, -B - Root) > 170.f;
+}
+
+float ABWSmoke::Depth(const FVector& Eye) const
+{
+	const float R = RadiusNow();
+	return R > 60.f ? FMath::Clamp((R - (float)FVector::Dist(Eye, Heart())) / 150.f, 0.f, 1.f) : 0.f;
+}
+
+void ABWSmoke::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	Age += DeltaSeconds;
+	if (Age > Lasts + 3.f)
+	{
+		Destroy();
+		return;
+	}
+	if (Age < NextPuff || Age > Lasts - 1.2f) { return; }
+	NextPuff = Age + (Age < 1.4f ? 0.06f : 0.125f);
+	ABWEffects* Effects = ABWEffects::Get(this);
+	if (!Effects) { return; }
+	// Somewhere in the cloud, but not through a wall.
+	const FVector Middle = Heart();
+	FVector To = Middle + FMath::VRand() * RadiusNow() * FMath::Pow(FMath::FRand(), 0.45f) * FVector(0.86f, 0.86f, 0.55f);
+	FHitResult Hit;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(BWSmoke), false, this);
+	if (GetWorld()->LineTraceSingleByObjectType(Hit, Middle, To, FCollisionObjectQueryParams(ECC_TO_BITFIELD(ECC_WorldStatic) | ECC_TO_BITFIELD(ECC_WorldDynamic)), Params)) { To = FMath::Lerp(Middle, FVector(Hit.ImpactPoint), 0.7); }
+	Effects->Cloud(To, FMath::FRandRange(430.f, 560.f) * FMath::Clamp(0.5f + RadiusNow() / Full * 0.5f, 0.5f, 1.f));
 }
 
 // ---------------------------------------------------------------- burning petrol

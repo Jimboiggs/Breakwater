@@ -5,6 +5,9 @@ A first person shooter against bots, for Unreal Engine 5.9. Everyone comes back 
 **Modes**, picked in the main menu:
 - **Free for all.** You against 7 bots (17 on Privolye), first to 30 kills, or the most kills after ten minutes.
 - **Team deathmatch.** Four against four (nine against nine on Privolye), first team to 50. You are with the Wardens in olive, the Raiders wear black. Team mates cannot hurt each other.
+- **Domination.** Two teams and three places, A, B and C, on every map. Stand at one to take it. Each place you hold earns a point every four seconds, first team to 150. Several of you take it faster, and nobody takes it while both sides are there.
+- **Gun game.** Everyone for themselves, with a new gun after every elimination. Get through all eight, then finish it with an empty gun, up close. A melee kill also sets the other person back one gun.
+- **Firing range.** Nobody shooting back. See below.
 - **Story.** Eight missions, each on a different map, called *Lantern*. See below.
 
 **Maps**, picked in the main menu:
@@ -34,6 +37,33 @@ A first person shooter against bots, for Unreal Engine 5.9. Everyone comes back 
 - **Flash grenade.** Blinds anyone looking towards it, you included.
 - **Stun grenade.** Slows people down, feet and hands both.
 - **Stim.** Heals you at once and quickens your step for five seconds.
+- **Smoke grenade.** Fifteen seconds of thick smoke. Bots can't see through it either, and nor can aim assist.
+
+**Melee** (click the mouse wheel, or the right stick). A blow with the butt of the gun, with a short lunge if somebody is just out of reach.
+
+**Killstreak rewards**, in free for all, team deathmatch and domination. Earn one by getting kills without dying, and keep it until you use it. Kills made by a reward don't count towards the next. Bots earn them too, and Killstreaks in the main menu turns them off for everyone.
+
+| Kills in a row | Reward | What it does |
+|---|---|---|
+| 3 | UAV | Shows every enemy on your radar and map for 25 seconds |
+| 5 | Airstrike | Six bombs in a line. The map comes up: point, then fire. Roofs stop them |
+| 7 | Hunter drones | Three drones that find people by themselves. They can be shot down |
+
+Longacre Depot and The Meridian have no airstrike, because of the roof and because the train won't hold still. Drones cost 5 there instead.
+
+## Climbing
+
+Face a wall and press jump. You go over anything up to about two metres, on to crates and cars, and through open windows. Windows with glass or boards in them stay shut. On Privolye the lower windows of the flats, the hotel and the school have been smashed out so that you can get in and out through them. Bots use the same ways over and through when it saves them a walk.
+
+## The firing range
+
+Pick **Firing range** under Mode. Targets stand at 10, 25, 50, 75 and 100 metres, some of them moving, and each hit shows its damage and distance. Keys 1 to 8, or the wheel, pick up any gun, and ammunition and grenades never run out. Behind the line are a plywood house to clear, walls to climb at five heights, a pit for throwing things into, and a quad bike and a 4x4.
+
+Change your sensitivity while you shoot: **[** and **]** for the mouse, **-** and **=** for aiming. On a controller, D-pad left and right change it and D-pad down switches between the two. It is saved as you go.
+
+## Career
+
+**Career** in the main menu keeps count of your eliminations in total, on each map and with each gun, along with deaths, headshots, wins and your best streak. The firing range doesn't count. It is saved in `Saved\SaveGames\Career.sav`.
 
 ## The story
 
@@ -70,7 +100,7 @@ You only do this once. Most of it is waiting for downloads.
 **4. The game**
 - Unzip to a short path such as `C:\Games\Breakwater`. Avoid OneDrive folders: long paths and syncing both cause build errors.
 - Run `1_BuildGame.bat` (compiles the code).
-- Run `2_BuildContent.bat` (downloads six photo-scanned surfaces from Poly Haven, imports the art and builds the thirteen maps). It ends with a list of PASS and FAIL lines, saved as `SetupReport.txt`.
+- Run `2_BuildContent.bat` (downloads six photo-scanned surfaces from Poly Haven, imports the art and builds the thirteen maps and the firing range). It ends with a list of PASS and FAIL lines, saved as `SetupReport.txt`.
 - Run `3_Play.bat`. The first start is slow because Unreal compiles shaders. Later starts are quick.
 
 If anything stops or shows FAIL, send the file it names back in the chat.
@@ -88,7 +118,9 @@ If anything stops or shows FAIL, send the file it names back in the chat.
 | Tactical equipment | E | LB |
 | Sprint | Left Shift (hold) | Click left stick |
 | Crouch, or slide from a sprint | C or Left Ctrl | B |
-| Jump | Space | A |
+| Jump, or climb what is in front of you | Space | A |
+| Melee | Click the mouse wheel | Click right stick |
+| UAV / airstrike / hunter drones | Z / X / V | D-pad right / left / down |
 | Get on or off a vehicle | F | D-pad up |
 | Full-screen map | M | View (tap) |
 | Zoom the map while it is open | Wheel or Q | Y |
@@ -111,8 +143,8 @@ The match carries on while the map is open, and you can still move. Firing or ai
 
 ## Your screen and mouse
 
-- **Mouse sensitivity** is under Settings and goes from 0.1 to 20. Drag the bar, or use the arrow keys for small steps.
-- **Window mode and resolution** are under Display. Pick what you want and press Apply. If you don't confirm within 15 seconds, it goes back to how it was.
+- **Mouse sensitivity** is under Options > Settings and goes from 0.1 to 20. Drag the bar, or use the arrow keys for small steps.
+- **Window mode and resolution** are under Options > Display. Pick what you want and press Apply. If you don't confirm within 15 seconds, it goes back to how it was.
   - Borderless always uses the monitor's own size. Full screen offers every resolution the monitor reports. A window can be any common shape from 5:4 to 32:9.
   - Move to a monitor of a different size and the game switches to that monitor's own resolution the next time a map loads.
 - **Ultrawide:** you see more at the sides, and nothing is cut off at the top and bottom. HUD width keeps the radar and ammo closer to the middle.
@@ -122,13 +154,13 @@ The match carries on while the map is open, and you can still move. Firing or ai
 
 Quad bikes wait on Saltwell, Upper Fennick, Halden Field, Hazel Avenue, Aldermoor, Skerry, Longacre and Privolye. Baggage tugs are at Halden Field, Aldermoor, Skerry and Longacre. Privolye also has 4x4s, which are the fastest thing here, and trucks, which are slow to get going and hardly notice what they hit. Walk up to one and press F. You cannot shoot while riding, but anyone you hit at speed dies and it counts as your kill. Slow bumps only push people. You are easy to hit on one, and hitting a wall costs you most of your speed. A bike left alone for a while goes back to where it started.
 
-Bots do not drive. They run clear when a vehicle comes at them, and they shoot the driver.
+Bots drive too. A few at a time will walk to a free vehicle, drive about in it and try to run people over, then get out if they are hurt, stuck or have had enough. On foot, they run clear when a vehicle comes at them, and they shoot the driver.
 
 Anything with fuel in it can be destroyed, including the parked cars, trucks and tankers. Shoot it or throw a grenade. It smokes, catches fire and then explodes, killing people close by and setting off other vehicles. The fuel tankers at Halden Field make the biggest blast. Bikes and tugs come back after a while.
 
 ## If it runs slowly
 
-Plug the laptop in and set Windows to its best performance mode first. Then open Graphics.
+Plug the laptop in and set Windows to its best performance mode first. Then open Options > Graphics.
 
 - **Quality** sets most of the page in one go. The game picks a level the first time it starts, and "Pick for me" runs that test again.
 
@@ -143,7 +175,7 @@ Plug the laptop in and set Windows to its best performance mode first. Then open
 - If it is still slow, lower these in order: Render resolution, Lighting, Shadows, Grass. Fewer bots (main menu) helps the processor, most of all on Privolye.
 - **Dynamic resolution** lowers the resolution by itself in busy moments to hold the frame rate you pick.
 
-Turn on "Show frame rate" under Display to see the effect of each.
+Turn on "Show frame rate" under Options > Display to see the effect of each.
 
 ## Changing things
 
@@ -158,7 +190,8 @@ Turn on "Show frame rate" under Display to see the effect of each.
 - All the C++ compiles against the Unreal 5.9 source code, and so does the material code.
 - The models were checked against what Unreal's importer reads.
 - All the maps were checked with the same walking rules the bots use: every spawn point, every open building and every vehicle can be reached.
-- The quad bike's handling was tested on its own, outside the engine.
+- The vehicles' handling, and the bots' driving, were tested on their own, outside the engine. On the four maps tried, between three quarters and nearly all of the trips got where they were going. A bot that gets stuck gets out and walks.
+- Climbing was tried at every wall of every map, with the game's own code: nowhere you can climb to leaves you stuck.
 - Every parked vehicle was checked for room around it and a way out.
 - Every place in the story was checked the same way: you can get there, and there is room for everyone who turns up.
 - The map pictures, in the menu and on the full-screen map, are renders of the models, not screenshots of the game.

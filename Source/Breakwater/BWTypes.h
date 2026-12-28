@@ -42,6 +42,9 @@ enum class EBWMode : uint8
 	FreeForAll,
 	TeamDeathmatch,
 	Story,
+	Domination,
+	GunGame,
+	Range,			// nobody to fight, just targets
 	Count UMETA(Hidden)
 };
 
@@ -56,7 +59,20 @@ enum class EBWCause : uint8
 	Semtex,
 	Mine,
 	Fire,
-	Fall			// off the edge of the map
+	Fall,			// off the edge of the map
+	Melee,
+	Airstrike,
+	Drone
+};
+
+/** What a run of kills without dying earns you. */
+UENUM(BlueprintType)
+enum class EBWReward : uint8
+{
+	Uav,			// shows every enemy on the map for a while
+	Airstrike,		// a line of bombs, wherever you point on the map
+	Drones,			// three that go looking for people
+	Count UMETA(Hidden)
 };
 
 /** Things you carry besides guns. */
@@ -70,6 +86,7 @@ enum class EBWGear : uint8
 	Flash,
 	Stun,
 	Stim,
+	Smoke,
 	Count UMETA(Hidden)
 };
 
@@ -110,6 +127,14 @@ enum class EBWRide : uint8
 	Count UMETA(Hidden)
 };
 
+/** How a line of news should look: good for you, bad for you, or neither. */
+enum class EBWTone : uint8
+{
+	Plain,
+	Good,
+	Bad
+};
+
 /** Team numbers. You are always on Home in a team game; in free-for-all nobody is on a team. */
 namespace BWTeam
 {
@@ -131,6 +156,16 @@ struct BREAKWATER_API FBWMapInfo
 	const TCHAR* Name;
 	const TCHAR* Description;
 	bool bBig = false;		// room for more bots than usual
+	bool bRoof = false;		// nothing can be dropped on it from above
+	bool bRange = false;	// the firing range, which has a mode to itself
+};
+
+struct BREAKWATER_API FBWRewardSpec
+{
+	const TCHAR* Name;
+	const TCHAR* Short;
+	const TCHAR* Description;
+	int32 Kills;			// in one life
 };
 
 /** Everything that makes one gun feel different from another. Edit the table in BWTypes.cpp to rebalance. */
@@ -229,6 +264,11 @@ struct BREAKWATER_API FBWData
 	static const FBWBotSkill& Skill(EBWDifficulty Difficulty);
 	static const TArray<FString>& Callsigns();
 	static const FBWModeInfo& Mode(EBWMode Mode);
+	/** Steps through the modes in the order the menu shows them. */
+	static EBWMode NextMode(EBWMode From, int32 Way);
+	static const FBWRewardSpec& Reward(EBWReward Reward);
+	/** The guns of a gun game, first to last. One more kill after the last, with no gun at all, wins it. */
+	static const TArray<EBWWeapon>& Ladder();
 	static const TArray<FBWMapInfo>& Maps();
 	static const FBWMapInfo& Map(int32 Index);
 	static const TCHAR* TeamName(int32 Team);
@@ -248,4 +288,6 @@ struct BREAKWATER_API FBWMatchOptions
 	UPROPERTY() float RespawnDelay = 3.f;
 	UPROPERTY() EBWDifficulty Difficulty = EBWDifficulty::Regular;
 	UPROPERTY() int32 Mission = 0;				// story only
+	UPROPERTY() bool bRewards = true;			// killstreak rewards
+	UPROPERTY() bool bRoof = false;				// indoors, so no airstrikes
 };

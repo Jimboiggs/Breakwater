@@ -4,7 +4,9 @@
 #include "BWGameMode.h"
 #include "BWGrenade.h"
 #include "BWQuad.h"
+#include "BWRewards.h"
 #include "BWSoldierAnim.h"
+#include "BWTarget.h"
 #include "Breakwater.h"
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
@@ -22,6 +24,15 @@
 static constexpr float StandingHalfHeight = 90.f;
 static constexpr float SpawnProtection = 1.2f;
 static constexpr float EquipTime = 0.45f;
+
+static EBWSurface SurfaceOf(const FHitResult& Hit)
+{
+	// The yard's meshes carry a tag for what they are made of; anything untagged counts as concrete.
+	const UPrimitiveComponent* Component = Hit.GetComponent();
+	const AActor* Actor = Hit.GetActor();
+	const bool bMetal = (Component && Component->ComponentHasTag(TEXT("Metal"))) || (Actor && Actor->ActorHasTag(TEXT("Metal")));
+	return bMetal ? EBWSurface::Metal : EBWSurface::Concrete;
+}
 
 ABWCharacter::ABWCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -109,6 +120,12 @@ void ABWCharacter::BeginPlay()
 	EquipWeapon(Weapon, true);
 }
 
+void ABWCharacter::PossessedBy(AController* NewController)
+{
+	Super::PossessedBy(NewController);
+	Mind = NewController;
+}
+
 float ABWCharacter::Clock() const
 {
 	return GetWorld()->GetTimeSeconds();
@@ -151,7 +168,9 @@ void ABWCharacter::Tick(float DeltaSeconds)
 
 	if (!IsRiding())
 	{
+		UpdateClimb();
 		UpdateMovement(DeltaSeconds);
+		UpdateMelee();
 		UpdateThrow();
 		if (!bAlive) { return; }		// held on to it too long
 		UpdateWeapon(DeltaSeconds);
@@ -175,6 +194,8 @@ FVector ABWCharacter::GetVelocity() const
 void ABWCharacter::EnterQuad(ABWQuad* InQuad)
 {
 	StopSlide();
+	ClimbStart = -1.f;
+	MeleeStart = -100.f;
 	UnCrouch();
 	SetTrigger(false);
 	bWantsAim = false;
@@ -211,6 +232,7 @@ void ABWCharacter::UpdateMovement(float DeltaSeconds)
 	const FVector Facing = GetActorForwardVector();
 	const FVector Velocity2D = FVector(Move->Velocity.X, Move->Velocity.Y, 0.f);
 
+	if (Move->IsMovingOnGround()) { FloorBelow = GetActorLocation().Z - GetCapsuleComponent()->GetScaledCapsuleHalfHeight(); }
 	if (bSliding)
 	{
 		if (Now >= SlideEndTime || Velocity2D.Size() < 260.f || !Move->IsMovingOnGround()) { StopSlide(); }
@@ -218,7 +240,7 @@ void ABWCharacter::UpdateMovement(float DeltaSeconds)
 
 	// Sprinting needs forward movement, and shooting, aiming or reloading cancels it.
 	const bool bMovingForward = Move->GetCurrentAcceleration().GetSafeNormal2D().Dot(Facing) > 0.5f;
-	const bool bCanSprint = bWantsSprint && GetStun() < 0.5f && bMovingForward && !bSliding && !bTrigger && !bWantsAim && !IsThrowing() && !IsCrouched() && Move->IsMovingOnGround();
+	const bool bCanSprint = bWantsSprint && GetStun() < 0.5f && bMovingForward && !bSliding && !bTrigger && !bWantsAim && !IsThrowing() && !IsMeleeing() && !IsCrouched() && Move->IsMovingOnGround();
 	if (bSprinting && !bCanSprint) { SprintEndTime = Now; }
 	bSprinting = bCanSprint;
 
@@ -229,7 +251,7 @@ void ABWCharacter::UpdateMovement(float DeltaSeconds)
 
 void ABWCharacter::PressCrouch()
 {
-	if (!bAlive || IsRiding()) { return; }
+	if (!bAlive || IsRiding() || IsClimbing()) { return; }
 	UCharacterMovementComponent* Move = GetCharacterMovement();
 	const float Now = GetWorld()->GetTimeSeconds();
 	if (bSliding)
@@ -269,7 +291,14 @@ void ABWCharacter::StopSlide()
 
 void ABWCharacter::PressJump()
 {
-	if (!bAlive || IsRiding()) { return; }
+	if (!bAlive || IsRiding() || IsClimbing()) { return; }
+	const FVector Pushing = GetCharacterMovement()->GetCurrentAcceleration().GetSafeNormal2D();
+	const FVector Facing = GetActorForwardVector();
+	// Straight ahead, or wherever you are heading if that is more or less ahead.
+	if (Pushing.IsNearlyZero() || Pushing.Dot(Facing) > 0.35f)
+	{
+		if (TryClimb(Pushing.IsNearlyZero() || Pushing.Dot(Facing) > 0.8f ? Facing : Pushing)) { return; }
+	}
 	if (bSliding) { StopSlide(); }
 	if (IsCrouched())
 	{
@@ -277,6 +306,171 @@ void ABWCharacter::PressJump()
 		return;
 	}
 	Jump();
+}
+
+namespace
+{
+	/** Shows the world to FBWClimb. Everything that stops a person counts, so people themselves do too. */
+	struct FBWClimbProbe
+	{
+		const UWorld* World;
+		FCollisionQueryParams Params;
+
+		float Ray(const FVector& From, const FVector& To) const
+		{
+			FHitResult Hit;
+			return World->LineTraceSingleByChannel(Hit, From, To, ECC_Pawn, Params) ? (float)Hit.Distance : -1.f;
+		}
+		bool Fits(const FVector& Feet) const
+		{
+			return !World->OverlapBlockingTestByChannel(Feet + FVector(0.f, 0.f, StandingHalfHeight + 1.f), FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(33.f, StandingHalfHeight - 1.f), Params);
+		}
+	};
+}
+
+bool ABWCharacter::TryClimb(const FVector& Way)
+{
+	UCharacterMovementComponent* Move = GetCharacterMovement();
+	const FVector Level = Way.GetSafeNormal2D();
+	if (!bAlive || IsRiding() || IsClimbing() || IsThrowing() || IsMeleeing() || GetStun() > 0.6f || Level.IsNearlyZero()) { return false; }
+	const FVector Feet = GetActorLocation() - FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+	// As high as you can get your hands. A hop first doesn't add to it, or people would end up on every roof.
+	const float Highest = 212.f - FMath::Max(0.f, (float)Feet.Z - FloorBelow);
+	if (Highest < FBWClimb::Lowest) { return false; }
+
+	const FBWClimbProbe Probe{ GetWorld(), FCollisionQueryParams(SCENE_QUERY_STAT(BWClimb), false, this) };
+	FBWClimb Found;
+	if (!Found.Find(Probe, Feet, Level, Highest)) { return false; }
+
+	StopSlide();
+	UnCrouch();
+	bSprinting = false;
+	SprintEndTime = Clock();
+	Climb = Found;
+	ClimbFrom = Feet;
+	ClimbWay = Level;
+	ClimbStart = Clock();
+	Move->StopMovementImmediately();
+	Move->DisableMovement();
+	if (Assets) { Assets->PlayAt(this, Assets->Slide, GetActorLocation(), IsPlayerControlled() ? 0.4f : 0.6f, 1.25f); }
+	if (ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>()) { Mode->ReportNoise(this, GetActorLocation(), 700.f); }
+	return true;
+}
+
+float ABWCharacter::GetClimbTuck() const
+{
+	if (!IsClimbing()) { return 0.f; }
+	const float Alpha = GetClimbAlpha();
+	const float Down = FMath::SmoothStep(0.02f, 0.42f, Alpha) * (1.f - FMath::SmoothStep(0.62f, 0.98f, Alpha));
+	return Down * (Climb.bLow ? 164.f - FMath::Clamp(Climb.Headroom - 22.f, 40.f, 100.f) : 58.f);
+}
+
+void ABWCharacter::UpdateClimb()
+{
+	if (!IsClimbing()) { return; }
+	const float Alpha = GetClimbAlpha();
+	const float HalfHeight = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	SetActorLocation(Climb.At(ClimbFrom, Alpha) + FVector(0.f, 0.f, HalfHeight + 1.f), false, nullptr, ETeleportType::None);
+	if (Alpha < 1.f) { return; }
+	ClimbStart = -1.f;
+	UCharacterMovementComponent* Move = GetCharacterMovement();
+	Move->SetMovementMode(MOVE_Falling);
+	Move->Velocity = ClimbWay * (Climb.bVault ? 330.f : 160.f) - FVector(0.f, 0.f, 60.f);
+	if (Assets) { Assets->PlayAt(this, Assets->Land, GetActorLocation() - FVector(0.f, 0.f, HalfHeight), 0.4f); }
+}
+
+// ---------------------------------------------------------------- up close
+
+void ABWCharacter::PressMelee()
+{
+	if (!bAlive || IsRiding() || IsClimbing() || IsThrowing() || Clock() - MeleeStart < MeleeTime + 0.12f) { return; }
+	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
+	if (!Mode || !Mode->IsPlaying()) { return; }
+	MeleeStart = Clock();
+	bMeleeLanded = false;
+	bReloading = false;
+	CycleStart = -100.f;
+	bSprinting = false;
+	SprintEndTime = MeleeStart;
+	if (UBWSoldierAnim* Anim = GetSoldierAnim()) { Anim->StopReload(); }
+	if (Assets) { Assets->PlayAt(this, Assets->Swing, GetEyeLocation(), IsPlayerControlled() ? 0.8f : 0.6f); }
+
+	// A step towards somebody who is just out of reach.
+	FVector Eye;
+	FRotator View;
+	GetShotView(Eye, View);
+	const FVector Forward = View.Vector();
+	const ABWCharacter* Near = nullptr;
+	float Best = 330.f;
+	for (const ABWCharacter* Other : Mode->GetFighters())
+	{
+		if (!Other || Other == this || !Other->IsAlive() || !Other->IsEnemyOf(this)) { continue; }
+		const FVector To = Other->GetChestLocation() - Eye;
+		const float Distance = (float)To.Size();
+		if (Distance < Best && To.GetSafeNormal().Dot(Forward) > 0.82f && FMath::Abs(To.Z) < 130.f)
+		{
+			Best = Distance;
+			Near = Other;
+		}
+	}
+	if (Near && Best > 95.f && GetCharacterMovement()->IsMovingOnGround()) { GetCharacterMovement()->Velocity = (Near->GetActorLocation() - GetActorLocation()).GetSafeNormal2D() * FMath::Clamp((Best - 60.f) * 5.f, 250.f, 900.f); }
+	OnMelee(false);
+}
+
+void ABWCharacter::UpdateMelee()
+{
+	if (bMeleeLanded || Clock() - MeleeStart < MeleeLands) { return; }
+	bMeleeLanded = true;
+	FVector Eye;
+	FRotator View;
+	GetShotView(Eye, View);
+	const FVector Forward = View.Vector();
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(BWMelee), false, this);
+	FHitResult Wall;
+	const bool bWall = GetWorld()->SweepSingleByObjectType(Wall, Eye, Eye + Forward * (MeleeReach - 35.f), FQuat::Identity, FCollisionObjectQueryParams(ECC_TO_BITFIELD(ECC_WorldStatic) | ECC_TO_BITFIELD(ECC_WorldDynamic)), FCollisionShape::MakeSphere(6.f), Params);
+	const float Clear = bWall ? (float)Wall.Distance + 40.f : MeleeReach;
+
+	ABWCharacter* Victim = nullptr;
+	float Best = Clear;
+	if (const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>())
+	{
+		for (ABWCharacter* Other : Mode->GetFighters())
+		{
+			if (!Other || Other == this || !Other->IsAlive() || Other->IsRiding() || !Other->IsEnemyOf(this)) { continue; }
+			// Measured to the nearest point of an upright body, so tall, short and crouching people are all fair game.
+			const FVector Middle = Other->GetActorLocation();
+			const float Tall = Other->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - 20.f;
+			const FVector Spot(Middle.X, Middle.Y, FMath::Clamp((float)(Eye.Z + Forward.Z * 90.f), (float)Middle.Z - Tall, (float)Middle.Z + Tall));
+			const FVector To = Spot - Eye;
+			const float Distance = (float)To.Size();
+			if (Distance < Best && (Distance < 60.f || To.GetSafeNormal().Dot(Forward) > 0.66f))
+			{
+				Best = Distance;
+				Victim = Other;
+			}
+		}
+	}
+	if (Victim)
+	{
+		FHitResult Hit;
+		Hit.ImpactPoint = Victim->GetChestLocation() - Forward * 20.f;
+		Hit.Location = Hit.ImpactPoint;
+		Hit.ImpactNormal = Hit.Normal = -Forward;
+		if (Assets)
+		{
+			Assets->PlayAt(this, Assets->RandomOf(Assets->Thud), Hit.ImpactPoint, 1.f);
+		}
+		if (ABWEffects* Effects = ABWEffects::Get(this)) { Effects->Impact(Hit, Forward, EBWSurface::Flesh); }
+		Victim->ReceiveHit(135.f * DamageScale, EBWHitZone::Torso, this, Hit, (Forward + FVector(0.f, 0.f, 0.25f)).GetSafeNormal(), EBWCause::Melee);
+		OnMelee(true);
+	}
+	else if (bWall && Wall.Distance < MeleeReach - 60.f)
+	{
+		const EBWSurface Surface = SurfaceOf(Wall);
+		if (Assets) { Assets->PlayAt(this, Assets->RandomOf(Surface == EBWSurface::Metal ? Assets->ImpactMetal : Assets->ImpactConcrete), Wall.ImpactPoint, 0.5f, 0.8f); }
+		if (ABWExplosive* Tank = Cast<ABWExplosive>(Wall.GetActor())) { Tank->Damage(20.f, this); }
+		OnMelee(true);
+	}
 }
 
 void ABWCharacter::Landed(const FHitResult& Hit)
@@ -335,6 +529,14 @@ void ABWCharacter::EquipWeapon(EBWWeapon InWeapon, bool bInstant)
 	OnWeaponChanged();
 }
 
+void ABWCharacter::Rearm(EBWWeapon InWeapon, bool bInBare, bool bInstant)
+{
+	bBare = bInBare;
+	Ammo[(int32)InWeapon] = bBare ? 0 : FBWData::Weapon(InWeapon).MagazineSize;
+	Reserve[(int32)InWeapon] = bBare ? 0 : FBWData::Weapon(InWeapon).ReserveAmmo;
+	EquipWeapon(InWeapon, bInstant);
+}
+
 bool ABWCharacter::IsEquipping() const
 {
 	return GetWorld()->GetTimeSeconds() < EquipEndTime;
@@ -384,7 +586,7 @@ FTransform ABWCharacter::GetEjectTransform() const
 bool ABWCharacter::CanFire() const
 {
 	const float Now = GetWorld()->GetTimeSeconds();
-	return bAlive && !IsRiding() && !bReloading && !IsThrowing() && !IsEquipping() && Now >= NextShotTime && Now >= SprintEndTime + GetSpec().SprintToFireTime && !bSprinting;
+	return bAlive && !IsRiding() && !IsClimbing() && !IsMeleeing() && !bReloading && !IsThrowing() && !IsEquipping() && Now >= NextShotTime && Now >= SprintEndTime + GetSpec().SprintToFireTime && !bSprinting;
 }
 
 void ABWCharacter::UpdateWeapon(float DeltaSeconds)
@@ -424,6 +626,11 @@ void ABWCharacter::UpdateWeapon(float DeltaSeconds)
 		if (!bTriggerConsumed)
 		{
 			bTriggerConsumed = true;
+			if (bBare)
+			{
+				PressMelee();
+				return;
+			}
 			if (Assets) { Assets->PlayAt(this, Assets->DryFire, GetEyeLocation(), 0.5f); }
 			StartReload();
 		}
@@ -450,7 +657,7 @@ void ABWCharacter::UpdateWeapon(float DeltaSeconds)
 void ABWCharacter::StartReload()
 {
 	const FBWWeaponSpec& Spec = GetSpec();
-	if (!bAlive || IsRiding() || bReloading || IsThrowing() || IsEquipping() || GetAmmo() >= Spec.MagazineSize || (GetReserve() <= 0 && !HasInfiniteReserve())) { return; }
+	if (!bAlive || bBare || IsRiding() || bReloading || IsThrowing() || IsMeleeing() || IsEquipping() || GetAmmo() >= Spec.MagazineSize || (GetReserve() <= 0 && !HasInfiniteReserve())) { return; }
 	bReloading = true;
 	CycleStart = -100.f;
 	bReloadWasEmpty = GetAmmo() <= 0;
@@ -460,15 +667,6 @@ void ABWCharacter::StartReload()
 	ReloadEndTime = ReloadStartTime + Duration;
 	if (UBWSoldierAnim* Anim = GetSoldierAnim()) { Anim->PlayReload(Duration); }
 	OnReloadStarted(bReloadWasEmpty);
-}
-
-static EBWSurface SurfaceOf(const FHitResult& Hit)
-{
-	// The yard's meshes carry a tag for what they are made of; anything untagged counts as concrete.
-	const UPrimitiveComponent* Component = Hit.GetComponent();
-	const AActor* Actor = Hit.GetActor();
-	const bool bMetal = (Component && Component->ComponentHasTag(TEXT("Metal"))) || (Actor && Actor->ActorHasTag(TEXT("Metal")));
-	return bMetal ? EBWSurface::Metal : EBWSurface::Concrete;
 }
 
 void ABWCharacter::FireShot()
@@ -495,6 +693,7 @@ void ABWCharacter::FireShot()
 		FVector Direction = FVector::ForwardVector;
 	};
 	TArray<FWound, TInlineAllocator<4>> Wounds;
+	float PlateDamage = 0.f;
 
 	for (int32 Pellet = 0; Pellet < Spec.Pellets; ++Pellet)
 	{
@@ -535,6 +734,15 @@ void ABWCharacter::FireShot()
 		{
 			const EBWSurface Surface = SurfaceOf(Hit);
 			if (ABWGrenade* Device = Cast<ABWGrenade>(Hit.GetActor())) { Device->SetOff(this, 0.02f); }
+			if (ABWDrone* Drone = Cast<ABWDrone>(Hit.GetActor())) { Drone->Damage(Spec.DamageAt(FVector::Dist(Origin, Hit.ImpactPoint))); }
+			if (ABWTarget* Plate = Cast<ABWTarget>(Hit.GetActor()))
+			{
+				bool bHead = false;
+				bool bDown = false;
+				const float Range = (float)FVector::Dist(Origin, Hit.ImpactPoint);
+				PlateDamage += Plate->Hit(Spec.DamageAt(Range), Spec.HeadMultiplier, Hit.ImpactPoint, bHead, bDown);
+				OnPlateHit(PlateDamage, Range, bHead, bDown);
+			}
 			if (ABWExplosive* Tank = Cast<ABWExplosive>(Hit.GetActor())) { Tank->Damage(Spec.DamageAt(FVector::Dist(Origin, Hit.ImpactPoint)) * 0.75f, this); }
 			if (Effects) { Effects->Impact(Hit, Direction, Surface); }
 			if (Assets && Pellet % 3 == 0) { Assets->PlayAt(this, Assets->RandomOf(Surface == EBWSurface::Metal ? Assets->ImpactMetal : Assets->ImpactConcrete), Hit.ImpactPoint, 0.55f); }
@@ -657,7 +865,7 @@ void ABWCharacter::DressHand()
 
 void ABWCharacter::PressGear(int32 Slot)
 {
-	if (!bAlive || IsRiding() || IsThrowing() || GearLeft[Slot] <= 0 || IsEquipping()) { return; }
+	if (!bAlive || IsRiding() || IsClimbing() || IsMeleeing() || IsThrowing() || GearLeft[Slot] <= 0 || IsEquipping()) { return; }
 	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
 	if (!Mode || !Mode->IsPlaying()) { return; }
 	const FBWGearSpec& Spec = FBWData::Gear(Gear[Slot]);
@@ -863,6 +1071,7 @@ void ABWCharacter::Die(ABWCharacter* Killer, const FHitResult& Hit, const FVecto
 	Health = 0.f;
 	bTrigger = false;
 	bSprinting = false;
+	ClimbStart = -1.f;
 	StopSlide();
 	const FVector Carry = GetVelocity();
 	if (Quad) { Quad->Dismount(); }

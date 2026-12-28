@@ -41,6 +41,15 @@ struct FBWRadarBlip
 	double Time = 0.0;
 };
 
+/** One line of news under the top of the screen. */
+struct FBWNotice
+{
+	FString Line;
+	FString Sub;
+	EBWTone Tone = EBWTone::Plain;
+	double Time = 0.0;
+};
+
 /** What the HUD reads every frame. */
 struct FBWHudFeed
 {
@@ -61,6 +70,18 @@ struct FBWHudFeed
 	bool bScoreboard = false;
 	bool bMap = false;				// the full-screen map is up
 	int32 MapZoom = 0;				// 0 all of it, then 2x and 4x
+	bool bPointing = false;			// picking a place on the map for an airstrike
+	FVector2D Pointer = FVector2D::ZeroVector;		// where, in the world
+	TArray<FBWNotice> Notices;
+	// The firing range.
+	float PlateDamage = 0.f;
+	float PlateRange = 0.f;
+	bool bPlateHead = false;
+	double PlateTime = -10.0;
+	int32 PlateHits = 0;
+	int32 PlatesDown = 0;
+	int32 Shots = 0;
+	int32 TuneRow = 0;				// which sensitivity the controller is changing
 };
 
 UCLASS()
@@ -85,6 +106,13 @@ public:
 	void OnGunfire(ABWCharacter* Source, bool bSuppressed);
 	void OnHurt(const FVector& From);
 	void OnBlast(const FVector& At, float Scale);
+	void Notify(const FString& Line, const FString& Sub, EBWTone Tone);
+	void OnRewardEarned(EBWReward Reward);
+	/** A UAV has just gone round: everyone shows up for a moment. */
+	void OnSweep();
+	void OnGunUp(int32 Rung);
+	void OnPlateHit(float Damage, float Range, bool bHead, bool bDown);
+	void OnShot() { ++Feed.Shots; }
 	void Rumble(float Strength, float Seconds);
 
 	// ---- Menu actions
@@ -118,6 +146,12 @@ private:
 	void OnJump();
 	void OnCrouch();
 	void OnReload();
+	void OnMelee();
+	void OnReward(int32 Which);
+	void OnTune(int32 Which);
+	void StopPointing(bool bCall);
+	void MovePointer(float X, float Y);
+	bool IsPlayingRange() const;
 	void OnGear(const FInputActionValue& Value, int32 Slot);
 	void OnInteract();
 	void DriveQuad(float DeltaTime);
@@ -148,6 +182,9 @@ private:
 	UPROPERTY() TObjectPtr<UInputAction> JumpAction;
 	UPROPERTY() TObjectPtr<UInputAction> CrouchAction;
 	UPROPERTY() TObjectPtr<UInputAction> ReloadAction;
+	UPROPERTY() TObjectPtr<UInputAction> MeleeAction;
+	UPROPERTY() TArray<TObjectPtr<UInputAction>> RewardActions;
+	UPROPERTY() TArray<TObjectPtr<UInputAction>> TuneActions;
 	UPROPERTY() TObjectPtr<UInputAction> InteractAction;
 	UPROPERTY() TObjectPtr<UInputAction> GrenadeAction;
 	UPROPERTY() TObjectPtr<UInputAction> TacticalAction;

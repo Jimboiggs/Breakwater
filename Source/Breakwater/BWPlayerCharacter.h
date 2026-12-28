@@ -42,6 +42,9 @@ protected:
 	virtual void OnShotFired() override;
 	virtual void OnWeaponChanged() override;
 	virtual void OnReloadStarted(bool bEmpty) override;
+	virtual void OnMelee(bool bHit) override;
+	virtual void OnPlateHit(float Damage, float Range, bool bHead, bool bDown) override;
+	virtual bool HasInfiniteReserve() const override;
 	virtual void OnThrowStarted() override;
 	virtual void OnThrowEnded() override;
 	virtual void OnBlinded(float Seconds) override;
@@ -73,6 +76,7 @@ private:
 	float BobPhase = 0.f;
 	float BobAmount = 0.f;
 	float LandDip = 0.f;
+	float MeleeJolt = 0.f;
 	float LandVelocity = 0.f;
 	float DamageFlash = 0.f;
 	float StimFlash = 0.f;

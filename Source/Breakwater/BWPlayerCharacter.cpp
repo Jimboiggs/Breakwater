@@ -1,6 +1,7 @@
 #include "BWPlayerCharacter.h"
 #include "Animation/AnimSequence.h"
 #include "BWAssets.h"
+#include "BWGameMode.h"
 #include "BWPlayerController.h"
 #include "BWQuad.h"
 #include "BWSettings.h"
@@ -189,24 +190,50 @@ void ABWPlayerCharacter::OnReloadStarted(bool bEmpty)
 	}
 }
 
+bool ABWPlayerCharacter::HasInfiniteReserve() const
+{
+	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
+	return Mode && Mode->IsRange();
+}
+
+void ABWPlayerCharacter::OnPlateHit(float Damage, float Range, bool bHead, bool bDown)
+{
+	if (ABWPlayerController* Player = Cast<ABWPlayerController>(GetController())) { Player->OnPlateHit(Damage, Range, bHead, bDown); }
+}
+
+void ABWPlayerCharacter::OnMelee(bool bHit)
+{
+	ABWPlayerController* Player = Cast<ABWPlayerController>(GetController());
+	if (!bHit)
+	{
+		if (bArmsReloading || bArmsCycling) { RestArms(); }
+		ViewPunch += FRotator(0.6f, 0.f, 1.8f);
+		return;
+	}
+	MeleeJolt = 1.f;
+	ViewPunch += FRotator(-1.6f, 0.f, -3.2f);
+	if (Player) { Player->Rumble(0.7f, 0.12f); }
+}
+
 void ABWPlayerCharacter::OnShotFired()
 {
+	if (ABWPlayerController* Player = Cast<ABWPlayerController>(GetController())) { Player->OnShot(); }
 	const FBWWeaponSpec& Spec = GetSpec();
 	ShotsInString = SecondsSinceShot() < 0.001f && RecoilDebt > 0.01f ? ShotsInString + 1 : 1;
 
 	// The first few shots climb, then the gun starts to wander. Aiming and crouching both help.
 	constexpr float Overall = 0.82f;		// how hard every gun climbs and wanders; 1 is the figures in BWTypes.cpp as written
 	const float Steady = Overall * (IsAiming() ? 1.f : 1.2f) * (IsCrouched() ? 0.82f : 1.f);
-	const float Climb = Spec.RecoilPitch * Steady * FMath::GetMappedRangeValueClamped(FVector2D(1.f, 10.f), FVector2D(1.15f, 0.72f), (float)ShotsInString) * FMath::FRandRange(0.88f, 1.12f);
+	const float Rise = Spec.RecoilPitch * Steady * FMath::GetMappedRangeValueClamped(FVector2D(1.f, 10.f), FVector2D(1.15f, 0.72f), (float)ShotsInString) * FMath::FRandRange(0.88f, 1.12f);
 	const float Wander = Spec.RecoilYaw * Steady * (FMath::Sin(ShotsInString * 0.62f) * 0.8f + FMath::FRandRange(-0.6f, 0.6f));
 	if (AController* C = GetController())
 	{
 		FRotator View = C->GetControlRotation();
-		View.Pitch += Climb;
+		View.Pitch += Rise;
 		View.Yaw += Wander;
 		C->SetControlRotation(View);
 	}
-	RecoilDebt += Climb;
+	RecoilDebt += Rise;
 	if (Spec.CycleTime > 0.f && GetAmmo() > 0 && Assets && Assets->Weapon(Weapon).ArmsCycle)
 	{
 		// Starts from the idle pose, so the short wait before the hand moves doesn't show.
@@ -341,8 +368,8 @@ void ABWPlayerCharacter::UpdateCamera(float DeltaSeconds)
 {
 	// Measured from the feet, so crouching glides instead of snapping with the capsule.
 	const float HalfHeight = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
-	const float FeetToEye = IsSliding() ? 78.f : IsCrouched() ? 104.f : 164.f;
-	EyeHeight = FMath::FInterpTo(EyeHeight, FeetToEye, DeltaSeconds, 13.f);
+	const float FeetToEye = FMath::Min(IsSliding() ? 78.f : IsCrouched() ? 104.f : 164.f, 164.f - GetClimbTuck());
+	EyeHeight = FMath::FInterpTo(EyeHeight, FeetToEye, DeltaSeconds, IsClimbing() ? 30.f : 13.f);
 
 	LandVelocity += (-LandDip * 170.f - LandVelocity * 17.f) * DeltaSeconds;
 	LandDip += LandVelocity * DeltaSeconds;
@@ -432,6 +459,25 @@ void ABWPlayerCharacter::UpdateViewmodel(float DeltaSeconds)
 	Turn += FRotator(-13.f, -34.f, -14.f) * Run;
 	Offset += FVector(-1.5f, -1.f, -1.2f) * SlideAlpha * Loose;
 	Turn.Roll += -16.f * SlideAlpha * Loose;
+
+	// Climbing: the gun drops out of the way and tips, as if one hand had let go of it.
+	if (IsClimbing())
+	{
+		const float Busy = FMath::Sin(FMath::Clamp(GetClimbAlpha() * 1.08f, 0.f, 1.f) * UE_PI);
+		Offset += FVector(-6.f, 3.f, -19.f) * Busy;
+		Turn += FRotator(-26.f, 16.f, 34.f) * Busy;
+	}
+
+	// The butt of the gun: drawn back, swung across, and away again.
+	MeleeJolt = FMath::FInterpTo(MeleeJolt, 0.f, DeltaSeconds, 12.f);
+	if (IsMeleeing())
+	{
+		const float T = GetMeleeClock() / MeleeTime;
+		const float Back = FMath::SmoothStep(0.f, 0.12f, T) * (1.f - FMath::SmoothStep(0.13f, 0.25f, T));
+		const float Swing = FMath::SmoothStep(0.12f, 0.26f, T) * (1.f - FMath::SmoothStep(0.42f, 1.f, T));
+		Offset += FVector(-7.f, 6.f, 2.f) * Back + FVector(17.f - 7.f * MeleeJolt, -15.f, 4.f) * Swing;
+		Turn += FRotator(6.f, 22.f, 10.f) * Back + FRotator(8.f, -72.f, -38.f) * Swing;
+	}
 
 	// Raising a freshly drawn weapon.
 	const float Raise = 1.f - FMath::InterpEaseOut(0.f, 1.f, EquipAlpha, 3.f);

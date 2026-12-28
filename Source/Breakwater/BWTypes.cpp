@@ -247,8 +247,38 @@ const FBWModeInfo& FBWData::Mode(EBWMode Mode)
 		{ TEXT("FREE-FOR-ALL"), TEXT("Everyone is an enemy. Most eliminations wins.") },
 		{ TEXT("TEAM DEATHMATCH"), TEXT("Two sides, one shared score. You can't hurt your own team.") },
 		{ TEXT("STORY"), TEXT("Eight missions with the Wardens, each on a different map.") },
+		{ TEXT("DOMINATION"), TEXT("Take A, B and C by standing at them. Every point you hold earns for your side.") },
+		{ TEXT("GUN GAME"), TEXT("A new gun after every elimination. First through all of them wins.") },
+		{ TEXT("FIRING RANGE"), TEXT("Every gun, targets out to 100 metres, and nobody shooting back.") },
 	};
 	return Table[FMath::Clamp<int32>((int32)Mode, 0, UE_ARRAY_COUNT(Table) - 1)];
+}
+
+EBWMode FBWData::NextMode(EBWMode From, int32 Way)
+{
+	static const EBWMode Order[] = { EBWMode::FreeForAll, EBWMode::TeamDeathmatch, EBWMode::Domination, EBWMode::GunGame, EBWMode::Story, EBWMode::Range };
+	constexpr int32 Count = UE_ARRAY_COUNT(Order);
+	static_assert(Count == (int32)EBWMode::Count, "every mode has a place in the menu");
+	int32 At = 0;
+	for (int32 i = 0; i < Count; ++i) { At = Order[i] == From ? i : At; }
+	return Order[(At + Way + Count) % Count];
+}
+
+const FBWRewardSpec& FBWData::Reward(EBWReward Reward)
+{
+	static const FBWRewardSpec Table[] = {
+		{ TEXT("UAV"), TEXT("UAV"), TEXT("Every enemy on your map for 25 seconds"), 3 },
+		{ TEXT("AIRSTRIKE"), TEXT("STRIKE"), TEXT("Six bombs in a line. Pick the place on the map"), 5 },
+		{ TEXT("HUNTER DRONES"), TEXT("DRONES"), TEXT("Three drones that find people by themselves"), 7 },
+	};
+	static_assert(UE_ARRAY_COUNT(Table) == (int32)EBWReward::Count, "one row for each reward");
+	return Table[FMath::Clamp<int32>((int32)Reward, 0, UE_ARRAY_COUNT(Table) - 1)];
+}
+
+const TArray<EBWWeapon>& FBWData::Ladder()
+{
+	static const TArray<EBWWeapon> Order = { EBWWeapon::SMG, EBWWeapon::Carbine, EBWWeapon::Shotgun, EBWWeapon::Rifle, EBWWeapon::LMG, EBWWeapon::Marksman, EBWWeapon::Sniper, EBWWeapon::Pistol };
+	return Order;
 }
 
 const FBWGearSpec& FBWData::Gear(EBWGear Gear)
@@ -290,6 +320,9 @@ const FBWGearSpec& FBWData::Gear(EBWGear Gear)
 		Stun.BotShare = 0.8f;
 		FBWGearSpec& Stim = Row(EBWGear::Stim, TEXT("Stim"), TEXT("STIM"), TEXT("Heals you at once and quickens your step for five seconds."), EBWGearStyle::Self, BWSlot::Tactical);
 		Stim.BotShare = 1.f;
+		FBWGearSpec& Smoke = Row(EBWGear::Smoke, TEXT("Smoke"), TEXT("SMOKE GRENADE"), TEXT("Fifteen seconds of thick smoke. Nobody can see through it, bots included."), EBWGearStyle::Timed, BWSlot::Tactical);
+		Smoke.Fuse = 1.3f;
+		Smoke.BotShare = 0.5f;
 		return T;
 	}();
 	return Table[FMath::Clamp((int32)Gear, 0, Table.Num() - 1)];
@@ -332,10 +365,11 @@ const TArray<FBWMapInfo>& FBWData::Maps()
 		{ TEXT("Aldermoor"), TEXT("ALDERMOOR STADIUM"), TEXT("Football ground the evening before a concert. Three stands, a stage, and changing rooms below.") },
 		{ TEXT("Corvane"), TEXT("THE CORVANE"), TEXT("Motor yacht at sunset. Four decks, open stairs and nowhere to run. Mind the edge.") },
 		{ TEXT("Skerry"), TEXT("SKERRY DOCKYARD"), TEXT("Ship repair yard under a grey sky. Fight round, under and through a ship in dry dock.") },
-		{ TEXT("Longacre"), TEXT("LONGACRE DEPOT"), TEXT("Distribution warehouse. Long racking aisles, a sorting line, a mezzanine and trailers on the docks.") },
+		{ TEXT("Longacre"), TEXT("LONGACRE DEPOT"), TEXT("Distribution warehouse. Long racking aisles, a sorting line, a mezzanine and trailers on the docks."), false, true },
 		{ TEXT("Sable"), TEXT("SABLE POINT"), TEXT("Two-storey penthouse at dusk, forty floors up. Glass walls, a pool terrace and a helipad.") },
-		{ TEXT("Meridian"), TEXT("THE MERIDIAN"), TEXT("Eight double-deck coaches at full speed. Two decks, two open terraces and the roof. Mind the edge.") },
+		{ TEXT("Meridian"), TEXT("THE MERIDIAN"), TEXT("Eight double-deck coaches at full speed. Two decks, two open terraces and the roof. Mind the edge."), false, true },
 		{ TEXT("Privolye"), TEXT("PRIVOLYE"), TEXT("A whole city, abandoned for forty years. More bots than usual, and quads, 4x4s and trucks to drive."), true },
+		{ TEXT("Range"), TEXT("FIRING RANGE"), TEXT("Lanes out to 100 metres, a house to clear and walls to climb. Take any gun and set your sensitivity."), false, false, true },
 	};
 	return Table;
 }

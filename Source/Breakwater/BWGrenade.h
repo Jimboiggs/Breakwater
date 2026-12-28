@@ -60,6 +60,33 @@ private:
 	bool bTripped = false;
 };
 
+/** A smoke grenade's cloud. Nobody can see through it: not you, not the bots, not aim assist. */
+UCLASS()
+class BREAKWATER_API ABWSmoke : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	ABWSmoke();
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+	virtual void Tick(float DeltaSeconds) override;
+
+	/** True if there is enough of it between two places to hide one from the other. */
+	bool Blocks(const FVector& From, const FVector& To) const;
+	/** 0 outside, 1 well inside. */
+	float Depth(const FVector& Eye) const;
+
+	static constexpr float Full = 400.f;		// radius once it has spread
+	static constexpr float Lasts = 15.f;
+
+private:
+	float RadiusNow() const;
+	FVector Heart() const { return GetActorLocation() + FVector(0.f, 0.f, 95.f); }
+	float Age = 0.f;
+	float NextPuff = 0.f;
+};
+
 /** Burning petrol. It spreads over the floor from where the bottle broke, but not through walls. */
 UCLASS()
 class BREAKWATER_API ABWFire : public AActor
