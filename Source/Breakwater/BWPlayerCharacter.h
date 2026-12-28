@@ -20,6 +20,7 @@ public:
 	virtual void CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult) override;
 	virtual void EnterQuad(ABWQuad* InQuad) override;
 	virtual void LeaveQuad(const FVector& Carry) override;
+	virtual void PawnClientRestart() override;
 
 	/** Look input after sensitivity, in degrees. Feeds the weapon sway. */
 	void AddLook(float Yaw, float Pitch);
@@ -85,6 +86,7 @@ private:
 	bool bArmsReloading = false;
 	bool bArmsCycling = false;
 	bool bArmsThrowing = false;
+	bool bSeenByOthers = false;						// somebody else plays this one, so show the whole body and no first-person arms
 	float Trauma = 0.f;
 
 	FVector2D LookDelta = FVector2D::ZeroVector;

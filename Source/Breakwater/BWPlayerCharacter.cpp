@@ -1,7 +1,7 @@
 #include "BWPlayerCharacter.h"
 #include "Animation/AnimSequence.h"
 #include "BWAssets.h"
-#include "BWGameMode.h"
+#include "BWGameState.h"
 #include "BWPlayerController.h"
 #include "BWQuad.h"
 #include "BWSettings.h"
@@ -92,20 +92,35 @@ void ABWPlayerCharacter::AddLook(float Yaw, float Pitch)
 	if (Pitch < 0.f) { RecoilDebt = FMath::Max(0.f, RecoilDebt + Pitch); }
 }
 
+void ABWPlayerCharacter::PawnClientRestart()
+{
+	Super::PawnClientRestart();
+	const UBWSettings* Settings = UBWSettings::Get();
+	// Playing in somebody else's match, what we carry is up to this PC. On the host the game mode sees to it.
+	if (!HasAuthority() && Settings && IsAlive()) { EquipWeapon(Settings->Loadout, true); }
+}
+
 void ABWPlayerCharacter::GetShotView(FVector& OutOrigin, FRotator& OutRotation) const
 {
+	if (IsPuppet())
+	{
+		Super::GetShotView(OutOrigin, OutRotation);
+		return;
+	}
 	OutOrigin = Camera->GetComponentLocation();
 	OutRotation = GetController() ? GetController()->GetControlRotation() : GetActorRotation();
 }
 
 FTransform ABWPlayerCharacter::GetMuzzleTransform() const
 {
+	if (IsPuppet()) { return Super::GetMuzzleTransform(); }
 	const FVector Local = Assets ? Assets->Weapon(Weapon).Muzzle : FVector(60.f, 0.f, 6.f);
 	return FTransform(Local) * ViewGun->GetComponentTransform();
 }
 
 FTransform ABWPlayerCharacter::GetEjectTransform() const
 {
+	if (IsPuppet()) { return Super::GetEjectTransform(); }
 	const FVector Local = Assets ? Assets->Weapon(Weapon).Eject : FVector(11.f, 2.f, 6.f);
 	return FTransform(Local) * ViewGun->GetComponentTransform();
 }
@@ -192,7 +207,7 @@ void ABWPlayerCharacter::OnReloadStarted(bool bEmpty)
 
 bool ABWPlayerCharacter::HasInfiniteReserve() const
 {
-	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
+	const ABWGameState* Mode = ABWGameState::Get(this);
 	return Mode && Mode->IsRange();
 }
 
@@ -308,6 +323,14 @@ void ABWPlayerCharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	if (!IsAlive()) { return; }
+	const bool bPuppet = IsPuppet();
+	if (bPuppet != bSeenByOthers)
+	{
+		bSeenByOthers = bPuppet;
+		ShowOwnBody(bPuppet);
+		Arms->SetComponentTickEnabled(!bPuppet);
+	}
+	if (bPuppet) { return; }		// the rest is what it looks like from inside
 	if (IsRiding())
 	{
 		DamageFlash = FMath::FInterpTo(DamageFlash, 0.f, DeltaSeconds, 3.f);

@@ -1,12 +1,15 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/NetSerialization.h"
 #include "GameFramework/Character.h"
 #include "BWEffects.h"
 #include "BWClimb.h"
+#include "BWTrail.h"
 #include "BWTypes.h"
 #include "BWCharacter.generated.h"
 
+class ABWExplosive;
 class ABWQuad;
 class UBWAssets;
 class UBWSoldierAnim;
@@ -20,7 +23,53 @@ enum class EBWHitZone : uint8
 	Limb
 };
 
-/** Shared by the player and the bots: health, movement, the gun and dying. */
+/** What somebody is up to, for the PCs that only watch them. */
+namespace BWDoing
+{
+	static constexpr uint32 Crouch = 1;
+	static constexpr uint32 Sprint = 2;
+	static constexpr uint32 Slide = 4;
+	static constexpr uint32 Aim = 8;
+	static constexpr uint32 Climb = 16;
+	static constexpr uint32 Melee = 32;
+	static constexpr uint32 Reload = 64;
+	static constexpr uint32 ReloadEmpty = 128;
+	static constexpr uint32 Air = 256;
+}
+
+/** Where a body is and what it is doing, as sent from the PC that moves it to all the others about thirty times a second. */
+USTRUCT()
+struct FBWPose
+{
+	GENERATED_BODY()
+
+	UPROPERTY() float Time = 0.f;		// on the sender's clock
+	UPROPERTY() FVector_NetQuantize10 Feet = FVector::ZeroVector;
+	UPROPERTY() FVector_NetQuantize Velocity = FVector::ZeroVector;
+	UPROPERTY() uint16 Yaw = 0;
+	UPROPERTY() uint16 Pitch = 0;
+	UPROPERTY() uint16 Doing = 0;		// BWDoing
+	UPROPERTY() EBWWeapon Weapon = EBWWeapon::Carbine;
+};
+
+/** How somebody died, so that every PC can drop the body the same way. */
+USTRUCT()
+struct FBWDeath
+{
+	GENERATED_BODY()
+
+	UPROPERTY() bool bDead = false;
+	UPROPERTY() EBWCause Cause = EBWCause::Bullet;
+	UPROPERTY() FName Bone;
+	UPROPERTY() FVector_NetQuantizeNormal Way = FVector::ZeroVector;
+};
+
+/**
+ * Shared by the player and the bots: health, movement, the gun and dying.
+ *
+ * Between friends' PCs: the host moves the bots and decides who is hurt and who is dead. Each player's own PC moves that
+ * player and decides what their shots hit, then tells the host. On every other PC the body is a puppet, which only copies.
+ */
 UCLASS(Abstract)
 class BREAKWATER_API ABWCharacter : public ACharacter
 {
@@ -30,8 +79,19 @@ public:
 	ABWCharacter(const FObjectInitializer& ObjectInitializer);
 
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual FVector GetVelocity() const override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	virtual void PreReplication(IRepChangedPropertyTracker& ChangedPropertyTracker) override;
+
+	// ---- Whose is it?
+	/** Moved by a different PC. */
+	bool IsPuppet() const;
+	/** The one you play, on this PC. */
+	bool IsMine() const;
+	/** True while the host deals with a hit that whoever fired it has already seen land. */
+	bool KnowsAlready() const { return bKnowsAlready; }
 
 	// ---- State
 	bool IsAlive() const { return bAlive; }
@@ -55,7 +115,7 @@ public:
 	virtual void PossessedBy(AController* NewController) override;
 
 	// ---- Sides
-	int32 Team = BWTeam::None;
+	UPROPERTY(Replicated) int32 Team = BWTeam::None;
 	bool IsEnemyOf(const ABWCharacter* Other) const { return Other && Other != this && (Team == BWTeam::None || Team != Other->Team); }
 
 	// ---- Quad bikes. Call these on the bike (Mount, Dismount); it calls back here.
@@ -148,7 +208,7 @@ public:
 	float DamageScale = 1.f;
 	/** Damage taken is divided by this. */
 	float Toughness = 1.f;
-	int32 OutfitIndex = 0;
+	UPROPERTY(Replicated) int32 OutfitIndex = 0;
 
 protected:
 	virtual void GetShotView(FVector& OutOrigin, FRotator& OutRotation) const;
@@ -187,7 +247,48 @@ protected:
 	/** Where the gun's slide or bolt is right now, relative to the gun. */
 	FTransform GetActionPose() const;
 	void Die(ABWCharacter* Killer, const FHitResult& Hit, const FVector& Direction, bool bHeadshot, EBWCause Cause);
+	/** The body goes limp. Runs on every PC. */
+	void Collapse(FName HitBone, const FVector& Direction, EBWCause Cause);
 	UBWSoldierAnim* GetSoldierAnim() const;
+
+	// ---- Between PCs
+	FBWPose MakePose() const;
+	void TakePose(const FBWPose& New);
+	/** Copies whoever is really moving this body, a moment behind. */
+	void FollowTrail();
+	void SendPose();
+	/** Hurts them if this is the host, and asks the host to if it isn't. */
+	void Strike(ABWCharacter* Victim, float Damage, EBWHitZone Zone, const FHitResult& Hit, const FVector& Direction, EBWCause Cause);
+	void Scorch(ABWExplosive* Tank, float Amount);
+	/** Flash, smoke, brass and noise at the gun's end of a shot. */
+	void ShowMuzzle();
+	/** Somebody else's shot, as seen from here. */
+	void ShowShot(EBWWeapon Gun, const TArray<FVector_NetQuantize>& Ends);
+	void CueReload();
+
+	UFUNCTION(Server, Unreliable) void ServerPose(const FBWPose& New);
+	virtual void ServerPose_Implementation(const FBWPose& New);
+	UFUNCTION(Server, Unreliable) void ServerShot(EBWWeapon Gun, const TArray<FVector_NetQuantize>& Ends);
+	virtual void ServerShot_Implementation(EBWWeapon Gun, const TArray<FVector_NetQuantize>& Ends);
+	UFUNCTION(NetMulticast, Unreliable) void MulticastShot(EBWWeapon Gun, const TArray<FVector_NetQuantize>& Ends);
+	virtual void MulticastShot_Implementation(EBWWeapon Gun, const TArray<FVector_NetQuantize>& Ends);
+	UFUNCTION(Server, Reliable) void ServerStrike(ABWCharacter* Victim, float Damage, EBWHitZone Zone, FName Bone, FVector_NetQuantize At, FVector_NetQuantizeNormal Direction, EBWCause Cause, EBWWeapon Gun);
+	virtual void ServerStrike_Implementation(ABWCharacter* Victim, float Damage, EBWHitZone Zone, FName Bone, FVector_NetQuantize At, FVector_NetQuantizeNormal Direction, EBWCause Cause, EBWWeapon Gun);
+	UFUNCTION(Server, Reliable) void ServerScorch(ABWExplosive* Tank, float Amount);
+	virtual void ServerScorch_Implementation(ABWExplosive* Tank, float Amount);
+	UFUNCTION(Client, Reliable) void ClientHurt(float Damage, FVector_NetQuantize From);
+	virtual void ClientHurt_Implementation(float Damage, FVector_NetQuantize From);
+	UFUNCTION() void OnRep_Pose();
+	UFUNCTION() void OnRep_Health(float Before);
+	UFUNCTION() void OnRep_Death();
+
+	UPROPERTY(ReplicatedUsing = OnRep_Pose) FBWPose LatestPose;
+	UPROPERTY(ReplicatedUsing = OnRep_Death) FBWDeath Death;
+	FBWTrail Trail;
+	uint32 Shown = 0;				// what the puppet was doing last frame
+	float ShownPitch = 0.f;
+	float NextPose = 0.f;
+	bool bKnowsAlready = false;
 
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> GunMesh;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> MagMesh;
@@ -204,7 +305,7 @@ protected:
 	static constexpr float AimSpeed = 270.f;
 	static constexpr float CrouchSpeed = 240.f;
 
-	float Health = MaxHealth;
+	UPROPERTY(ReplicatedUsing = OnRep_Health) float Health = MaxHealth;
 	bool bAlive = true;
 	bool bWantsSprint = false;
 	bool bSprinting = false;

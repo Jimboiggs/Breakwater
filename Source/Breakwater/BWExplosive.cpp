@@ -13,11 +13,21 @@
 #include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInterface.h"
+#include "Net/UnrealNetwork.h"
 #include "Sound/SoundWave.h"
 
 static constexpr float DeadlyRadius = 360.f;		// a grenade kills inside this
 static constexpr float BlastReach = 820.f;			// and hurts out to here
 static constexpr float BurnTime = 5.5f;
+
+void BWBlast::Show(UWorld* World, const FVector& At, float Scale)
+{
+	if (ABWEffects* Effects = ABWEffects::Get(World)) { Effects->Explosion(At, Scale); }
+	const APlayerController* Listener = World->GetFirstPlayerController();
+	const float Heard = Listener && Listener->PlayerCameraManager ? FVector::Dist(Listener->PlayerCameraManager->GetCameraLocation(), At) : 0.f;
+	if (const UBWAssets* Assets = UBWAssets::Get(World)) { Assets->PlayAt(World, Heard > 3200.f && Assets->ExplosionFar ? Assets->ExplosionFar.Get() : Assets->RandomOf(Assets->Explosions), At, 1.f, Scale > 1.2f ? 0.86f : 1.f, true); }
+	if (ABWPlayerController* Player = Cast<ABWPlayerController>(World->GetFirstPlayerController())) { Player->OnBlast(At, Scale); }
+}
 
 void BWBlast::Detonate(UWorld* World, const FVector& At, ABWCharacter* Who, EBWCause Cause, float Scale, const AActor* Source)
 {
@@ -27,12 +37,8 @@ void BWBlast::Detonate(UWorld* World, const FVector& At, ABWCharacter* Who, EBWC
 	const float Reach = BlastReach * Scale;
 	const FVector Centre = At + FVector(0.f, 0.f, 25.f);
 
-	if (ABWEffects* Effects = ABWEffects::Get(World)) { Effects->Explosion(At, Scale); }
-	const APlayerController* Listener = World->GetFirstPlayerController();
-	const float Heard = Listener && Listener->PlayerCameraManager ? FVector::Dist(Listener->PlayerCameraManager->GetCameraLocation(), At) : 0.f;
-	if (const UBWAssets* Assets = UBWAssets::Get(World)) { Assets->PlayAt(World, Heard > 3200.f && Assets->ExplosionFar ? Assets->ExplosionFar.Get() : Assets->RandomOf(Assets->Explosions), At, 1.f, Scale > 1.2f ? 0.86f : 1.f, true); }
+	Show(World, At, Scale);
 	Mode->ReportNoise(Who, At, 7000.f);
-	if (ABWPlayerController* Player = Cast<ABWPlayerController>(World->GetFirstPlayerController())) { Player->OnBlast(At, Scale); }
 
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(BWBlast), false, Source);
 	const FCollisionObjectQueryParams Solid(ECC_TO_BITFIELD(ECC_WorldStatic) | ECC_TO_BITFIELD(ECC_WorldDynamic));
@@ -153,18 +159,52 @@ void ABWExplosive::Damage(float Amount, ABWCharacter* Who)
 	}
 	else if (!bBurning && Hurt >= Toughness * 0.62f)
 	{
-		bBurning = true;
 		ExplodeAt = Now + BurnTime;
-		const UBWAssets* Assets = UBWAssets::Get(this);
-		if (Assets && Assets->FireLoop) { Crackle = UGameplayStatics::SpawnSoundAttached(Assets->FireLoop, GetRootComponent(), NAME_None, Heart, EAttachLocation::KeepRelativeOffset, true, 0.9f, 1.f, 0.f, Assets->GetVehicleFalloff()); }
+		CatchFire();
+		SetFate(OnFire);
 	}
+}
+
+void ABWExplosive::CatchFire()
+{
+	bBurning = true;
+	const UBWAssets* Assets = UBWAssets::Get(this);
+	if (Assets && Assets->FireLoop && !Crackle) { Crackle = UGameplayStatics::SpawnSoundAttached(Assets->FireLoop, GetRootComponent(), NAME_None, Heart, EAttachLocation::KeepRelativeOffset, true, 0.9f, 1.f, 0.f, Assets->GetVehicleFalloff()); }
+}
+
+// ---------------------------------------------------------------- between friends' PCs
+
+void ABWExplosive::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(ABWExplosive, Fate);
+	DOREPLIFETIME(ABWExplosive, BlownAt);
+}
+
+void ABWExplosive::SetFate(uint8 InFate)
+{
+	if (!HasAuthority() || Fate == InFate) { return; }
+	Fate = InFate;
+	if (Fate == Wreck) { BlownAt = GetWorld()->GetTimeSeconds(); }
+	if (GetNetMode() != NM_Standalone)
+	{
+		FlushNetDormancy();		// parked things say nothing until something happens to them
+		ForceNetUpdate();
+	}
+}
+
+void ABWExplosive::OnRep_Fate()
+{
+	if (Fate == Whole) { Restore(); }
+	else if (Fate == OnFire) { CatchFire(); }
+	else if (!bWrecked) { BlowUp(); }
 }
 
 void ABWExplosive::TickFire(float DeltaSeconds)
 {
 	if (!bBurning && !bWrecked) { return; }
 	const float Now = GetWorld()->GetTimeSeconds();
-	if (bBurning && !bWrecked && Now >= ExplodeAt)
+	if (bBurning && !bWrecked && Now >= ExplodeAt && HasAuthority())
 	{
 		BlowUp();
 		return;
@@ -190,7 +230,7 @@ void ABWExplosive::TickFire(float DeltaSeconds)
 		Crackle->FadeOut(1.5f, 0.f);
 		Crackle = nullptr;
 	}
-	if (bWrecked && Since > ReplaceAfter && !AnyoneNear(2600.f)) { Restore(); }
+	if (HasAuthority() && bWrecked && Since > ReplaceAfter && !AnyoneNear(2600.f)) { Restore(); }
 }
 
 bool ABWExplosive::AnyoneNear(float Distance) const
@@ -211,7 +251,20 @@ void ABWExplosive::BlowUp()
 	WreckedAt = GetWorld()->GetTimeSeconds();
 	SetBurnt(true);
 	OnBlown();
-	BWBlast::Detonate(GetWorld(), GetActorTransform().TransformPosition(Heart * FVector(1.f, 1.f, 0.5f)), Culprit.Get(), EBWCause::Vehicle, BlastScale, this);
+	const FVector At = GetActorTransform().TransformPosition(Heart * FVector(1.f, 1.f, 0.5f));
+	if (HasAuthority())
+	{
+		SetFate(Wreck);
+		BWBlast::Detonate(GetWorld(), At, Culprit.Get(), EBWCause::Vehicle, BlastScale, this);
+	}
+	else
+	{
+		// Somebody who has just joined sees the wrecks, not all the explosions over again.
+		const ABWGameState* Match = ABWGameState::Get(this);
+		const float Ago = Match ? (float)Match->GetServerWorldTimeSeconds() - BlownAt : 100.f;
+		if (Ago < 3.f) { BWBlast::Show(GetWorld(), At, BlastScale); }
+		else { WreckedAt -= 30.f; }		// long enough for the flames to have died down
+	}
 	if (!Crackle)
 	{
 		const UBWAssets* Assets = UBWAssets::Get(this);
@@ -253,6 +306,7 @@ void ABWExplosive::Restore()
 	bBurning = false;
 	Hurt = 0.f;
 	Culprit = nullptr;
+	SetFate(Whole);
 	if (Crackle)
 	{
 		Crackle->Stop();
@@ -267,6 +321,9 @@ ABWParkedVehicle::ABWParkedVehicle()
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.TickInterval = 0.05f;
 	Tags.Add(TEXT("Metal"));
+	bReplicates = true;
+	bAlwaysRelevant = true;
+	NetDormancy = DORM_Initial;
 	Body = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Body"));
 	RootComponent = Body;
 	Body->SetMobility(EComponentMobility::Static);

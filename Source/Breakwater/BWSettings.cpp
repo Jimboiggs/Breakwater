@@ -64,6 +64,9 @@ void UBWSettings::SetToDefaults()
 	BigTeamSize = 9;
 	Mission = 0;
 	MissionsOpen = 1;
+	PlayerName = TEXT("Player");
+	JoinAddress = FString();
+	bSplitFriends = false;
 }
 
 void UBWSettings::UsePreset(EBWPreset Which)

@@ -2,7 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
-#include "GameFramework/PlayerState.h"
+#include "BWGameState.h"
 #include "BWTypes.h"
 #include "BWGameMode.generated.h"
 
@@ -12,6 +12,7 @@ class ABWCharacter;
 class ABWDrone;
 class ABWFire;
 class ABWGrenade;
+class ABWPlayerController;
 class ABWPoint;
 class ABWQuad;
 class ABWSmoke;
@@ -19,34 +20,11 @@ class ABWStory;
 class ABWTarget;
 class ABWYard;
 
-UCLASS()
-class BREAKWATER_API ABWPlayerState : public APlayerState
-{
-	GENERATED_BODY()
-
-public:
-	int32 Kills = 0;
-	int32 Deaths = 0;
-	int32 Headshots = 0;
-	int32 Streak = 0;
-	int32 BestStreak = 0;
-	int32 Rung = 0;				// gun game: how many guns are done
-	int32 Captures = 0;
-	int32 Run = 0;				// kills towards the next reward
-	int32 Held[(int32)EBWReward::Count] = {};		// rewards earned and not used yet
-	EBWWeapon Weapon = EBWWeapon::Carbine;
-	int32 Team = BWTeam::None;
-
-	void ResetMatch()
-	{
-		Kills = Deaths = Headshots = Streak = BestStreak = Rung = Captures = Run = 0;
-		for (int32& Number : Held) { Number = 0; }
-	}
-};
-
 /**
  * Runs a match. Free-for-all: most kills wins. Team deathmatch: two sides share a score and can't hurt their own.
  * Either way the dead come back after a short wait.
+ *
+ * In a match between friends this only exists on the host's PC. What everybody needs to know goes through ABWGameState.
  */
 UCLASS()
 class BREAKWATER_API ABWGameMode : public AGameModeBase
@@ -58,8 +36,15 @@ public:
 
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
-	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	virtual void RestartPlayer(AController* NewPlayer) override {}		// spawning is ours, see SpawnFighter
+	virtual void Logout(AController* Exiting) override;
+
+	/** Friends can join, or have. */
+	bool IsOnline() const { return GetNetMode() != NM_Standalone; }
+	/** Somebody has arrived and said who they are. Drops them into the match, if there is one. */
+	void Admit(ABWPlayerController* Player);
+	/** A body has gone for good. */
+	void ForgetBody(ABWCharacter* Body) { Fighters.Remove(Body); }
 
 	void StartMatch(const FBWMatchOptions& InOptions);
 	void ReturnToMenu();
@@ -68,7 +53,6 @@ public:
 	bool IsPlaying() const { return Phase == EBWMatchPhase::Playing; }
 	float GetTimeRemaining() const;
 	float GetCountdown() const;
-	float GetRespawnRemaining(const AController* Who) const;
 	const FBWMatchOptions& GetOptions() const { return Options; }
 	bool IsStory() const { return Options.Mode == EBWMode::Story; }
 	/** Two sides, in other words: true in the story as well. */
@@ -81,11 +65,8 @@ public:
 	/** The mission being played, if any. */
 	ABWStory* GetStory() const { return IsStory() ? Story.Get() : nullptr; }
 	int32 GetTeamScore(int32 Team) const { return Team == BWTeam::Home || Team == BWTeam::Away ? TeamScores[Team] : 0; }
-	/** 1 the player won, 0 a draw, -1 the player lost. */
-	int32 GetPlayerResult() const;
-
-	/** Everyone in the match, best first. */
-	TArray<ABWPlayerState*> GetStandings() const;
+	/** 1 they won, 0 a draw, -1 they lost. */
+	int32 ResultFor(const ABWPlayerState* Who) const;
 	const TArray<TObjectPtr<ABWCharacter>>& GetFighters() const { return Fighters; }
 	const TArray<TObjectPtr<ABWQuad>>& GetQuads() const { return Quads; }
 	/** Every grenade that has left a hand and not gone off yet. */
@@ -140,8 +121,15 @@ private:
 	};
 
 	void SetPhase(EBWMatchPhase NewPhase, float Duration);
+	/** Tells everybody how things stand. */
+	void Publish();
+	/** Every person taking part, the host first. */
+	TArray<ABWPlayerController*> People() const;
+	void Enrol(ABWPlayerController* Player);
+	/** Adds bots or takes them away until each side is full. */
+	void FitBots(bool bSpawn);
+	ABWBotController* AddBot(int32 Team);
 	void FinishMatch();
-	void SpawnBots();
 	void SpawnQuads();
 	void SpawnFighter(AController* Who);
 	ABWCharacter* SpawnFighterAt(AController* Who, const FTransform& Spot, EBWDifficulty Skill);
@@ -153,7 +141,6 @@ private:
 	void Earn(AController* Who, ABWPlayerState* State);
 	void TickRewards();
 	void TickPoints();
-	void SaveCareer();
 
 	struct FSweep
 	{
@@ -178,14 +165,13 @@ private:
 	TArray<FSweep> Sweeps;
 	float NextSweep = 0.f;
 	float NextTally = 0.f;
-	float PlayedFrom = 0.f;
-	FName Here;						// the level's name, for the career numbers
 
 	TArray<FPendingSpawn> Pending;
 	TArray<float> SpawnLastUsed;
 	EBWMatchPhase Phase = EBWMatchPhase::Menu;
 	float PhaseEndTime = 0.f;
-	int32 LastBeep = 0;
 	int32 TeamScores[2] = {};
+	TArray<FString> Names;			// shuffled at the start of each match
+	int32 NextName = 0;
 	bool bSwapSides = false;
 };

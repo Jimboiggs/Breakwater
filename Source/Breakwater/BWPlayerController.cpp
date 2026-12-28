@@ -1,8 +1,11 @@
 #include "BWPlayerController.h"
 #include "BWAssets.h"
+#include "BWCareer.h"
+#include "BWEffects.h"
 #include "BWGameMode.h"
 #include "BWHud.h"
 #include "BWMenu.h"
+#include "BWOnline.h"
 #include "BWPlayerCharacter.h"
 #include "BWQuad.h"
 #include "BWSettings.h"
@@ -35,9 +38,18 @@ ABWPlayerController::ABWPlayerController()
 void ABWPlayerController::BeginPlay()
 {
 	Super::BeginPlay();
-	if (!IsLocalController()) { return; }
+	if (IsAway()) { return; }
 
-	if (PlayerState) { PlayerState->SetPlayerName(TEXT("You")); }
+	FBWOnline::Watch();
+	bArrived = true;
+	if (IsGuest())
+	{
+		// The host's idea of what we are looking at would only get in the way.
+		if (PlayerCameraManager) { PlayerCameraManager->bClientSimulatingViewTarget = true; }
+		ServerArrive(FBWOnline::MyName());
+		ABWEffects::Get(this);
+	}
+	else if (PlayerState) { PlayerState->SetPlayerName(GetNetMode() == NM_Standalone ? FString(TEXT("You")) : FBWOnline::MyName()); }
 	if (UBWSettings* Settings = UBWSettings::Get())
 	{
 		if (!Settings->bDetected)
@@ -65,7 +77,8 @@ void ABWPlayerController::BeginPlay()
 		Viewport->AddViewportWidgetContent(Menu.ToSharedRef(), 10);
 	}
 	UBWSettings* Settings = UBWSettings::Get();
-	if (Settings && Settings->bStartOnLoad)
+	if (IsGuest()) { ShowMenu((int32)EBWMenuPage::Waiting); }
+	else if (Settings && Settings->bStartOnLoad)
 	{
 		// We came here from the menu on another map, so go straight in.
 		Settings->bStartOnLoad = false;
@@ -77,6 +90,7 @@ void ABWPlayerController::BeginPlay()
 
 void ABWPlayerController::EndPlay(const EEndPlayReason::Type Reason)
 {
+	if (!IsAway()) { KeepCareer(); }
 	if (UGameViewportClient* Viewport = GetWorld() ? GetWorld()->GetGameViewport() : nullptr)
 	{
 		if (Hud) { Viewport->RemoveViewportWidgetContent(Hud.ToSharedRef()); }
@@ -240,7 +254,7 @@ bool ABWPlayerController::InputKey(const FInputKeyEventArgs& Params)
 void ABWPlayerController::OnMove(const FInputActionValue& Value)
 {
 	const FVector2D Stick = Value.Get<FVector2D>();
-	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
+	const ABWGameState* Mode = ABWGameState::Get(this);
 	ABWPlayerCharacter* Fighter = GetFighter();
 	if (!Fighter || !Mode || !Mode->IsPlaying() || Fighter->IsRiding()) { return; }
 	if (bGamepad && Stick.Size() < 0.2f) { return; }
@@ -291,7 +305,7 @@ float ABWPlayerController::AimAssistScale(FVector2D& OutPull, float DeltaTime)
 	OutPull = FVector2D::ZeroVector;
 	const UBWSettings* Settings = UBWSettings::Get();
 	const ABWPlayerCharacter* Me = GetFighter();
-	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
+	const ABWGameState* Mode = ABWGameState::Get(this);
 	if (!Settings || !Settings->bAimAssist || !Me || !Mode || Me->IsRiding()) { return 1.f; }
 
 	const FVector Eye = PlayerCameraManager->GetCameraLocation();
@@ -330,7 +344,7 @@ float ABWPlayerController::AimAssistScale(FVector2D& OutPull, float DeltaTime)
 
 void ABWPlayerController::OnFire(const FInputActionValue& Value)
 {
-	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
+	const ABWGameState* Mode = ABWGameState::Get(this);
 	if (Feed.bPointing)
 	{
 		if (Value.Get<bool>()) { StopPointing(true); }
@@ -386,7 +400,7 @@ void ABWPlayerController::OnSprintToggle()
 
 void ABWPlayerController::OnJump()
 {
-	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
+	const ABWGameState* Mode = ABWGameState::Get(this);
 	if (ABWPlayerCharacter* Fighter = GetFighter())
 	{
 		if (Mode && Mode->IsPlaying()) { Fighter->PressJump(); }
@@ -404,7 +418,7 @@ void ABWPlayerController::OnCrouch()
 
 void ABWPlayerController::OnInteract()
 {
-	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
+	const ABWGameState* Mode = ABWGameState::Get(this);
 	ABWPlayerCharacter* Fighter = GetFighter();
 	if (!Fighter || !Mode || !Mode->IsPlaying()) { return; }
 	if (ABWQuad* Quad = Fighter->GetQuad())
@@ -425,7 +439,7 @@ void ABWPlayerController::OnInteract()
 void ABWPlayerController::DriveQuad(float DeltaTime)
 {
 	ABWPlayerCharacter* Fighter = GetFighter();
-	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
+	const ABWGameState* Mode = ABWGameState::Get(this);
 	QuadInReach = nullptr;
 	if (!Fighter || !Mode) { return; }
 	ABWQuad* Quad = Fighter->GetQuad();
@@ -480,7 +494,7 @@ void ABWPlayerController::OnReload()
 void ABWPlayerController::SwitchWeapon(EBWWeapon Weapon)
 {
 	ABWPlayerCharacter* Fighter = GetFighter();
-	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
+	const ABWGameState* Mode = ABWGameState::Get(this);
 	if (!Fighter || Fighter->GetWeapon() == Weapon || Fighter->IsEquipping() || Fighter->IsThrowing() || Fighter->IsClimbing() || (Mode && Mode->IsGunGame())) { return; }
 	Fighter->EquipWeapon(Weapon);
 	if (const UBWAssets* Assets = UBWAssets::Get(this)) { Assets->Play2D(this, Assets->AimIn, 0.6f, 0.8f); }
@@ -512,7 +526,7 @@ void ABWPlayerController::OnPickWeapon(int32 Slot)
 	UBWSettings* Settings = UBWSettings::Get();
 	const ABWPlayerCharacter* Fighter = GetFighter();
 	const EBWWeapon Wanted = (EBWWeapon)Slot;
-	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
+	const ABWGameState* Mode = ABWGameState::Get(this);
 	if (!Settings || !Fighter || Fighter->IsEquipping() || Fighter->IsThrowing() || Fighter->IsClimbing() || (Mode && Mode->IsGunGame())) { return; }
 	if (IsPlayingRange())
 	{
@@ -532,7 +546,7 @@ void ABWPlayerController::ApplyLoadout()
 {
 	const UBWSettings* Settings = UBWSettings::Get();
 	ABWPlayerCharacter* Fighter = GetFighter();
-	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
+	const ABWGameState* Mode = ABWGameState::Get(this);
 	if (!Settings || (Mode && Mode->IsGunGame())) { return; }
 	if (Fighter) { Fighter->SetGear(Settings->Lethal, Settings->Tactical, false); }
 	if (ABWPlayerState* State = GetPlayerState<ABWPlayerState>()) { State->Weapon = Settings->Loadout; }
@@ -541,7 +555,7 @@ void ABWPlayerController::ApplyLoadout()
 
 void ABWPlayerController::OnGear(const FInputActionValue& Value, int32 Slot)
 {
-	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
+	const ABWGameState* Mode = ABWGameState::Get(this);
 	ABWPlayerCharacter* Fighter = GetFighter();
 	if (!Fighter) { return; }
 	if (!Value.Get<bool>()) { Fighter->ReleaseGear(Slot); }
@@ -555,7 +569,7 @@ void ABWPlayerController::OnScoreboard(const FInputActionValue& Value)
 
 void ABWPlayerController::OnMap()
 {
-	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
+	const ABWGameState* Mode = ABWGameState::Get(this);
 	if (!Mode || Mode->GetPhase() == EBWMatchPhase::Menu || Mode->GetPhase() == EBWMatchPhase::Finished) { return; }
 	if (Feed.bPointing)
 	{
@@ -573,13 +587,13 @@ void ABWPlayerController::OnMelee()
 
 bool ABWPlayerController::IsPlayingRange() const
 {
-	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
+	const ABWGameState* Mode = ABWGameState::Get(this);
 	return Mode && Mode->IsRange() && Mode->IsPlaying();
 }
 
 void ABWPlayerController::OnReward(int32 Which)
 {
-	ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
+	ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();		// the host's, because this changes things
 	const ABWPlayerState* State = GetPlayerState<ABWPlayerState>();
 	const ABWPlayerCharacter* Fighter = GetFighter();
 	if (IsPlayingRange() && bGamepad)
@@ -666,6 +680,11 @@ void ABWPlayerController::OnTune(int32 Which)
 
 void ABWPlayerController::Notify(const FString& Line, const FString& Sub, EBWTone Tone)
 {
+	if (IsAway())
+	{
+		ClientNotice(Line, Sub, Tone);
+		return;
+	}
 	FBWNotice& New = Feed.Notices.AddDefaulted_GetRef();
 	New.Line = Line;
 	New.Sub = Sub;
@@ -684,7 +703,7 @@ void ABWPlayerController::OnRewardEarned(EBWReward Reward)
 
 void ABWPlayerController::OnSweep()
 {
-	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
+	const ABWGameState* Mode = ABWGameState::Get(this);
 	const ABWPlayerCharacter* Fighter = GetFighter();
 	if (!Mode || !Fighter) { return; }
 	const double Now = GetWorld()->GetRealTimeSeconds();
@@ -751,11 +770,16 @@ void ABWPlayerController::PlayerTick(float DeltaTime)
 {
 	Super::PlayerTick(DeltaTime);
 	if (Menu) { Menu->Update(); }
-	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
+	const ABWGameState* Mode = ABWGameState::Get(this);
 	if (!Mode) { return; }
+	if (Mode->GetPhase() != SeenPhase)
+	{
+		SeenPhase = Mode->GetPhase();
+		OnPhaseChanged(SeenPhase);
+	}
 	if (TravelIn > 0 && --TravelIn == 0)
 	{
-		UGameplayStatics::OpenLevel(this, FName(*(FString(TEXT("/Game/Maps/")) + FBWData::Map(UBWSettings::Get()->Map).Level)));
+		Travel();
 		return;
 	}
 	if (bAutoStart)
@@ -809,6 +833,7 @@ void ABWPlayerController::PlayerTick(float DeltaTime)
 			Fighter->SetAiming(bAimHeld);
 		}
 	}
+	else if (IsOnline()) { UpdateMenuCamera(DeltaTime); }		// just arrived, and not in yet
 }
 
 void ABWPlayerController::SetFreeCamera(const FVector& Location, const FRotator& Rotation, float FOV)
@@ -854,16 +879,104 @@ void ABWPlayerController::OnPhaseChanged(EBWMatchPhase Phase)
 {
 	if (Phase == EBWMatchPhase::Finished)
 	{
-		if (ABWPlayerCharacter* Fighter = GetFighter()) { Fighter->SetTrigger(false); }
-		Feed.bScoreboard = false;
-		Feed.bMap = false;
-		Feed.bPointing = false;
+		LetGoOfEverything();
 		ShowMenu((int32)EBWMenuPage::Results);
 	}
+	else if (Phase == EBWMatchPhase::Playing)
+	{
+		PlayedFrom = GetWorld()->GetTimeSeconds();
+		MyStreak = 0;
+	}
+	if (!IsGuest()) { return; }
+	// The host's own buttons see to the rest on the host. Everybody else follows along.
+	if (Phase == EBWMatchPhase::Menu)
+	{
+		LetGoOfEverything();
+		Feed = FBWHudFeed();
+		ShowMenu((int32)EBWMenuPage::Waiting);
+	}
+	else if (Phase == EBWMatchPhase::Countdown || Phase == EBWMatchPhase::Playing)
+	{
+		if (Phase == EBWMatchPhase::Countdown)
+		{
+			Feed = FBWHudFeed();
+			if (ABWEffects* Effects = ABWEffects::Get(this)) { Effects->ClearDecals(); }
+		}
+		if (Menu && bMenuOpen && Menu->IsHolding()) { HideMenu(); }
+	}
+}
+
+void ABWPlayerController::LetGoOfEverything()
+{
+	FlushPressedKeys();
+	bAimHeld = false;
+	if (ABWPlayerCharacter* Fighter = GetFighter())
+	{
+		Fighter->SetTrigger(false);
+		Fighter->SetAiming(false);
+		Fighter->SetWantsSprint(false);
+	}
+	ViewPressed = -1.0;
+	Feed.bScoreboard = false;
+	Feed.bMap = false;
+	Feed.bPointing = false;
+}
+
+void ABWPlayerController::KeepCareer()
+{
+	const ABWGameState* Match = ABWGameState::Get(this);
+	UBWCareer& Career = UBWCareer::Get();
+	if (PlayedFrom > 0.f && Match && !Match->IsRange()) { Career.AddTime(FMath::Max(0.f, (float)GetWorld()->GetTimeSeconds() - PlayedFrom)); }
+	PlayedFrom = 0.f;
+	Career.Save();
+}
+
+void ABWPlayerController::OnFinished(int32 InResult)
+{
+	if (IsAway())
+	{
+		ClientFinished(InResult);
+		return;
+	}
+	Result = InResult;
+	const ABWGameState* Match = ABWGameState::Get(this);
+	if (Match && !Match->IsStory() && !Match->IsRange()) { UBWCareer::Get().AddMatch(FName(*UGameplayStatics::GetCurrentLevelName(this, true)), Result); }
+	KeepCareer();
+}
+
+void ABWPlayerController::OnCapture()
+{
+	if (!IsAway()) { UBWCareer::Get().AddCapture(); }
+}
+
+void ABWPlayerController::ServerArrive_Implementation(const FString& Name)
+{
+	if (bArrived || !PlayerState) { return; }
+	bArrived = true;
+	PlayerState->SetPlayerName(FBWOnline::Unused(GetWorld(), FBWOnline::CleanName(Name)));
+	if (ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>()) { Mode->Admit(this); }
+}
+
+void ABWPlayerController::ClientLandedHit_Implementation(bool bKilled, bool bHeadshot) { OnLandedHit(bKilled, bHeadshot); }
+void ABWPlayerController::ClientKillReported_Implementation(const ABWPlayerState* Killer, const ABWPlayerState* Victim, EBWWeapon Weapon, bool bHeadshot, EBWCause Cause) { OnKillReported(Killer, Victim, Weapon, bHeadshot, Cause); }
+void ABWPlayerController::ClientKilledBy_Implementation(ABWCharacter* Killer, ABWCharacter* Body, float Wait) { OnKilledBy(Killer, Body, Wait); }
+void ABWPlayerController::ClientFinished_Implementation(int32 InResult) { OnFinished(InResult); }
+void ABWPlayerController::ClientNotice_Implementation(const FString& Line, const FString& Sub, EBWTone Tone) { Notify(Line, Sub, Tone); }
+
+float ABWPlayerController::GetRespawnRemaining() const
+{
+	const ABWGameState* Match = ABWGameState::Get(this);
+	if (const ABWStory* Story = Match ? Match->GetStory() : nullptr) { return Story->GetRetryIn(); }
+	return FMath::Max(0.f, (float)(Feed.BackAt - GetWorld()->GetTimeSeconds()));
 }
 
 void ABWPlayerController::OnLandedHit(bool bKilled, bool bHeadshot)
 {
+	if (IsAway())
+	{
+		ClientLandedHit(bKilled, bHeadshot);
+		return;
+	}
 	const double Now = GetWorld()->GetRealTimeSeconds();
 	Feed.LastHit = Now;
 	Feed.bLastHitHead = bHeadshot;
@@ -873,6 +986,14 @@ void ABWPlayerController::OnLandedHit(bool bKilled, bool bHeadshot)
 
 void ABWPlayerController::OnKillReported(const ABWPlayerState* Killer, const ABWPlayerState* Victim, EBWWeapon Weapon, bool bHeadshot, EBWCause Cause)
 {
+	if (IsAway())
+	{
+		ClientKillReported(Killer, Victim, Weapon, bHeadshot, Cause);
+		return;
+	}
+	const ABWGameState* Match = ABWGameState::Get(this);
+	const bool bCounts = Match && !Match->IsRange();		// towards the career numbers
+	const FName Here(*UGameplayStatics::GetCurrentLevelName(this, true));
 	FBWKillEntry& Entry = Feed.Kills.AddDefaulted_GetRef();
 	Entry.Killer = Killer ? Killer->GetPlayerName() : FString();
 	Entry.Victim = Victim ? Victim->GetPlayerName() : FString();
@@ -888,6 +1009,8 @@ void ABWPlayerController::OnKillReported(const ABWPlayerState* Killer, const ABW
 	{
 		Feed.LastVictim = Entry.Victim;
 		Feed.LastKillCause = Cause;
+		++MyStreak;
+		if (bCounts) { UBWCareer::Get().AddKill(Here, Weapon, Cause, bHeadshot, MyStreak); }
 	}
 	if (Entry.bPlayerVictim)
 	{
@@ -896,13 +1019,21 @@ void ABWPlayerController::OnKillReported(const ABWPlayerState* Killer, const ABW
 		Feed.bKilledByHead = bHeadshot;
 		Feed.bKilledBySelf = !Killer;
 		Feed.KilledCause = Cause;
+		MyStreak = 0;
+		if (bCounts) { UBWCareer::Get().AddDeath(Here); }
 	}
 	if (Feed.Kills.Num() > 6) { Feed.Kills.RemoveAt(0); }
 }
 
-void ABWPlayerController::OnKilledBy(ABWCharacter* Killer, ABWCharacter* Body)
+void ABWPlayerController::OnKilledBy(ABWCharacter* Killer, ABWCharacter* Body, float Wait)
 {
+	if (IsAway())
+	{
+		ClientKilledBy(Killer, Body, Wait);
+		return;
+	}
 	Feed.bDead = true;
+	Feed.BackAt = GetWorld()->GetTimeSeconds() + Wait;
 	KillerPawn = Killer;
 	DeadBody = Body;
 	DeathTime = 0.f;
@@ -918,6 +1049,15 @@ void ABWPlayerController::OnGunfire(ABWCharacter* Source, bool bSuppressed)
 	const double Now = GetWorld()->GetRealTimeSeconds();
 	if (FBWRadarBlip* Known = Feed.Blips.FindByPredicate([Source](const FBWRadarBlip& B) { return B.Who.Get() == Source; })) { Known->Time = Now; }
 	else { Feed.Blips.Add({ Source, Now }); }
+}
+
+void ABWPlayerController::OnBulletPath(ABWCharacter* Shooter, const FVector& From, const FVector& To)
+{
+	if (!Shooter || Shooter->GetController() == this || !PlayerCameraManager) { return; }
+	const FVector Ear = PlayerCameraManager->GetCameraLocation();
+	const FVector Closest = FMath::ClosestPointOnSegment(Ear, From, To);
+	if (FVector::Dist(Closest, Ear) > 170.f || FVector::Dist(From, Ear) < 500.f) { return; }
+	if (const UBWAssets* Assets = UBWAssets::Get(this)) { Assets->PlayAt(this, Assets->RandomOf(Assets->Whiz), Closest, 0.8f); }
 }
 
 void ABWPlayerController::OnHurt(const FVector& From)
@@ -974,6 +1114,8 @@ bool ABWPlayerController::IsMapBuilt(int32 Index)
 void ABWPlayerController::StartMatch()
 {
 	UBWSettings* Choice = UBWSettings::Get();
+	if (IsGuest()) { return; }		// that is for the host to do
+	if (Choice && (bOpenDoor || IsOnline()) && !FBWOnline::CanPlay(Choice->Mode)) { Choice->Mode = EBWMode::FreeForAll; }
 	if (Choice && Choice->Mode == EBWMode::Story)
 	{
 		const int32 Where = FBWStoryBook::MapOf(Choice->Mission);
@@ -985,7 +1127,8 @@ void ABWPlayerController::StartMatch()
 		const bool bWantsRange = Choice->Mode == EBWMode::Range;
 		if (bWantsRange != FBWData::Map(Choice->Map).bRange) { Choice->Map = FBWData::Maps().IndexOfByPredicate([bWantsRange](const FBWMapInfo& M) { return M.bRange == bWantsRange; }); }
 	}
-	if (Choice && GetCurrentMap() != Choice->Map && TravelIn == 0)
+	const bool bOpening = bOpenDoor && GetNetMode() == NM_Standalone;		// friends can only come in as a map loads
+	if (Choice && (GetCurrentMap() != Choice->Map || bOpening) && TravelIn == 0)
 	{
 		if (IsMapBuilt(Choice->Map))
 		{
@@ -998,6 +1141,7 @@ void ABWPlayerController::StartMatch()
 			return;
 		}
 		Choice->Map = FMath::Max(0, GetCurrentMap());
+		bOpenDoor = false;
 	}
 	SetPause(false);
 	HideMenu();
@@ -1016,12 +1160,91 @@ void ABWPlayerController::StartMatch()
 	Options.bRoof = FBWData::Map(Settings->Map).bRoof;
 	Options.Difficulty = Settings->Difficulty;
 	Options.Mission = Settings->Mission;
+	if (GetNetMode() != NM_Standalone)
+	{
+		// Not sent between PCs yet.
+		Options.bRewards = false;
+		Options.bGear = false;
+		Options.bSplit = Settings->bSplitFriends;
+	}
 	Mode->StartMatch(Options);
+	if (GetNetMode() == NM_ListenServer)
+	{
+		const TArray<FBWOnline::FDoor> Doors = FBWOnline::Doors(GetWorld());
+		if (Doors.Num()) { Notify(FString::Printf(TEXT("FRIENDS CAN JOIN AT %s"), *Doors[0].Address), TEXT("The pause menu has this too"), EBWTone::Good); }
+		else { Notify(TEXT("NO NETWORK"), TEXT("Friends can't reach this PC until it is on one"), EBWTone::Bad); }
+	}
+	else if (!FBWOnline::News.IsEmpty()) { Notify(TEXT("NOT OPEN TO FRIENDS"), FBWOnline::News, EBWTone::Bad); }
 }
+
+// ---------------------------------------------------------------- playing with friends
+
+void ABWPlayerController::Travel()
+{
+	const FString Place = FString(TEXT("/Game/Maps/")) + FBWData::Map(UBWSettings::Get()->Map).Level;
+	if (GetNetMode() == NM_ListenServer) { GetWorld()->ServerTravel(Place + TEXT("?listen")); }		// and everybody comes along
+	else { UGameplayStatics::OpenLevel(this, FName(*Place), true, bOpenDoor ? FString(TEXT("listen")) : FString()); }
+}
+
+void ABWPlayerController::HostMatch()
+{
+	FBWOnline::News.Reset();
+	bOpenDoor = true;
+	StartMatch();
+}
+
+void ABWPlayerController::StopHosting()
+{
+	if (GetNetMode() != NM_ListenServer) { return; }
+	UGameplayStatics::OpenLevel(this, FName(*(FString(TEXT("/Game/Maps/")) + UGameplayStatics::GetCurrentLevelName(this, true))));
+}
+
+void ABWPlayerController::JoinMatch()
+{
+	UBWSettings* Settings = UBWSettings::Get();
+	FString Where;
+	if (!Settings || !FBWOnline::ReadAddress(Settings->JoinAddress, Where))
+	{
+		FBWOnline::News = TEXT("That address doesn't look right. It should be something like 192.168.1.20");
+		return;
+	}
+	Settings->SaveSettings();
+	FBWOnline::News.Reset();
+	JoinStarted = FPlatformTime::Seconds();
+	ShowMenu((int32)EBWMenuPage::Joining);
+	ClientTravel(Where, TRAVEL_Absolute);
+}
+
+void ABWPlayerController::StopJoining(const FString& Why)
+{
+	if (GEngine) { GEngine->CancelPending(GetWorld()); }
+	FBWOnline::News = Why;
+	ShowMenu((int32)EBWMenuPage::Main);
+	if (Menu) { Menu->Jump(EBWMenuPage::Online); }
+}
+
+void ABWPlayerController::LeaveMatch()
+{
+	const UBWSettings* Settings = UBWSettings::Get();
+	const int32 Where = Settings && IsMapBuilt(Settings->Map) ? Settings->Map : FMath::Max(0, GetCurrentMap());
+	ShowMenu((int32)EBWMenuPage::Loading);
+	UGameplayStatics::OpenLevel(this, FName(*(FString(TEXT("/Game/Maps/")) + FBWData::Map(Where).Level)));
+}
+
+void ABWPlayerController::PreClientTravel(const FString& PendingURL, ETravelType TravelType, bool bIsSeamlessTravel)
+{
+	Super::PreClientTravel(PendingURL, TravelType, bIsSeamlessTravel);
+	if (!IsGuest()) { return; }
+	// The host is changing maps, and we go with them.
+	JoinStarted = FPlatformTime::Seconds();
+	ShowMenu((int32)EBWMenuPage::Joining);
+}
+
+// ---------------------------------------------------------------- pausing
 
 void ABWPlayerController::OpenPause()
 {
-	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
+	const ABWGameState* Mode = ABWGameState::Get(this);
 	if (bMenuOpen || !Mode || Mode->GetPhase() == EBWMatchPhase::Menu || Mode->GetPhase() == EBWMatchPhase::Finished) { return; }
 	if (Feed.bMap)
 	{
@@ -1031,7 +1254,8 @@ void ABWPlayerController::OpenPause()
 	}
 	ViewPressed = -1.0;
 	Feed.bScoreboard = false;
-	SetPause(true);
+	if (!IsOnline()) { SetPause(true); }
+	else { LetGoOfEverything(); }		// the match goes on without you
 	ShowMenu((int32)EBWMenuPage::Pause);
 }
 
@@ -1047,7 +1271,7 @@ void ABWPlayerController::RetryStory()
 	SetPause(false);
 	HideMenu();
 	Feed = FBWHudFeed();
-	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
+	const ABWGameState* Mode = ABWGameState::Get(this);
 	if (ABWStory* Story = Mode ? Mode->GetStory() : nullptr) { Story->Retry(); }
 }
 
@@ -1063,6 +1287,12 @@ void ABWPlayerController::NextMission()
 void ABWPlayerController::QuitToMenu()
 {
 	SetPause(false);
+	if (IsGuest())
+	{
+		LeaveMatch();
+		return;
+	}
+	KeepCareer();
 	Feed = FBWHudFeed();
 	if (ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>()) { Mode->ReturnToMenu(); }
 	ShowMenu((int32)EBWMenuPage::Main);

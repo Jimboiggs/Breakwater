@@ -128,6 +128,7 @@ enum class EBWRide : uint8
 };
 
 /** How a line of news should look: good for you, bad for you, or neither. */
+UENUM()
 enum class EBWTone : uint8
 {
 	Plain,
@@ -290,4 +291,6 @@ struct BREAKWATER_API FBWMatchOptions
 	UPROPERTY() int32 Mission = 0;				// story only
 	UPROPERTY() bool bRewards = true;			// killstreak rewards
 	UPROPERTY() bool bRoof = false;				// indoors, so no airstrikes
+	UPROPERTY() bool bGear = true;				// grenades and the rest of the equipment
+	UPROPERTY() bool bSplit = false;			// friends on both sides, instead of all on one
 };

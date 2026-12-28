@@ -1,7 +1,6 @@
 #include "BWGameMode.h"
 #include "BWAssets.h"
 #include "BWBotController.h"
-#include "BWCareer.h"
 #include "BWEffects.h"
 #include "BWExplosive.h"
 #include "BWGrenade.h"
@@ -29,19 +28,19 @@ ABWGameMode::ABWGameMode()
 	DefaultPawnClass = nullptr;
 	PlayerControllerClass = ABWPlayerController::StaticClass();
 	PlayerStateClass = ABWPlayerState::StaticClass();
+	GameStateClass = ABWGameState::StaticClass();
 	HUDClass = nullptr;
 }
 
 void ABWGameMode::BeginPlay()
 {
 	Super::BeginPlay();
-	Here = FName(*UGameplayStatics::GetCurrentLevelName(this, true));
 	Yard = ABWYard::Get(this);
 	if (Yard)
 	{
 		SpawnLastUsed.Init(-100.f, Yard->Spawns.Num());
 		GetWorld()->GetSubsystem<UBWNavGrid>()->Build(Yard->HalfExtent, Yard->Ceiling, Yard->Spawns, Yard->Passes);
-		SpawnQuads();
+		if (!IsOnline()) { SpawnQuads(); }		// not between PCs yet
 	}
 	else
 	{
@@ -50,25 +49,27 @@ void ABWGameMode::BeginPlay()
 	ABWEffects::Get(this);
 }
 
-void ABWGameMode::EndPlay(const EEndPlayReason::Type Reason)
+TArray<ABWPlayerController*> ABWGameMode::People() const
 {
-	SaveCareer();
-	Super::EndPlay(Reason);
+	TArray<ABWPlayerController*> Out;
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		ABWPlayerController* Player = Cast<ABWPlayerController>(It->Get());
+		if (Player && Player->HasArrived() && Player->GetPlayerState<ABWPlayerState>()) { Out.Add(Player); }
+	}
+	return Out;
 }
 
-void ABWGameMode::SaveCareer()
+void ABWGameMode::Publish()
 {
-	UBWCareer& Career = UBWCareer::Get();
-	if (PlayedFrom > 0.f && !IsRange()) { Career.AddTime(FMath::Max(0.f, (float)GetWorld()->GetTimeSeconds() - PlayedFrom)); }
-	PlayedFrom = 0.f;
-	Career.Save();
+	if (ABWGameState* Match = GetGameState<ABWGameState>()) { Match->Publish(Phase, PhaseEndTime, Options, TeamScores[0], TeamScores[1]); }
 }
 
 void ABWGameMode::SetPhase(EBWMatchPhase NewPhase, float Duration)
 {
 	Phase = NewPhase;
 	PhaseEndTime = GetWorld()->GetTimeSeconds() + Duration;
-	if (ABWPlayerController* Player = Cast<ABWPlayerController>(GetWorld()->GetFirstPlayerController())) { Player->OnPhaseChanged(Phase); }
+	Publish();
 }
 
 float ABWGameMode::GetTimeRemaining() const
@@ -92,11 +93,12 @@ void ABWGameMode::StartMatch(const FBWMatchOptions& InOptions)
 	if (ABWEffects* Effects = ABWEffects::Get(this)) { Effects->ClearDecals(); }
 
 	APlayerController* Player = GetWorld()->GetFirstPlayerController();
-	if (ABWPlayerState* State = Player ? Player->GetPlayerState<ABWPlayerState>() : nullptr)
-	{
-		State->ResetMatch();
-		State->Team = IsTeamGame() ? BWTeam::Home : BWTeam::None;
-	}
+	const TArray<ABWPlayerController*> Everybody = People();
+	for (const ABWPlayerController* Each : Everybody) { Each->GetPlayerState<ABWPlayerState>()->bIn = false; }
+	for (ABWPlayerController* Each : Everybody) { Enrol(Each); }
+	Names = FBWData::Callsigns();
+	for (int32 i = Names.Num() - 1; i > 0; --i) { Names.Swap(i, FMath::RandRange(0, i)); }
+	NextName = 0;
 	if (Story)
 	{
 		Story->Destroy();
@@ -111,7 +113,6 @@ void ABWGameMode::StartMatch(const FBWMatchOptions& InOptions)
 		if (Story && Story->Begin(Options.Mission))
 		{
 			SetPhase(EBWMatchPhase::Countdown, 4.f);
-			LastBeep = 0;
 			return;
 		}
 		UE_LOG(LogBreakwater, Error, TEXT("Mission %d can't be played: %s"), Options.Mission + 1, *FBWStoryBook::Get().Problem);
@@ -132,16 +133,64 @@ void ABWGameMode::StartMatch(const FBWMatchOptions& InOptions)
 	}
 	if (IsGunGame()) { Options.ScoreLimit = FBWData::Ladder().Num() + 1; }
 	if (IsDomination()) { SetPoints(); }
-	SpawnBots();
 	SetPhase(EBWMatchPhase::Countdown, 3.f);
-	LastBeep = 4;
-	if (Player) { SpawnFighter(Player); }
-	for (AController* Bot : Bots) { SpawnFighter(Bot); }
+	for (ABWPlayerController* Each : Everybody) { SpawnFighter(Each); }
+	FitBots(true);
+}
+
+// ---------------------------------------------------------------- people coming and going
+
+void ABWGameMode::Enrol(ABWPlayerController* Player)
+{
+	ABWPlayerState* State = Player->GetPlayerState<ABWPlayerState>();
+	State->ResetMatch();
+	State->Team = BWTeam::None;
+	if (IsTeamGame())
+	{
+		int32 Sides[2] = {};
+		for (const ABWPlayerController* Other : People())
+		{
+			const ABWPlayerState* Theirs = Other->GetPlayerState<ABWPlayerState>();
+			if (Theirs->bIn && Theirs->Team != BWTeam::None) { ++Sides[Theirs->Team]; }
+		}
+		State->Team = Options.bSplit && Sides[1] < Sides[0] ? BWTeam::Away : BWTeam::Home;
+	}
+	State->bIn = true;
+	State->ForceNetUpdate();
+}
+
+void ABWGameMode::Admit(ABWPlayerController* Player)
+{
+	if (!IsOnline()) { return; }
+	const FString Name = Player->PlayerState ? Player->PlayerState->GetPlayerName() : FString();
+	for (ABWPlayerController* Other : People())
+	{
+		if (Other != Player) { Other->Notify(FString::Printf(TEXT("%s JOINED"), *Name.ToUpper()), FString(), EBWTone::Good); }
+	}
+	if (Phase != EBWMatchPhase::Countdown && Phase != EBWMatchPhase::Playing) { return; }		// the next match picks them up
+	Enrol(Player);
+	FitBots(true);
+	SpawnFighter(Player);
+}
+
+void ABWGameMode::Logout(AController* Exiting)
+{
+	Super::Logout(Exiting);
+	const ABWPlayerController* Player = Cast<ABWPlayerController>(Exiting);
+	if (!Player || !IsOnline() || GetWorld()->bIsTearingDown) { return; }
+	Pending.RemoveAll([Exiting](const FPendingSpawn& P) { return P.Who.Get() == Exiting; });
+	ABWPlayerState* State = Player->GetPlayerState<ABWPlayerState>();
+	const bool bWasIn = State && State->bIn;
+	if (State) { State->bIn = false; }
+	for (ABWPlayerController* Other : People())
+	{
+		if (Other != Player && State) { Other->Notify(FString::Printf(TEXT("%s LEFT"), *State->GetPlayerName().ToUpper()), FString(), EBWTone::Plain); }
+	}
+	if (bWasIn && (Phase == EBWMatchPhase::Countdown || Phase == EBWMatchPhase::Playing)) { FitBots(true); }		// a bot takes the place
 }
 
 void ABWGameMode::ReturnToMenu()
 {
-	SaveCareer();
 	GetWorldSettings()->SetTimeDilation(1.f);
 	ClearFighters();
 	if (Story)
@@ -266,7 +315,7 @@ void ABWGameMode::ReportPointTaken(ABWPoint* Point)
 	{
 		if (!Who || Who->Team != Point->GetHolder() || !Point->Covers(Who) || !Who->GetController()) { continue; }
 		if (ABWPlayerState* State = Who->GetController()->GetPlayerState<ABWPlayerState>()) { ++State->Captures; }
-		if (Who->IsPlayerControlled()) { UBWCareer::Get().AddCapture(); }
+		if (ABWPlayerController* Player = Cast<ABWPlayerController>(Who->GetController())) { Player->OnCapture(); }
 	}
 	if (ABWPlayerController* Player = Cast<ABWPlayerController>(GetWorld()->GetFirstPlayerController()))
 	{
@@ -291,6 +340,7 @@ void ABWGameMode::TickPoints()
 	{
 		if (Point && Point->GetHolder() != BWTeam::None) { ++TeamScores[Point->GetHolder()]; }
 	}
+	Publish();
 	if (FMath::Max(TeamScores[0], TeamScores[1]) >= Options.ScoreLimit && TeamScores[0] != TeamScores[1]) { FinishMatch(); }
 }
 
@@ -452,28 +502,57 @@ static EBWWeapon BotWeapon()
 	return EBWWeapon::Carbine;
 }
 
-void ABWGameMode::SpawnBots()
+ABWBotController* ABWGameMode::AddBot(int32 Team)
 {
-	TArray<FString> Names = FBWData::Callsigns();
-	for (int32 i = Names.Num() - 1; i > 0; --i) { Names.Swap(i, FMath::RandRange(0, i)); }
-	const int32 Count = IsTeamGame() ? Options.TeamSize * 2 - 1 : Options.BotCount;
-	for (int32 i = 0; i < Count; ++i)
+	ABWBotController* Bot = GetWorld()->SpawnActor<ABWBotController>();
+	if (!Bot) { return nullptr; }
+	Bot->SetSkill(Options.Difficulty);
+	// In a team game one side wears olive and the other black, so you can tell at a glance.
+	Bot->Outfit = Team == BWTeam::None ? NextName : Team == BWTeam::Home ? 1 : 2;
+	if (ABWPlayerState* State = Bot->GetPlayerState<ABWPlayerState>())
 	{
-		ABWBotController* Bot = GetWorld()->SpawnActor<ABWBotController>();
-		if (!Bot) { continue; }
-		Bot->SetSkill(Options.Difficulty);
-		// In a team game your side wears olive and theirs wears black, so you can tell at a glance.
-		const int32 Team = !IsTeamGame() ? BWTeam::None : i < Options.TeamSize - 1 ? BWTeam::Home : BWTeam::Away;
-		Bot->Outfit = Team == BWTeam::None ? i : Team == BWTeam::Home ? 1 : 2;
-		if (ABWPlayerState* State = Bot->GetPlayerState<ABWPlayerState>())
-		{
-			State->SetPlayerName(Names[i % Names.Num()]);
-			State->ResetMatch();
-			State->Team = Team;
-			State->Weapon = BotWeapon();
-		}
-		Bots.Add(Bot);
+		State->SetPlayerName(Names.Num() ? Names[NextName % Names.Num()] : FString(TEXT("BOT")));
+		State->ResetMatch();
+		State->Team = Team;
+		State->Weapon = BotWeapon();
+		State->bIn = true;
 	}
+	++NextName;
+	Bots.Add(Bot);
+	return Bot;
+}
+
+void ABWGameMode::FitBots(bool bSpawn)
+{
+	auto Fit = [this, bSpawn](int32 Team, int32 Places)
+	{
+		for (const ABWPlayerController* Player : People())
+		{
+			const ABWPlayerState* State = Player->GetPlayerState<ABWPlayerState>();
+			Places -= State->bIn && State->Team == Team ? 1 : 0;
+		}
+		TArray<ABWBotController*> Here;
+		for (AController* C : Bots)
+		{
+			ABWBotController* Bot = Cast<ABWBotController>(C);
+			const ABWPlayerState* State = Bot ? Bot->GetPlayerState<ABWPlayerState>() : nullptr;
+			if (State && State->Team == Team) { Here.Add(Bot); }
+		}
+		// Whoever has done least makes room.
+		Here.Sort([](const ABWBotController& A, const ABWBotController& B) { return A.GetPlayerState<ABWPlayerState>()->Kills < B.GetPlayerState<ABWPlayerState>()->Kills; });
+		for (int32 i = 0; i < Here.Num() - FMath::Max(0, Places); ++i) { DropBot(Here[i]); }
+		for (int32 i = Here.Num(); i < Places; ++i)
+		{
+			ABWBotController* Bot = AddBot(Team);
+			if (Bot && bSpawn) { SpawnFighter(Bot); }
+		}
+	};
+	if (IsTeamGame())
+	{
+		Fit(BWTeam::Home, Options.TeamSize);
+		Fit(BWTeam::Away, Options.TeamSize);
+	}
+	else { Fit(BWTeam::None, Options.BotCount + 1); }
 }
 
 FTransform ABWGameMode::ChooseSpawn(const AController* Who)
@@ -556,17 +635,19 @@ ABWCharacter* ABWGameMode::SpawnFighterAt(AController* Who, const FTransform& Sp
 		Fighter->OutfitIndex = Bot->Outfit;
 		Fighter->DamageScale = FBWData::Skill(Skill).DamageScale;
 	}
-	else { Fighter->OutfitIndex = 1; }		// matches the sleeves you see in first person
 	const ABWPlayerState* Identity = Who->GetPlayerState<ABWPlayerState>();
+	if (bPlayer) { Fighter->OutfitIndex = Identity && Identity->Team == BWTeam::Away ? 2 : 1; }		// 1 matches the sleeves you see in first person
 	Fighter->Team = Identity ? Identity->Team : BWTeam::None;
 	Fighter->FinishSpawning(At);
 
 	Fighters.RemoveAll([](const TObjectPtr<ABWCharacter>& F) { return !F || !F->IsAlive(); });
 	Fighters.Add(Fighter);
 	Who->Possess(Fighter);
-	Who->SetControlRotation(FRotator(0.f, Spot.Rotator().Yaw, 0.f));
+	const FRotator Facing(0.f, Spot.Rotator().Yaw, 0.f);
+	Who->SetControlRotation(Facing);
+	if (APlayerController* Player = Cast<APlayerController>(Who); Player && !Player->IsLocalController()) { Player->ClientSetRotation(Facing, true); }
 	Arm(Fighter, Identity, true);
-	if (IsGunGame())
+	if (IsGunGame() || !Options.bGear)
 	{
 		Fighter->EmptyPockets();
 		return Fighter;
@@ -622,6 +703,8 @@ void ABWGameMode::DropBot(ABWBotController* Bot)
 {
 	if (!Bot) { return; }
 	Bots.Remove(Bot);
+	Pending.RemoveAll([Bot](const FPendingSpawn& P) { return P.Who.Get() == Bot; });
+	if (ABWPlayerState* State = Bot->GetPlayerState<ABWPlayerState>()) { State->bIn = false; }
 	if (ABWCharacter* Body = Cast<ABWCharacter>(Bot->GetPawn()))
 	{
 		// Leaving on their own two feet.
@@ -642,40 +725,14 @@ void ABWGameMode::CompleteStory()
 	FinishMatch();
 }
 
-float ABWGameMode::GetRespawnRemaining(const AController* Who) const
+int32 ABWGameMode::ResultFor(const ABWPlayerState* Mine) const
 {
-	if (IsStory()) { return Story ? Story->GetRetryIn() : 0.f; }
-	for (const FPendingSpawn& P : Pending)
-	{
-		if (P.Who.Get() == Who) { return FMath::Max(0.f, P.Time - GetWorld()->GetTimeSeconds()); }
-	}
-	return 0.f;
-}
-
-TArray<ABWPlayerState*> ABWGameMode::GetStandings() const
-{
-	TArray<ABWPlayerState*> Out;
-	if (const APlayerController* Player = GetWorld()->GetFirstPlayerController())
-	{
-		if (ABWPlayerState* State = Player->GetPlayerState<ABWPlayerState>()) { Out.Add(State); }
-	}
-	for (const AController* Bot : Bots)
-	{
-		if (ABWPlayerState* State = Bot ? Bot->GetPlayerState<ABWPlayerState>() : nullptr) { Out.Add(State); }
-	}
-	Out.StableSort([this](const ABWPlayerState& A, const ABWPlayerState& B) { return ScoreOf(&A) != ScoreOf(&B) ? ScoreOf(&A) > ScoreOf(&B) : A.Kills != B.Kills ? A.Kills > B.Kills : A.Deaths < B.Deaths; });
-	return Out;
-}
-
-int32 ABWGameMode::GetPlayerResult() const
-{
-	const APlayerController* Player = GetWorld()->GetFirstPlayerController();
-	const ABWPlayerState* Mine = Player ? Player->GetPlayerState<ABWPlayerState>() : nullptr;
-	if (!Mine) { return 0; }
+	const ABWGameState* Match = GetGameState<ABWGameState>();
+	if (!Mine || !Match) { return 0; }
 	if (IsStory()) { return Story && Story->IsComplete() ? 1 : -1; }
-	if (IsTeamGame()) { return FMath::Sign(TeamScores[BWTeam::Home] - TeamScores[BWTeam::Away]); }
+	if (IsTeamGame()) { return FMath::Sign(TeamScores[BWTeam::Home] - TeamScores[BWTeam::Away]) * (Mine->Team == BWTeam::Away ? -1 : 1); }
 	int32 BestOther = 0;
-	for (const ABWPlayerState* S : GetStandings())
+	for (const ABWPlayerState* S : Match->GetStandings())
 	{
 		if (S != Mine) { BestOther = FMath::Max(BestOther, ScoreOf(S)); }
 	}
@@ -702,18 +759,7 @@ void ABWGameMode::Tick(float DeltaSeconds)
 
 	if (Phase == EBWMatchPhase::Countdown)
 	{
-		const int32 Left = FMath::CeilToInt(GetCountdown());
-		if (Left < LastBeep && Left > 0)
-		{
-			LastBeep = Left;
-			if (const UBWAssets* Assets = UBWAssets::Get(this)) { Assets->Play2D(this, Assets->CountdownBeep, 0.6f); }
-		}
-		if (Now >= PhaseEndTime)
-		{
-			SetPhase(EBWMatchPhase::Playing, Options.TimeLimit);
-			PlayedFrom = Now;
-			if (const UBWAssets* Assets = UBWAssets::Get(this)) { Assets->Play2D(this, Assets->CountdownBeep, 0.8f, 1.5f); }
-		}
+		if (Now >= PhaseEndTime) { SetPhase(EBWMatchPhase::Playing, Options.TimeLimit); }
 	}
 	else if (Phase == EBWMatchPhase::Playing)
 	{
@@ -759,7 +805,8 @@ void ABWGameMode::Tick(float DeltaSeconds)
 void ABWGameMode::ReportHit(ABWCharacter* Shooter, ABWCharacter* Victim, bool bKilled, bool bHeadshot)
 {
 	if (!Shooter || Shooter == Victim) { return; }		// your own grenade
-	if (ABWPlayerController* Player = Shooter ? Cast<ABWPlayerController>(Shooter->GetController()) : nullptr) { Player->OnLandedHit(bKilled, bHeadshot); }
+	ABWPlayerController* Player = Cast<ABWPlayerController>(Shooter->GetController());
+	if (Player && (bKilled || !Shooter->KnowsAlready())) { Player->OnLandedHit(bKilled, bHeadshot); }
 	if (ABWBotController* Bot = Victim ? Cast<ABWBotController>(Victim->GetController()) : nullptr) { Bot->OnShotBy(Shooter); }
 }
 
@@ -771,13 +818,12 @@ void ABWGameMode::ReportKill(ABWCharacter* Killer, ABWCharacter* Victim, bool bH
 	AController* KillerMind = Killer && Killer != Victim ? Killer->GetMind() : nullptr;		// who may be dead by now
 	ABWPlayerState* KillerState = KillerMind ? KillerMind->GetPlayerState<ABWPlayerState>() : nullptr;
 	const EBWWeapon Gun = Killer ? Killer->GetWeapon() : EBWWeapon::Carbine;
-	UBWCareer& Career = UBWCareer::Get();
 	if (VictimState)
 	{
 		++VictimState->Deaths;
 		VictimState->Streak = 0;
 		VictimState->Run = 0;
-		if (VictimController->IsPlayerController() && !IsRange()) { Career.AddDeath(Here); }
+		VictimState->ForceNetUpdate();
 	}
 	if (KillerState)
 	{
@@ -785,7 +831,8 @@ void ABWGameMode::ReportKill(ABWCharacter* Killer, ABWCharacter* Victim, bool bH
 		KillerState->Headshots += bHeadshot ? 1 : 0;
 		KillerState->BestStreak = FMath::Max(KillerState->BestStreak, ++KillerState->Streak);
 		if (IsTeamGame() && !IsDomination() && KillerState->Team != BWTeam::None) { ++TeamScores[KillerState->Team]; }
-		if (KillerMind->IsPlayerController() && !IsRange()) { Career.AddKill(Here, Gun, Cause, bHeadshot, KillerState->Streak); }
+		KillerState->ForceNetUpdate();
+		Publish();
 		if (HasRewards() && Cause != EBWCause::Airstrike && Cause != EBWCause::Drone) { Earn(KillerMind, KillerState); }		// rewards don't pay for more rewards
 		if (IsGunGame())
 		{
@@ -799,14 +846,11 @@ void ABWGameMode::ReportKill(ABWCharacter* Killer, ABWCharacter* Victim, bool bH
 			}
 		}
 	}
-	if (ABWPlayerController* Player = Cast<ABWPlayerController>(GetWorld()->GetFirstPlayerController()))
-	{
-		Player->OnKillReported(KillerState, VictimState, Gun, bHeadshot, Cause);
-	}
+	for (ABWPlayerController* Player : People()) { Player->OnKillReported(KillerState, VictimState, Gun, bHeadshot, Cause); }
 	if (VictimController)
 	{
 		VictimController->UnPossess();
-		if (ABWPlayerController* Player = Cast<ABWPlayerController>(VictimController)) { Player->OnKilledBy(Killer, Victim); }
+		if (ABWPlayerController* Player = Cast<ABWPlayerController>(VictimController)) { Player->OnKilledBy(Killer, Victim, Options.RespawnDelay); }
 		if (IsStory())
 		{
 			if (Story) { Story->OnDown(VictimController, Killer); }
@@ -864,25 +908,14 @@ void ABWGameMode::ReportDazed(ABWCharacter* Victim, ABWCharacter* By)
 
 void ABWGameMode::ReportBulletPath(ABWCharacter* Shooter, const FVector& From, const FVector& To)
 {
-	if (ABWPlayerController* Player = Cast<ABWPlayerController>(GetWorld()->GetFirstPlayerController()))
-	{
-		if (!Shooter || Shooter->GetController() == Player || !Player->PlayerCameraManager) { return; }
-		const FVector Ear = Player->PlayerCameraManager->GetCameraLocation();
-		const FVector Closest = FMath::ClosestPointOnSegment(Ear, From, To);
-		if (FVector::Dist(Closest, Ear) < 170.f && FVector::Dist(From, Ear) > 500.f)
-		{
-			if (const UBWAssets* Assets = UBWAssets::Get(this)) { Assets->PlayAt(this, Assets->RandomOf(Assets->Whiz), Closest, 0.8f); }
-		}
-	}
+	if (ABWPlayerController* Player = Cast<ABWPlayerController>(GetWorld()->GetFirstPlayerController())) { Player->OnBulletPath(Shooter, From, To); }
 }
 
 void ABWGameMode::FinishMatch()
 {
 	if (Phase == EBWMatchPhase::Finished) { return; }
 	Pending.Reset();
-	if (!IsStory() && !IsRange()) { UBWCareer::Get().AddMatch(Here, GetPlayerResult()); }
-	SaveCareer();
-	GetWorldSettings()->SetTimeDilation(0.25f);
-	if (const UBWAssets* Assets = UBWAssets::Get(this)) { Assets->Play2D(this, Assets->MatchEnd, 0.9f); }
+	for (ABWPlayerController* Player : People()) { Player->OnFinished(ResultFor(Player->GetPlayerState<ABWPlayerState>())); }
+	if (!IsOnline()) { GetWorldSettings()->SetTimeDilation(0.25f); }
 	SetPhase(EBWMatchPhase::Finished, 0.f);
 }

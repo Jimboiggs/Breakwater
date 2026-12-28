@@ -67,6 +67,7 @@ struct FBWHudFeed
 	EBWCause KilledCause = EBWCause::Bullet;
 	EBWCause LastKillCause = EBWCause::Bullet;
 	bool bDead = false;
+	double BackAt = 0.0;			// when you come back, in world time
 	bool bScoreboard = false;
 	bool bMap = false;				// the full-screen map is up
 	int32 MapZoom = 0;				// 0 all of it, then 2x and 4x
@@ -97,13 +98,17 @@ public:
 	virtual void SetupInputComponent() override;
 	virtual void PlayerTick(float DeltaTime) override;
 	virtual bool InputKey(const FInputKeyEventArgs& Params) override;
+	virtual void PreClientTravel(const FString& PendingURL, ETravelType TravelType, bool bIsSeamlessTravel) override;
 
-	// ---- Called by the game mode and the character
-	void OnPhaseChanged(EBWMatchPhase Phase);
+	// ---- Called by the game mode and the character. For somebody playing on another PC, each of these sends itself there.
 	void OnLandedHit(bool bKilled, bool bHeadshot);
 	void OnKillReported(const ABWPlayerState* Killer, const ABWPlayerState* Victim, EBWWeapon Weapon, bool bHeadshot, EBWCause Cause);
-	void OnKilledBy(ABWCharacter* Killer, ABWCharacter* Body);
+	void OnKilledBy(ABWCharacter* Killer, ABWCharacter* Body, float Wait);
+	/** 1 you won, 0 a draw, -1 you lost. */
+	void OnFinished(int32 InResult);
+	void OnCapture();
 	void OnGunfire(ABWCharacter* Source, bool bSuppressed);
+	void OnBulletPath(ABWCharacter* Shooter, const FVector& From, const FVector& To);
 	void OnHurt(const FVector& From);
 	void OnBlast(const FVector& At, float Scale);
 	void Notify(const FString& Line, const FString& Sub, EBWTone Tone);
@@ -124,6 +129,29 @@ public:
 	void NextMission();
 	void OpenPause();
 	bool IsMenuOpen() const { return bMenuOpen; }
+
+	// ---- Playing with friends
+	/** Starts the match picked in the menu with the door open. */
+	void HostMatch();
+	/** Shuts the door, which sends everybody home. */
+	void StopHosting();
+	void JoinMatch();
+	void StopJoining(const FString& Why);
+	/** Out of somebody else's match. */
+	void LeaveMatch();
+	/** Playing in a match on somebody else's PC. */
+	bool IsGuest() const { return !HasAuthority(); }
+	/** With friends, wherever it is running. */
+	bool IsOnline() const { return IsGuest() || GetNetMode() != NM_Standalone; }
+	/** On the host: this is somebody on another PC. */
+	bool IsAway() const { return HasAuthority() && !IsLocalController(); }
+	/** On the host: true once they have told us their name. */
+	bool HasArrived() const { return bArrived; }
+	/** Seconds spent trying to join. */
+	float GetJoinTime() const { return (float)(FPlatformTime::Seconds() - JoinStarted); }
+	int32 GetResult() const { return Result; }
+	/** Seconds until you are back, or 0. */
+	float GetRespawnRemaining() const;
 	bool IsUsingGamepad() const { return bGamepad; }
 
 	ABWPlayerCharacter* GetFighter() const;
@@ -135,6 +163,25 @@ public:
 	static bool IsMapBuilt(int32 Index);
 
 private:
+	void OnPhaseChanged(EBWMatchPhase Phase);
+	/** Takes the match out of our hands without stopping the clock for everybody else. */
+	void LetGoOfEverything();
+	void KeepCareer();
+	void Travel();
+
+	UFUNCTION(Server, Reliable) void ServerArrive(const FString& Name);
+	virtual void ServerArrive_Implementation(const FString& Name);
+	UFUNCTION(Client, Reliable) void ClientLandedHit(bool bKilled, bool bHeadshot);
+	virtual void ClientLandedHit_Implementation(bool bKilled, bool bHeadshot);
+	UFUNCTION(Client, Reliable) void ClientKillReported(const ABWPlayerState* Killer, const ABWPlayerState* Victim, EBWWeapon Weapon, bool bHeadshot, EBWCause Cause);
+	virtual void ClientKillReported_Implementation(const ABWPlayerState* Killer, const ABWPlayerState* Victim, EBWWeapon Weapon, bool bHeadshot, EBWCause Cause);
+	UFUNCTION(Client, Reliable) void ClientKilledBy(ABWCharacter* Killer, ABWCharacter* Body, float Wait);
+	virtual void ClientKilledBy_Implementation(ABWCharacter* Killer, ABWCharacter* Body, float Wait);
+	UFUNCTION(Client, Reliable) void ClientFinished(int32 InResult);
+	virtual void ClientFinished_Implementation(int32 InResult);
+	UFUNCTION(Client, Reliable) void ClientNotice(const FString& Line, const FString& Sub, EBWTone Tone);
+	virtual void ClientNotice_Implementation(const FString& Line, const FString& Sub, EBWTone Tone);
+
 	void BuildInput();
 	void OnMove(const FInputActionValue& Value);
 	void OnLookMouse(const FInputActionValue& Value);
@@ -205,6 +252,13 @@ private:
 	float LastLookTime = -10.f;
 	int32 TravelIn = 0;				// frames left before we open another map, so the loading page gets drawn
 	bool bAutoStart = false;
+	bool bOpenDoor = false;			// the next map we open is for friends too
+	bool bArrived = false;
+	EBWMatchPhase SeenPhase = EBWMatchPhase::Menu;
+	int32 Result = 0;
+	int32 MyStreak = 0;
+	float PlayedFrom = 0.f;
+	double JoinStarted = 0.0;
 
 	FVector2D PadLook = FVector2D::ZeroVector;
 	float PadRamp = 0.f;

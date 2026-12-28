@@ -63,6 +63,23 @@ Pick **Firing range** under Mode. Targets stand at 10, 25, 50, 75 and 100 metres
 
 Change your sensitivity while you shoot: **[** and **]** for the mouse, **-** and **=** for aiming. On a controller, D-pad left and right change it and D-pad down switches between the two. It is saved as you go.
 
+## Playing with friends
+
+One of you hosts on their own PC and the others join it, up to eight people altogether. There are no servers and nothing to sign up for. **Play with friends** in the main menu has both.
+
+**Hosting:** type your name, pick the mode, map and size, then **HOST**. The match starts straight away with bots, and each friend who joins takes a bot's place. The page shows this PC's addresses, and so does the pause menu. The first time, Windows asks about the firewall: tick both boxes and allow it.
+
+**Joining:** type the host's address and press **JOIN**. You can join at any point in a match.
+
+- **In the same house:** use the address marked "same network".
+- **Anywhere else:** everybody installs [Tailscale](https://tailscale.com), which is free for this, and the host shares their PC with the others in it. Then use the address marked Tailscale. (Forwarding UDP port 7777 on the host's router works too, but that opens it to everyone.)
+- **Everybody needs the same version of the game.** The easy way is for one person to run `Optional_MakeExe.bat`, zip up `Packaged\Windows` and send it round. The others don't need Unreal.
+- **To try it alone,** run `3_Play.bat` twice. Host in one, and in the other join `127.0.0.1`.
+
+Free-for-all and team deathmatch work so far. In team deathmatch, **Friends** puts you all on one side or shares you out. When a match ends the host picks what is next and everybody goes along. If the host leaves, the match ends for everyone.
+
+Not between PCs yet: grenades and other equipment, killstreaks, vehicles to drive, domination, gun game and the story. Parked cars still blow up.
+
 ## Career
 
 **Career** in the main menu keeps count of your eliminations in total, on each map and with each gun, along with deaths, headshots, wins and your best streak. The firing range doesn't count. It is saved in `Saved\SaveGames\Career.sav`.
@@ -197,5 +214,7 @@ Turn on "Show frame rate" under Options > Display to see the effect of each.
 - Every parked vehicle was checked for room around it and a way out.
 - Every place in the story was checked the same way: you can get there, and there is room for everyone who turns up.
 - The map pictures, in the menu and on the full-screen map, are renders of the models, not screenshots of the game.
+
+- Playing between PCs: the code that smooths out other players' movement was tested on its own with made-up connections, from the same room to bad Wi-Fi. The rest of it has only been compiled.
 
 It has been built and played on one PC, a laptop with an RTX 3050. I cannot run Unreal myself, so anything added since then has only been checked as above. Nobody has measured frame rates or the quality levels yet. Privolye will be the heaviest map.

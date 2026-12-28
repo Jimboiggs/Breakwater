@@ -1,6 +1,6 @@
 #include "BWHud.h"
 #include "BWDraw.h"
-#include "BWGameMode.h"
+#include "BWGameState.h"
 #include "BWGrenade.h"
 #include "BWPlayerCharacter.h"
 #include "BWPlayerController.h"
@@ -15,6 +15,13 @@
 
 using namespace BWColour;
 
+/** The side you are on. Alone that is always the first; with friends it can be either. */
+static int32 MySide(const ABWPlayerController& Player)
+{
+	const ABWPlayerState* Mine = Player.GetPlayerState<ABWPlayerState>();
+	return Mine && Mine->Team == BWTeam::Away ? BWTeam::Away : BWTeam::Home;
+}
+
 void SBWHud::Construct(const FArguments& InArgs)
 {
 	Owner = InArgs._Owner;
@@ -27,7 +34,7 @@ void SBWHud::Construct(const FArguments& InArgs)
 int32 SBWHud::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
 {
 	const ABWPlayerController* Player = Owner.Get();
-	const ABWGameMode* Mode = Player && Player->GetWorld() ? Player->GetWorld()->GetAuthGameMode<ABWGameMode>() : nullptr;
+	const ABWGameState* Mode = ABWGameState::Get(Player);
 	if (!Mode) { return LayerId; }
 
 	FBWDraw D(AllottedGeometry, OutDrawElements, LayerId);
@@ -69,7 +76,7 @@ int32 SBWHud::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry,
 	if (Mode->GetPhase() == EBWMatchPhase::Countdown && !Mode->IsStory())
 	{
 		D.Text(FBWData::Mode(Mode->GetOptions().Mode).Name, D.Width * 0.5f, 296.f, 54.f, White, 0.5f);
-		D.Text(Mode->IsGunGame() ? FString::Printf(TEXT("A new gun after every elimination. First through all %d wins"), Mode->GetOptions().ScoreLimit) : Mode->IsDomination() ? FString::Printf(TEXT("You are with the Wardens, in olive. Hold A, B and C. First team to %d"), Mode->GetOptions().ScoreLimit) : Mode->IsTeamGame() ? FString::Printf(TEXT("You are with the Wardens, in olive. First team to %d"), Mode->GetOptions().ScoreLimit) : FString::Printf(TEXT("First to %d eliminations"), Mode->GetOptions().ScoreLimit), D.Width * 0.5f, 366.f, 25.f, Dim, 0.5f, false);
+		D.Text(Mode->IsGunGame() ? FString::Printf(TEXT("A new gun after every elimination. First through all %d wins"), Mode->GetOptions().ScoreLimit) : Mode->IsDomination() ? FString::Printf(TEXT("You are with the Wardens, in olive. Hold A, B and C. First team to %d"), Mode->GetOptions().ScoreLimit) : Mode->IsTeamGame() ? FString::Printf(TEXT("You are with the %s. First team to %d"), MySide(*Player) == BWTeam::Home ? TEXT("Wardens, in olive") : TEXT("Raiders, in black"), Mode->GetOptions().ScoreLimit) : FString::Printf(TEXT("First to %d eliminations"), Mode->GetOptions().ScoreLimit), D.Width * 0.5f, 366.f, 25.f, Dim, 0.5f, false);
 		D.Text(FString::FromInt(FMath::CeilToInt(Mode->GetCountdown())), D.Width * 0.5f, 410.f, 92.f, Accent, 0.5f);
 	}
 	if (Player->GetFeed().bMap && (!Fighter || Fighter->GetBlindness() < 0.4f))		// no reading a map with a flash grenade in your eyes
@@ -249,7 +256,7 @@ void SBWHud::PaintAmmo(FBWDraw& D, const ABWPlayerController& Player) const
 		D.Text(Player.IsUsingGamepad() ? TEXT("CLICK THE RIGHT STICK TO HIT") : TEXT("CLICK THE MOUSE WHEEL TO HIT"), Right, 1000.f, 20.f, Dim, 1.f, false);
 		return;
 	}
-	const ABWGameMode* Rules = Player.GetWorld()->GetAuthGameMode<ABWGameMode>();
+	const ABWGameState* Rules = ABWGameState::Get(&Player);
 	if (!Rules->IsRange()) { D.Text(FString::Printf(TEXT("%d"), Fighter->GetReserve()), Right, 962.f, 31.f, Dim, 1.f, false); }		// on the range they never run out
 	D.Text(FString::Printf(TEXT("%d"), Ammo), Right - 74.f, 930.f, 70.f, bLow ? Danger : White, 1.f);
 	D.Text(Spec.DisplayName, Right, 1010.f, 20.f, Dim, 1.f, false);
@@ -271,12 +278,13 @@ void SBWHud::PaintAmmo(FBWDraw& D, const ABWPlayerController& Player) const
 	}
 }
 
-static void PaintTeamScore(FBWDraw& D, const ABWGameMode& Mode)
+static void PaintTeamScore(FBWDraw& D, const ABWGameState& Mode, int32 Us)
 {
+	const int32 Them = Us == BWTeam::Home ? BWTeam::Away : BWTeam::Home;
 	const float X = D.Left + 58.f;
 	const int32 Left = FMath::CeilToInt(Mode.GetTimeRemaining());
-	const int32 Ours = Mode.GetTeamScore(BWTeam::Home);
-	const int32 Theirs = Mode.GetTeamScore(BWTeam::Away);
+	const int32 Ours = Mode.GetTeamScore(Us);
+	const int32 Theirs = Mode.GetTeamScore(Them);
 	const int32 Limit = FMath::Max(1, Mode.GetOptions().ScoreLimit);
 	D.Gradient(X - 58.f, 916.f, 420.f, 122.f, FLinearColor(0.f, 0.f, 0.f, 0.5f), FLinearColor(0.f, 0.f, 0.f, 0.f), true);
 	D.Text(FString::Printf(TEXT("%d:%02d"), Left / 60, Left % 60), X, 922.f, 31.f, Left <= 30 && Mode.IsPlaying() ? Danger : White);
@@ -288,8 +296,8 @@ static void PaintTeamScore(FBWDraw& D, const ABWGameMode& Mode)
 		D.Text(FBWData::TeamName(Team), X + 7.f, Y + 1.f, 18.f, White, 0.f, false);
 		D.Text(FString::FromInt(Score), X + 246.f, Y - 5.f, 30.f, White);
 	};
-	Bar(966.f, BWTeam::Home, Ours, Friendly * 0.6f);
-	Bar(998.f, BWTeam::Away, Theirs, Danger * 0.8f);
+	Bar(966.f, Us, Ours, Friendly * 0.6f);
+	Bar(998.f, Them, Theirs, Danger * 0.8f);
 }
 
 /** The colour of a side, or grey for nobody. */
@@ -315,7 +323,7 @@ static void PointIcon(FBWDraw& D, const ABWPoint& Point, const FVector2D& At, fl
 /** Where A, B and C are, and how it is going at the one you are standing in. */
 void SBWHud::PaintPoints(FBWDraw& D, const ABWPlayerController& Player) const
 {
-	const ABWGameMode* Mode = Player.GetWorld()->GetAuthGameMode<ABWGameMode>();
+	const ABWGameState* Mode = ABWGameState::Get(&Player);
 	const ABWPlayerCharacter* Me = Player.GetFighter();
 	if (!Me || !Player.PlayerCameraManager) { return; }
 	const double Now = Player.GetWorld()->GetRealTimeSeconds();
@@ -356,13 +364,13 @@ void SBWHud::PaintPoints(FBWDraw& D, const ABWPlayerController& Player) const
 
 void SBWHud::PaintScore(FBWDraw& D, const ABWPlayerController& Player) const
 {
-	const ABWGameMode* Mode = Player.GetWorld()->GetAuthGameMode<ABWGameMode>();
+	const ABWGameState* Mode = ABWGameState::Get(&Player);
 	const TArray<ABWPlayerState*> Table = Mode->GetStandings();
 	if (!Table.Num()) { return; }
 	const ABWPlayerState* Mine = Player.GetPlayerState<ABWPlayerState>();
 	if (Mode->IsTeamGame())
 	{
-		PaintTeamScore(D, *Mode);
+		PaintTeamScore(D, *Mode, MySide(Player));
 		float At = D.Left + 58.f + 17.f;
 		for (const ABWPoint* Point : Mode->GetPoints())
 		{
@@ -447,7 +455,7 @@ void SBWHud::PaintRadar(FBWDraw& D, const ABWPlayerController& Player) const
 		}
 		D.Rect(At.X - S * 0.5f, At.Y - S * 0.5f, S, S, Ink);
 	};
-	const ABWGameMode* Rules = Player.GetWorld()->GetAuthGameMode<ABWGameMode>();
+	const ABWGameState* Rules = ABWGameState::Get(&Player);
 	for (const ABWQuad* Quad : Rules->GetQuads())
 	{
 		if (Quad && !Quad->GetDriver()) { Dot(Quad->GetActorLocation(), 8.f, Accent, false); }
@@ -487,7 +495,7 @@ void SBWHud::PaintRadar(FBWDraw& D, const ABWPlayerController& Player) const
 void SBWHud::PaintMap(FBWDraw& D, const ABWPlayerController& Player) const
 {
 	const ABWYard* Yard = ABWYard::Get(&Player);
-	const ABWGameMode* Rules = Player.GetWorld()->GetAuthGameMode<ABWGameMode>();
+	const ABWGameState* Rules = ABWGameState::Get(&Player);
 	if (!Yard || !Rules || !Player.PlayerCameraManager) { return; }
 	const ABWPlayerCharacter* Fighter = Player.GetFighter();
 	const FVector Me = Fighter ? Fighter->GetActorLocation() : Player.PlayerCameraManager->GetCameraLocation();
@@ -727,7 +735,8 @@ void SBWHud::PaintFeed(FBWDraw& D, const ABWPlayerController& Player) const
 		const float Right = D.Right - 58.f;
 		const FLinearColor Mine(Friendly.R, Friendly.G, Friendly.B, Fade);
 		const FLinearColor Other(White.R, White.G, White.B, Fade * 0.9f);
-		auto Ink = [&](bool bMe, int32 Team) { return bMe ? Mine : Team == BWTeam::Home ? FLinearColor(Friendly.R, Friendly.G, Friendly.B, Fade * 0.85f) : Team == BWTeam::Away ? FLinearColor(1.f, 0.36f, 0.28f, Fade * 0.95f) : Other; };
+		const int32 Us = MySide(Player);
+		auto Ink = [&](bool bMe, int32 Team) { return bMe ? Mine : Team == Us ? FLinearColor(Friendly.R, Friendly.G, Friendly.B, Fade * 0.85f) : Team != BWTeam::None ? FLinearColor(1.f, 0.36f, 0.28f, Fade * 0.95f) : Other; };
 		D.Rect(Right - WV - WG - WK - 14.f, Y - 1.f, WV + WG + WK + 24.f, 29.f, FLinearColor(0.f, 0.f, 0.f, (K.bPlayerKiller || K.bPlayerVictim ? 0.62f : 0.34f) * Fade));
 		D.Text(K.Victim, Right, Y, Size, Ink(K.bPlayerVictim, K.VictimTeam), 1.f);
 		D.Text(Gun, Right - WV, Y + 2.f, Size * 0.86f, FLinearColor(Dim.R, Dim.G, Dim.B, Fade), 1.f, false);
@@ -738,7 +747,7 @@ void SBWHud::PaintFeed(FBWDraw& D, const ABWPlayerController& Player) const
 
 void SBWHud::PaintNames(FBWDraw& D, const ABWPlayerController& Player) const
 {
-	const ABWGameMode* Mode = Player.GetWorld()->GetAuthGameMode<ABWGameMode>();
+	const ABWGameState* Mode = ABWGameState::Get(&Player);
 	const ABWPlayerCharacter* Me = Player.GetFighter();
 	if (!Mode->IsTeamGame() || Me->IsScopedIn()) { return; }
 	const FVector Eye = Player.PlayerCameraManager->GetCameraLocation();
@@ -836,9 +845,9 @@ static void GearIcon(FBWDraw& D, EBWGear Kind, const FVector2D& At, float R, con
 void SBWHud::PaintGrenades(FBWDraw& D, const ABWPlayerController& Player) const
 {
 	const ABWPlayerCharacter* Fighter = Player.GetFighter();
-	const ABWGameMode* Mode = Player.GetWorld()->GetAuthGameMode<ABWGameMode>();
+	const ABWGameState* Mode = ABWGameState::Get(&Player);
 	const FVector2D Centre(D.Width * 0.5f, 540.f);
-	if (!Fighter->IsRiding())
+	if (!Fighter->IsRiding() && Mode->GetOptions().bGear)
 	{
 		float X = D.Right - 72.f;
 		for (int32 Slot = 0; Slot < BWSlot::Count; ++Slot)
@@ -918,7 +927,7 @@ void SBWHud::PaintSenses(FBWDraw& D, const ABWPlayerController& Player) const
 	const float Blind = Fighter->GetBlindness();
 	if (Blind > 0.01f) { D.Rect(0.f, 0.f, D.Width, 1080.f, FLinearColor(1.f, 1.f, 0.985f, FMath::Pow(Blind, 0.7f))); }
 	// Inside a cloud of smoke you see smoke.
-	const ABWGameMode* Rules = Player.GetWorld()->GetAuthGameMode<ABWGameMode>();
+	const ABWGameState* Rules = ABWGameState::Get(&Player);
 	const float Smoke = Player.PlayerCameraManager ? Rules->GetSmokeAt(Player.PlayerCameraManager->GetCameraLocation()) : 0.f;
 	if (Smoke > 0.01f) { D.Rect(0.f, 0.f, D.Width, 1080.f, FLinearColor(0.30f, 0.31f, 0.32f, 0.80f * Smoke)); }
 	const float Stun = Fighter->GetStun();
@@ -966,7 +975,7 @@ void SBWHud::PaintRiding(FBWDraw& D, const ABWPlayerController& Player) const
 
 void SBWHud::PaintStory(FBWDraw& D, const ABWPlayerController& Player) const
 {
-	const ABWGameMode* Mode = Player.GetWorld()->GetAuthGameMode<ABWGameMode>();
+	const ABWGameState* Mode = ABWGameState::Get(&Player);
 	const ABWStory* Story = Mode->GetStory();
 	const FBWMission* Mission = Story ? Story->GetMission() : nullptr;
 	if (!Mission) { return; }
@@ -1081,7 +1090,7 @@ void SBWHud::PaintStory(FBWDraw& D, const ABWPlayerController& Player) const
 /** What a run of kills has earned, and how far off the next one is. */
 void SBWHud::PaintRewards(FBWDraw& D, const ABWPlayerController& Player) const
 {
-	const ABWGameMode* Mode = Player.GetWorld()->GetAuthGameMode<ABWGameMode>();
+	const ABWGameState* Mode = ABWGameState::Get(&Player);
 	const ABWPlayerState* State = Player.GetPlayerState<ABWPlayerState>();
 	const ABWPlayerCharacter* Fighter = Player.GetFighter();
 	if (!State || !Fighter) { return; }
@@ -1174,7 +1183,7 @@ void SBWHud::PaintRange(FBWDraw& D, const ABWPlayerController& Player) const
 
 void SBWHud::PaintDeath(FBWDraw& D, const ABWPlayerController& Player) const
 {
-	const ABWGameMode* Mode = Player.GetWorld()->GetAuthGameMode<ABWGameMode>();
+	const ABWGameState* Mode = ABWGameState::Get(&Player);
 	const FBWHudFeed& Feed = Player.GetFeed();
 	D.Gradient(0.f, 760.f, D.Width, 320.f, FLinearColor(0.f, 0.f, 0.f, 0.f), FLinearColor(0.f, 0.f, 0.f, 0.72f), false);
 	const EBWCause Cause = Feed.KilledCause;
@@ -1197,7 +1206,7 @@ void SBWHud::PaintDeath(FBWDraw& D, const ABWPlayerController& Player) const
 	D.Text(Cause == EBWCause::Quad ? TEXT("RUN OVER BY") : Cause == EBWCause::Bullet || Cause == EBWCause::Melee ? TEXT("ELIMINATED BY") : Cause == EBWCause::Fire ? TEXT("BURNED BY") : Cause == EBWCause::Fall ? (Feed.KilledBy.IsEmpty() ? TEXT("") : TEXT("SENT OVER BY")) : TEXT("BLOWN UP BY"), D.Width * 0.5f, 806.f, 22.f, Danger, 0.5f);
 	D.Text(Feed.KilledBy.IsEmpty() ? FString(Nobody) : Feed.KilledBy.ToUpper(), D.Width * 0.5f, 828.f, 50.f, White, 0.5f);
 	if (!Feed.KilledBy.IsEmpty()) { D.Text(FString::Printf(TEXT("%s%s"), How, Feed.bKilledByHead ? TEXT("  /  HEADSHOT") : TEXT("")), D.Width * 0.5f, 890.f, 21.f, Dim, 0.5f, false); }
-	const float Wait = Mode->GetRespawnRemaining(&Player);
+	const float Wait = Player.GetRespawnRemaining();
 	D.Text(FString::Printf(TEXT("Back in %.1f"), Wait), D.Width * 0.5f, 926.f, 25.f, White, 0.5f, false);
 	const float Full = FMath::Max(0.1f, Mode->GetOptions().RespawnDelay);
 	D.Rect(D.Width * 0.5f - 130.f, 966.f, 260.f, 3.f, FLinearColor(1.f, 1.f, 1.f, 0.16f));
@@ -1206,7 +1215,7 @@ void SBWHud::PaintDeath(FBWDraw& D, const ABWPlayerController& Player) const
 
 void SBWHud::PaintStandings(FBWDraw& D, const ABWPlayerController& Player, float X, float Y, float W, float MaxHeight)
 {
-	const ABWGameMode* Mode = Player.GetWorld()->GetAuthGameMode<ABWGameMode>();
+	const ABWGameState* Mode = ABWGameState::Get(&Player);
 	if (!Mode) { return; }
 	const TArray<ABWPlayerState*> All = Mode->GetStandings();
 	const bool bTeams = Mode->IsTeamGame();
@@ -1249,9 +1258,10 @@ void SBWHud::PaintStandings(FBWDraw& D, const ABWPlayerController& Player, float
 		Table(BWTeam::None, White);
 		return;
 	}
-	for (const int32 Team : { BWTeam::Home, BWTeam::Away })
+	const int32 Us = MySide(Player);
+	for (const int32 Team : { Us, Us == BWTeam::Home ? BWTeam::Away : BWTeam::Home })
 	{
-		const FLinearColor Side = Team == BWTeam::Home ? Friendly * 0.7f : Danger;
+		const FLinearColor Side = Team == Us ? Friendly * 0.7f : Danger;
 		D.Text(FBWData::TeamName(Team), X, Y + 2.f, 25.f, FLinearColor(Side.R, Side.G, Side.B, 1.f));
 		D.Text(FString::FromInt(Mode->GetTeamScore(Team)), ColK, Y + 2.f, 25.f, FLinearColor(Side.R, Side.G, Side.B, 1.f), 1.f);
 		Y += 36.f;

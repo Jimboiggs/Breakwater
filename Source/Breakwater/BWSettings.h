@@ -120,6 +120,11 @@ public:
 	UPROPERTY(Config) int32 Mission;				// the one picked in the menu
 	UPROPERTY(Config) int32 MissionsOpen;			// how many can be played so far
 
+	// ---- Playing with friends
+	UPROPERTY(Config) FString PlayerName;
+	UPROPERTY(Config) FString JoinAddress;			// the last one typed
+	UPROPERTY(Config) bool bSplitFriends;			// team games: friends on both sides
+
 	/** The map that was picked before trying the firing range. */
 	int32 MapBefore = 0;
 
