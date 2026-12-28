@@ -37,7 +37,7 @@ These are renders of the game's own maps and models, posed in Blender. **They ar
 ## What's in it
 
 - **Modes:** free for all, team deathmatch, domination and gun game, all against bots, plus a firing range.
-- **With friends:** one of you hosts and up to seven others join, in free for all or team deathmatch. Bots fill the rest. This part is new and barely tested. [How to set it up](Docs/PLAYING.md#playing-with-friends).
+- **With friends:** one of you hosts and up to seven others join, for everything but the story. Bots fill the rest. Most of this is new and hasn't had much play yet. [How to set it up](Docs/PLAYING.md#playing-with-friends).
 - **Story:** *Lantern*, eight missions about a crate that somebody closed a harbour to find.
 - **Guns:** eight, from a pistol to a bolt-action sniper. You carry two.
 - **Equipment:** frag, Semtex, Molotov and mine, then flash, stun, smoke and stim.

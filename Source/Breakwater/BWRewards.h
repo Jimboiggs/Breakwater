@@ -1,7 +1,9 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/NetSerialization.h"
 #include "GameFramework/Actor.h"
+#include "BWTrail.h"
 #include "BWTypes.h"
 #include "BWRewards.generated.h"
 
@@ -17,7 +19,9 @@ class BREAKWATER_API ABWAirstrike : public AActor
 
 public:
 	ABWAirstrike();
+	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	/** Way is level: the direction the jets fly. */
 	void Begin(ABWCharacter* InCaller, const FVector& InTarget, const FVector& InWay);
 
@@ -32,16 +36,32 @@ public:
 	static constexpr float Height = 5200.f;
 
 private:
+	void Prepare();
+	float GetClock() const;
+
 	UPROPERTY(VisibleAnywhere, Category = "Breakwater") TArray<TObjectPtr<UStaticMeshComponent>> Jets;
 	TWeakObjectPtr<ABWCharacter> Caller;
-	FVector Target = FVector::ZeroVector;
-	FVector Way = FVector::ForwardVector;
-	float Clock = 0.f;
+	UPROPERTY(Replicated) FVector Target = FVector::ZeroVector;
+	UPROPERTY(Replicated) FVector Way = FVector::ForwardVector;
+	UPROPERTY(Replicated) float CalledAt = 0.f;		// by the host's clock
 	int32 Dropped = 0;
 	bool bHeard = false;
 };
 
-/** A small drone that finds its own way to somebody and goes off. It can be shot down. */
+/** Where a drone is, for the PCs that only watch it. */
+USTRUCT()
+struct FBWDronePose
+{
+	GENERATED_BODY()
+
+	UPROPERTY() float Time = 0.f;
+	UPROPERTY() FVector_NetQuantize10 At = FVector::ZeroVector;
+	UPROPERTY() FVector_NetQuantize Velocity = FVector::ZeroVector;
+	UPROPERTY() FRotator Turn = FRotator::ZeroRotator;
+	UPROPERTY() bool bDiving = false;
+};
+
+/** A small drone that finds its own way to somebody and goes off. It can be shot down. The host flies it. */
 UCLASS()
 class BREAKWATER_API ABWDrone : public AActor
 {
@@ -52,6 +72,8 @@ public:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	virtual void Tick(float DeltaSeconds) override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	virtual void PreReplication(IRepChangedPropertyTracker& ChangedPropertyTracker) override;
 	void Begin(ABWCharacter* InCaller, float Delay);
 	void Damage(float Amount);
 	ABWCharacter* GetCaller() const { return Caller.Get(); }
@@ -64,10 +86,16 @@ public:
 private:
 	void Choose();
 	void GoOff();
+	/** Moves it. False if that was the end of it. */
+	bool Think(float DeltaSeconds);
+	void Show();
+	UFUNCTION() void OnRep_Pose();
 
 	UPROPERTY(VisibleAnywhere, Category = "Breakwater") TObjectPtr<UStaticMeshComponent> Shell;
 	UPROPERTY() TObjectPtr<UAudioComponent> Buzz;
-	TWeakObjectPtr<ABWCharacter> Caller;
+	UPROPERTY(Replicated) TWeakObjectPtr<ABWCharacter> Caller;
+	UPROPERTY(ReplicatedUsing = OnRep_Pose) FBWDronePose Pose;
+	FBWFollow Follow;
 	TWeakObjectPtr<ABWCharacter> Prey;
 	TArray<FVector> Path;
 	int32 PathIndex = 0;

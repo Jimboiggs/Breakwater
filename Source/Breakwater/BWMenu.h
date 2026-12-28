@@ -90,7 +90,7 @@ private:
 	void KeepScreen(bool bKeep);
 	FIntPoint NearestSize() const;
 	bool IsFront() const { return Page == EBWMenuPage::Main || Page == EBWMenuPage::Match; }
-	float RowHeight() const { return IsFront() ? 38.8f : 46.f; }
+	float RowHeight() const { return IsFront() ? FMath::Min(38.8f, 586.f / FMath::Max(1, Items.Num())) : 46.f; }
 	float ListTop() const { return Page == EBWMenuPage::Results ? 800.f : Page == EBWMenuPage::Career ? 852.f : Page == EBWMenuPage::Options ? 236.f : Page == EBWMenuPage::Graphics ? 206.f : Page == EBWMenuPage::Settings || Page == EBWMenuPage::Display || Page == EBWMenuPage::Online ? 236.f : IsFront() ? 368.f : 380.f; }
 	void PaintControls(FBWDraw& D) const;
 	void PaintCareer(FBWDraw& D) const;

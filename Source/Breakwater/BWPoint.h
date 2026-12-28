@@ -17,7 +17,9 @@ class BREAKWATER_API ABWPoint : public AActor
 public:
 	ABWPoint();
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	virtual void Tick(float DeltaSeconds) override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 	void SetLetter(int32 InLetter) { Letter = InLetter; }
 	int32 GetLetter() const { return Letter; }
@@ -37,13 +39,17 @@ public:
 
 private:
 	void Show();
+	/** Counts who is there and moves the flag. The host does it for everybody. */
+	void Decide(float DeltaSeconds);
+	UFUNCTION() void OnRep_Holder();
 
 	UPROPERTY(VisibleAnywhere, Category = "Breakwater") TObjectPtr<UStaticMeshComponent> Pole;
 	UPROPERTY(VisibleAnywhere, Category = "Breakwater") TObjectPtr<UStaticMeshComponent> Cloth;
-	int32 Letter = 0;
-	int32 Holder = BWTeam::None;
-	int32 Taker = BWTeam::None;
-	float Grip = 0.f;
-	int32 There[2] = {};
-	bool bContested = false;
+	UPROPERTY(Replicated) int32 Letter = 0;
+	UPROPERTY(ReplicatedUsing = OnRep_Holder) int32 Holder = BWTeam::None;
+	UPROPERTY(Replicated) int32 Taker = BWTeam::None;
+	UPROPERTY(Replicated) float Grip = 0.f;
+	UPROPERTY(Replicated) int32 There[2] = {};
+	UPROPERTY(Replicated) bool bContested = false;
+	float Raised = 0.f;			// how far up the flag is drawn, catching up with Grip
 };

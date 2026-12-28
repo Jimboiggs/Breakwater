@@ -96,8 +96,8 @@ void ABWPlayerCharacter::PawnClientRestart()
 {
 	Super::PawnClientRestart();
 	const UBWSettings* Settings = UBWSettings::Get();
-	// Playing in somebody else's match, what we carry is up to this PC. On the host the game mode sees to it.
-	if (!HasAuthority() && Settings && IsAlive()) { EquipWeapon(Settings->Loadout, true); }
+	// In somebody else's match, something to hold until the host says how this life starts: ClientKit, or ClientRearm in a gun game.
+	if (!HasAuthority() && !bKitted && Settings && IsAlive()) { EquipWeapon(Settings->Loadout, true); }
 }
 
 void ABWPlayerCharacter::GetShotView(FVector& OutOrigin, FRotator& OutRotation) const
@@ -303,13 +303,14 @@ void ABWPlayerCharacter::EnterQuad(ABWQuad* InQuad)
 	ChaseDistance = 220.f;
 	AimAlpha = SprintAlpha = SlideAlpha = 0.f;
 	RecoilDebt = 0.f;
+	if (ABWPlayerController* Player = IsMine() ? Cast<ABWPlayerController>(GetController()) : nullptr) { Player->OnMounted(InQuad); }
 }
 
 void ABWPlayerCharacter::LeaveQuad(const FVector& Carry)
 {
 	Super::LeaveQuad(Carry);
 	if (!IsAlive()) { return; }
-	ShowOwnBody(false);
+	ShowOwnBody(IsPuppet());
 	EquipAlpha = 0.f;
 }
 
@@ -324,6 +325,11 @@ void ABWPlayerCharacter::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	if (!IsAlive()) { return; }
 	const bool bPuppet = IsPuppet();
+	const ABWGameState* Match = ABWGameState::Get(this);
+	if (!bPuppet && Match && Match->IsRange() && !IsThrowing() && (GearLeft[BWSlot::Lethal] <= 0 || GearLeft[BWSlot::Tactical] <= 0))
+	{
+		SetGear(Gear[BWSlot::Lethal], Gear[BWSlot::Tactical], true);		// help yourself
+	}
 	if (bPuppet != bSeenByOthers)
 	{
 		bSeenByOthers = bPuppet;

@@ -10,8 +10,12 @@ struct FBWMark
 	FVector Velocity = FVector::ZeroVector;
 	float Yaw = 0.f;
 	float Pitch = 0.f;
+	float Roll = 0.f;			// the last three are for vehicles
+	float Steer = 0.f;
+	float Push = 0.f;
 	uint32 Doing = 0;			// BWDoing bits
 	uint8 Weapon = 0;
+	uint8 Hand = 0;				// what is being thrown
 };
 
 /**
@@ -102,11 +106,12 @@ struct FBWTrail
 		Out.Velocity = A.Velocity + (B.Velocity - A.Velocity) * T;
 		Out.Yaw = A.Yaw + Turn(A.Yaw, B.Yaw) * (float)T;
 		Out.Pitch = A.Pitch + (B.Pitch - A.Pitch) * (float)T;
+		Out.Roll = A.Roll + (B.Roll - A.Roll) * (float)T;
+		Out.Steer = A.Steer + (B.Steer - A.Steer) * (float)T;
+		Out.Push = A.Push + (B.Push - A.Push) * (float)T;
 		return true;
 	}
 
-private:
-	const FBWMark& Newest() const { return Marks[Count - 1]; }
 	/** The short way round from one heading to another, in degrees. */
 	static float Turn(float From, float To)
 	{
@@ -115,6 +120,9 @@ private:
 		while (Way < -180.f) { Way += 360.f; }
 		return Way;
 	}
+
+private:
+	const FBWMark& Newest() const { return Marks[Count - 1]; }
 
 	FBWMark Marks[Room];
 	int32 Count = 0;
@@ -125,4 +133,65 @@ private:
 	double Shown = 0.0;
 	double Last = 0.0;
 	bool bRunning = false;
+};
+
+/** The gap between where something is shown and where it has turned out to be, closed over a moment instead of in one jump. */
+struct FBWSlip
+{
+	FVector Off = FVector::ZeroVector;
+	float Yaw = 0.f;
+
+	void Start(const FVector& InOff, float InYaw)
+	{
+		const bool bFar = InOff.Size() > 700.0;		// it was put somewhere else, so let it jump
+		Off = bFar ? FVector::ZeroVector : InOff;
+		Yaw = bFar ? 0.f : FBWTrail::Turn(0.f, InYaw);
+	}
+	void Ease(float Dt)
+	{
+		const float Keep = FMath::Exp(-6.f * Dt);
+		Off = Off.Size() * Keep < 0.02 ? FVector::ZeroVector : Off * Keep;
+		Yaw = FMath::Abs(Yaw) * Keep < 0.005f ? 0.f : Yaw * Keep;
+	}
+};
+
+/**
+ * A trail for something that can change hands, such as a vehicle. Whoever is driving sends marks by their own clock, so each
+ * change of driver starts a new trail.
+ */
+struct FBWFollow
+{
+	FBWSlip Slip;
+
+	void Add(const FBWMark& New, uint8 InTurn, double Now)
+	{
+		if (InTurn != Turn || Trail.IsEmpty())
+		{
+			Trail = FBWTrail();
+			Turn = InTurn;
+			bJoin = true;
+		}
+		Trail.Add(New, Now);
+	}
+
+	/** We are moving it ourselves, so whatever the last driver sent is out of date. */
+	void Forget()
+	{
+		if (!Trail.IsEmpty()) { Trail = FBWTrail(); }
+	}
+
+	/** Where it is by now. Place and Yaw say where it is being shown. Add Slip to the answer before drawing it. */
+	bool At(double Now, float Dt, const FVector& Place, float Yaw, FBWMark& Out)
+	{
+		if (!Trail.At(Now, Out)) { return false; }
+		if (bJoin) { Slip.Start(Place - Out.Feet, Yaw - Out.Yaw); }
+		else { Slip.Ease(Dt); }
+		bJoin = false;
+		return true;
+	}
+
+private:
+	FBWTrail Trail;
+	uint8 Turn = 0;
+	bool bJoin = false;
 };

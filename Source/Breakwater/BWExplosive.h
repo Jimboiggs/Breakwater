@@ -37,6 +37,8 @@ protected:
 	virtual void OnBlown() {}
 	/** Everything that turns black. */
 	virtual void GetPanels(TArray<UStaticMeshComponent*>& Out) const {}
+	/** For something that was already a wreck when this PC got here, once it has its parts on. */
+	void Blacken() { if (bWrecked) { SetBurnt(true); } }
 
 private:
 	void BlowUp();
@@ -85,8 +87,10 @@ private:
 
 namespace BWBlast
 {
-	/** Only what it looks and sounds like. */
-	BREAKWATER_API void Show(UWorld* World, const FVector& At, float Scale);
+	/** Only what it looks and sounds like, on this PC. */
+	BREAKWATER_API void Show(UWorld* World, EBWBang What, const FVector& At, float Scale);
+	/** The same on everybody's. */
+	BREAKWATER_API void Tell(UWorld* World, EBWBang What, const FVector& At, float Scale, ABWCharacter* Who);
 	/** Hurts everyone and everything in reach that isn't behind cover. Scale 1 is a hand grenade. */
 	BREAKWATER_API void Detonate(UWorld* World, const FVector& At, ABWCharacter* Who, EBWCause Cause, float Scale, const AActor* Source);
 	/** White light. Worst for people who are close and looking at it. */

@@ -1,7 +1,12 @@
 #include "BWGameState.h"
 #include "BWAssets.h"
 #include "BWCharacter.h"
+#include "BWExplosive.h"
 #include "BWGameMode.h"
+#include "BWGrenade.h"
+#include "BWPlayerController.h"
+#include "BWPoint.h"
+#include "BWQuad.h"
 #include "BWRewards.h"
 #include "BWStory.h"
 #include "Engine/World.h"
@@ -25,6 +30,9 @@ void ABWPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 	DOREPLIFETIME(ABWPlayerState, Captures);
 	DOREPLIFETIME(ABWPlayerState, Team);
 	DOREPLIFETIME(ABWPlayerState, bIn);
+	DOREPLIFETIME_CONDITION(ABWPlayerState, Run, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(ABWPlayerState, Held, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(ABWPlayerState, UavUntil, COND_OwnerOnly);
 }
 
 ABWGameState::ABWGameState()
@@ -51,8 +59,15 @@ void ABWGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 void ABWGameState::BeginPlay()
 {
 	Super::BeginPlay();
-	// Joining a match in progress, some of the bodies get here first.
+	// Joining a match in progress, some of what is in it gets here first.
 	for (TActorIterator<ABWCharacter> It(GetWorld()); It; ++It) { AddFighter(*It); }
+	for (TActorIterator<ABWQuad> It(GetWorld()); It; ++It) { Keep(*It, true); }
+	for (TActorIterator<ABWGrenade> It(GetWorld()); It; ++It) { Keep(*It, true); }
+	for (TActorIterator<ABWFire> It(GetWorld()); It; ++It) { Keep(*It, true); }
+	for (TActorIterator<ABWSmoke> It(GetWorld()); It; ++It) { Keep(*It, true); }
+	for (TActorIterator<ABWDrone> It(GetWorld()); It; ++It) { Keep(*It, true); }
+	for (TActorIterator<ABWPoint> It(GetWorld()); It; ++It) { Keep(*It, true); }
+	for (TActorIterator<ABWAirstrike> It(GetWorld()); It; ++It) { Keep(*It); }
 }
 
 void ABWGameState::Publish(EBWMatchPhase InPhase, float InPhaseEnds, const FBWMatchOptions& InOptions, int32 HomeScore, int32 AwayScore)
@@ -109,61 +124,77 @@ TArray<ABWPlayerState*> ABWGameState::GetStandings() const
 	return Out;
 }
 
-const ABWGameMode* ABWGameState::Mode() const
+// ---------------------------------------------------------------- what is loose in the match
+
+template <typename T>
+static void KeepIn(TArray<TObjectPtr<T>>& List, T* Each, bool bHere)
 {
-	return GetWorld()->GetAuthGameMode<ABWGameMode>();
+	if (bHere) { List.AddUnique(Each); }
+	else { List.Remove(Each); }
 }
 
-const TArray<TObjectPtr<ABWQuad>>& ABWGameState::GetQuads() const
-{
-	static const TArray<TObjectPtr<ABWQuad>> None;
-	return Mode() ? Mode()->GetQuads() : None;
-}
+void ABWGameState::Keep(ABWQuad* Each, bool bHere) { KeepIn(Quads, Each, bHere); }
+void ABWGameState::Keep(ABWGrenade* Each, bool bHere) { KeepIn(Grenades, Each, bHere); }
+void ABWGameState::Keep(ABWFire* Each, bool bHere) { KeepIn(Fires, Each, bHere); }
+void ABWGameState::Keep(ABWSmoke* Each, bool bHere) { KeepIn(Smokes, Each, bHere); }
+void ABWGameState::Keep(ABWDrone* Each, bool bHere) { KeepIn(Drones, Each, bHere); }
 
-const TArray<TObjectPtr<ABWGrenade>>& ABWGameState::GetGrenades() const
-{
-	static const TArray<TObjectPtr<ABWGrenade>> None;
-	return Mode() ? Mode()->GetGrenades() : None;
-}
+void ABWGameState::Keep(ABWAirstrike* Each) { Strike = Each; }
 
-const TArray<TObjectPtr<ABWDrone>>& ABWGameState::GetDrones() const
+void ABWGameState::Keep(ABWPoint* Each, bool bHere)
 {
-	static const TArray<TObjectPtr<ABWDrone>> None;
-	return Mode() ? Mode()->GetDrones() : None;
-}
-
-const TArray<TObjectPtr<ABWPoint>>& ABWGameState::GetPoints() const
-{
-	static const TArray<TObjectPtr<ABWPoint>> None;
-	return Mode() ? Mode()->GetPoints() : None;
+	Points.Remove(Each);
+	if (!bHere) { return; }
+	// In order, whichever got here first.
+	int32 Place = 0;
+	while (Points.IsValidIndex(Place) && Points[Place] && Points[Place]->GetLetter() < Each->GetLetter()) { ++Place; }
+	Points.Insert(Each, Place);
 }
 
 ABWStory* ABWGameState::GetStory() const
 {
-	return Mode() ? Mode()->GetStory() : nullptr;
-}
-
-const ABWAirstrike* ABWGameState::GetStrike() const
-{
-	return Mode() ? Mode()->GetStrike() : nullptr;
+	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
+	return Mode ? Mode->GetStory() : nullptr;
 }
 
 int32 ABWGameState::CostOf(EBWReward Reward) const
 {
-	return Mode() ? Mode()->CostOf(Reward) : 0;
+	if (!Options.bRoof) { return FBWData::Reward(Reward).Kills; }
+	// Under a roof the airstrike goes, and the drones take its place.
+	return Reward == EBWReward::Airstrike ? 0 : Reward == EBWReward::Drones ? FBWData::Reward(EBWReward::Airstrike).Kills : FBWData::Reward(Reward).Kills;
 }
 
 float ABWGameState::GetUavTime(const ABWPlayerState* For) const
 {
-	return Mode() ? Mode()->GetUavTime(For) : 0.f;
+	return For ? FMath::Max(0.f, For->UavUntil - (float)GetServerWorldTimeSeconds()) : 0.f;
 }
 
 bool ABWGameState::IsSmokeBetween(const FVector& From, const FVector& To) const
 {
-	return Mode() && Mode()->IsSmokeBetween(From, To);
+	for (const ABWSmoke* Smoke : Smokes)
+	{
+		if (Smoke && Smoke->Blocks(From, To)) { return true; }
+	}
+	return false;
 }
 
 float ABWGameState::GetSmokeAt(const FVector& Eye) const
 {
-	return Mode() ? Mode()->GetSmokeAt(Eye) : 0.f;
+	float Deepest = 0.f;
+	for (const ABWSmoke* Smoke : Smokes) { Deepest = Smoke ? FMath::Max(Deepest, Smoke->Depth(Eye)) : Deepest; }
+	return Deepest;
+}
+
+void ABWGameState::Bang(EBWBang What, const FVector& At, float Scale, ABWCharacter* Who)
+{
+	BWBlast::Show(GetWorld(), What, At, Scale);
+	if (HasAuthority() && GetNetMode() != NM_Standalone) { MulticastBang(What, At, Scale, Who); }
+}
+
+void ABWGameState::MulticastBang_Implementation(EBWBang What, FVector_NetQuantize At, float Scale, ABWCharacter* Who)
+{
+	if (HasAuthority()) { return; }		// seen it
+	BWBlast::Show(GetWorld(), What, At, Scale);
+	ABWPlayerController* Player = Cast<ABWPlayerController>(GetWorld()->GetFirstPlayerController());
+	if (Player && What != EBWBang::Pop && What != EBWBang::Splash) { Player->OnGunfire(Who, false); }
 }

@@ -75,6 +75,27 @@ enum class EBWReward : uint8
 	Count UMETA(Hidden)
 };
 
+/** Something everybody hears or sees at once, wherever it was decided. */
+UENUM()
+enum class EBWBang : uint8
+{
+	Blast,
+	Flash,
+	Stun,
+	Pop,			// a drone shot out of the air
+	Splash
+};
+
+/** The sound that goes with a line of news. */
+UENUM()
+enum class EBWCue : uint8
+{
+	None,
+	Radio,
+	Taken,
+	Lost
+};
+
 /** Things you carry besides guns. */
 UENUM(BlueprintType)
 enum class EBWGear : uint8
@@ -291,6 +312,5 @@ struct BREAKWATER_API FBWMatchOptions
 	UPROPERTY() int32 Mission = 0;				// story only
 	UPROPERTY() bool bRewards = true;			// killstreak rewards
 	UPROPERTY() bool bRoof = false;				// indoors, so no airstrikes
-	UPROPERTY() bool bGear = true;				// grenades and the rest of the equipment
 	UPROPERTY() bool bSplit = false;			// friends on both sides, instead of all on one
 };

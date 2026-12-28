@@ -65,9 +65,9 @@ One of you hosts on their own PC and the others join it, up to eight people alto
 - **Everybody needs the same version of the game.** The easy way is for one person to run `Optional_MakeExe.bat`, zip up `Packaged\Windows` and send it round. The others don't need Unreal.
 - **To try it alone,** run `3_Play.bat` twice. Host in one, and in the other join `127.0.0.1`.
 
-Free-for-all and team deathmatch work so far. In team deathmatch, **Friends** puts you all on one side or shares you out. When a match ends the host picks what is next and everybody goes along. If the host leaves, the match ends for everyone.
+Everything works with friends except the story: free-for-all, team deathmatch, domination, gun game and the firing range, with all the equipment, killstreaks and vehicles. In team deathmatch and domination, **Friends** puts you all on one side or shares you out. On the range you can't hurt each other. When a match ends the host picks what is next and everybody goes along. If the host leaves, the match ends for everyone.
 
-Not between PCs yet: grenades and other equipment, killstreaks, vehicles to drive, domination, gun game and the story. Parked cars still blow up.
+Your own PC decides what your shots and your vehicle hit, so they land where you saw them land. The host decides what grenades, bombs, drones and fire do.
 
 ## Modes
 

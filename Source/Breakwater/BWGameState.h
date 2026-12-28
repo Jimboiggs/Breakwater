@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/NetSerialization.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerState.h"
 #include "BWTypes.h"
@@ -9,10 +10,12 @@
 class ABWAirstrike;
 class ABWCharacter;
 class ABWDrone;
+class ABWFire;
 class ABWGameMode;
 class ABWGrenade;
 class ABWPoint;
 class ABWQuad;
+class ABWSmoke;
 class ABWStory;
 
 /** One name on the scoreboard, bots included. Everybody's PC has a copy. */
@@ -34,16 +37,21 @@ public:
 	UPROPERTY(Replicated) int32 Team = BWTeam::None;
 	UPROPERTY(Replicated) bool bIn = false;				// taking part, so on the scoreboard
 
+	// Only the host and whoever it is about get these.
+	UPROPERTY(Replicated) int32 Run = 0;				// kills towards the next reward
+	UPROPERTY(Replicated) int32 Held[3] = {};			// rewards earned and not used yet
+	UPROPERTY(Replicated) float UavUntil = 0.f;			// when the UAV working for them goes home, by the host's clock
+	static_assert((int32)EBWReward::Count == 3, "one place in Held for each reward");
+
 	// Only the host needs these.
 	int32 Streak = 0;
-	int32 Run = 0;				// kills towards the next reward
-	int32 Held[(int32)EBWReward::Count] = {};		// rewards earned and not used yet
 	EBWWeapon Weapon = EBWWeapon::Carbine;
 
 	void ResetMatch()
 	{
 		Kills = Deaths = Headshots = Streak = BestStreak = Rung = Captures = Run = 0;
 		for (int32& Number : Held) { Number = 0; }
+		UavUntil = 0.f;
 	}
 };
 
@@ -91,26 +99,56 @@ public:
 	void AddFighter(ABWCharacter* Who) { Fighters.AddUnique(Who); }
 	void DropFighter(ABWCharacter* Who) { Fighters.Remove(Who); }
 
-	// ---- Things that only exist on the host for now. Everywhere else the answer is that there aren't any.
-	const TArray<TObjectPtr<ABWQuad>>& GetQuads() const;
-	const TArray<TObjectPtr<ABWGrenade>>& GetGrenades() const;
-	const TArray<TObjectPtr<ABWDrone>>& GetDrones() const;
-	const TArray<TObjectPtr<ABWPoint>>& GetPoints() const;
+	// ---- Everything loose in the match. Each of these signs itself in and out, on every PC.
+	const TArray<TObjectPtr<ABWQuad>>& GetQuads() const { return Quads; }
+	/** Every grenade that has left a hand and not gone off yet. */
+	const TArray<TObjectPtr<ABWGrenade>>& GetGrenades() const { return Grenades; }
+	/** Patches of burning petrol. */
+	const TArray<TObjectPtr<ABWFire>>& GetFires() const { return Fires; }
+	const TArray<TObjectPtr<ABWSmoke>>& GetSmokes() const { return Smokes; }
+	const TArray<TObjectPtr<ABWDrone>>& GetDrones() const { return Drones; }
+	/** A, B and C, in a game of domination. */
+	const TArray<TObjectPtr<ABWPoint>>& GetPoints() const { return Points; }
+	/** An airstrike on its way, if there is one. */
+	const ABWAirstrike* GetStrike() const { return Strike.Get(); }
+	void Keep(ABWQuad* Each, bool bHere);
+	void Keep(ABWGrenade* Each, bool bHere);
+	void Keep(ABWFire* Each, bool bHere);
+	void Keep(ABWSmoke* Each, bool bHere);
+	void Keep(ABWDrone* Each, bool bHere);
+	void Keep(ABWPoint* Each, bool bHere);
+	void Keep(ABWAirstrike* Each);
+
+	/** The mission being played, if any. Only ever on your own. */
 	ABWStory* GetStory() const;
-	const ABWAirstrike* GetStrike() const;
+	/** Kills in one life that earn it here, or 0 if this map doesn't have it. */
 	int32 CostOf(EBWReward Reward) const;
+	/** Seconds left of a UAV that works for this person, or 0. Only known for yourself, except on the host. */
 	float GetUavTime(const ABWPlayerState* For) const;
+	/** Is there enough smoke between these two places to hide one from the other? */
 	bool IsSmokeBetween(const FVector& From, const FVector& To) const;
+	/** 0 to 1: how deep in smoke this place is. */
 	float GetSmokeAt(const FVector& Eye) const;
 
+	/** Something seen and heard on every PC. Call it on the host. Who is whoever caused it, for the radar. */
+	void Bang(EBWBang What, const FVector& At, float Scale, ABWCharacter* Who);
+
 private:
-	const ABWGameMode* Mode() const;
+	UFUNCTION(NetMulticast, Reliable) void MulticastBang(EBWBang What, FVector_NetQuantize At, float Scale, ABWCharacter* Who);
+	virtual void MulticastBang_Implementation(EBWBang What, FVector_NetQuantize At, float Scale, ABWCharacter* Who);
 
 	UPROPERTY(Replicated) EBWMatchPhase Phase = EBWMatchPhase::Menu;
 	UPROPERTY(Replicated) float PhaseEnds = 0.f;		// by the host's clock
 	UPROPERTY(Replicated) FBWMatchOptions Options;
 	UPROPERTY(Replicated) int32 Scores[2] = {};
 	UPROPERTY() TArray<TObjectPtr<ABWCharacter>> Fighters;
+	UPROPERTY() TArray<TObjectPtr<ABWQuad>> Quads;
+	UPROPERTY() TArray<TObjectPtr<ABWGrenade>> Grenades;
+	UPROPERTY() TArray<TObjectPtr<ABWFire>> Fires;
+	UPROPERTY() TArray<TObjectPtr<ABWSmoke>> Smokes;
+	UPROPERTY() TArray<TObjectPtr<ABWDrone>> Drones;
+	UPROPERTY() TArray<TObjectPtr<ABWPoint>> Points;
+	TWeakObjectPtr<ABWAirstrike> Strike;
 
 	EBWMatchPhase Heard = EBWMatchPhase::Menu;			// the last phase there was a sound for
 	int32 LastBeep = 0;

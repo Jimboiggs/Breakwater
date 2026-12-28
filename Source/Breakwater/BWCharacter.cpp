@@ -4,9 +4,11 @@
 #include "BWGameMode.h"
 #include "BWGrenade.h"
 #include "BWMovement.h"
+#include "BWPlayerCharacter.h"
 #include "BWPlayerController.h"
 #include "BWQuad.h"
 #include "BWRewards.h"
+#include "BWSettings.h"
 #include "BWSoldierAnim.h"
 #include "BWTarget.h"
 #include "Breakwater.h"
@@ -133,6 +135,7 @@ void ABWCharacter::BeginPlay()
 
 void ABWCharacter::EndPlay(const EEndPlayReason::Type Reason)
 {
+	if (Quad && Reason == EEndPlayReason::Destroyed) { Quad->Dismount(); }		// left the match at the wheel
 	if (ABWGameState* Match = ABWGameState::Get(this)) { Match->DropFighter(this); }
 	if (ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>()) { Mode->ForgetBody(this); }
 	Super::EndPlay(Reason);
@@ -188,9 +191,10 @@ void ABWCharacter::Tick(float DeltaSeconds)
 	if (IsPuppet())
 	{
 		FollowTrail();
+		MimeThrow();
 		CueReload();
 		UpdateAction();
-		UpdateFootsteps(DeltaSeconds);
+		if (!IsRiding()) { UpdateFootsteps(DeltaSeconds); }
 	}
 	else if (!IsRiding())
 	{
@@ -228,6 +232,7 @@ void ABWCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 	// Our pose covers these two, and they would arrive at a different moment.
 	DISABLE_REPLICATED_PRIVATE_PROPERTY(ACharacter, bIsCrouched);
 	DISABLE_REPLICATED_PRIVATE_PROPERTY(ACharacter, ReplicatedMovementMode);
+	DISABLE_REPLICATED_PRIVATE_PROPERTY(AActor, AttachmentReplication);		// and vehicles say for themselves who is in them
 }
 
 bool ABWCharacter::IsPuppet() const
@@ -267,6 +272,11 @@ FBWPose ABWCharacter::MakePose() const
 	if (IsMeleeing()) { Doing |= BWDoing::Melee; }
 	if (bReloading) { Doing |= bReloadWasEmpty ? BWDoing::Reload | BWDoing::ReloadEmpty : BWDoing::Reload; }
 	if (!IsClimbing() && Move->IsFalling()) { Doing |= BWDoing::Air; }
+	if (IsThrowing())
+	{
+		New.Hand = GetGearInHand();
+		Doing |= FBWData::Gear(New.Hand).Style == EBWGearStyle::Self ? BWDoing::Jab : TossStart < 0.f ? BWDoing::Hold : BWDoing::Toss;
+	}
 	New.Doing = (uint16)Doing;
 	return New;
 }
@@ -277,6 +287,7 @@ void ABWCharacter::SendPose()
 	if (IsPuppet() || !IsMine() || Now < NextPose) { return; }
 	NextPose = FMath::Max(NextPose + 1.f / PosesPerSecond, Now);
 	ServerPose(MakePose());
+	if (Quad && Quad->GetDriver() == this) { ServerRide(Quad, Quad->MakePose()); }
 }
 
 void ABWCharacter::ServerPose_Implementation(const FBWPose& New)
@@ -300,6 +311,7 @@ void ABWCharacter::TakePose(const FBWPose& New)
 	Mark.Pitch = (float)FRotator::NormalizeAxis(FRotator::DecompressAxisFromShort(New.Pitch));
 	Mark.Doing = New.Doing;
 	Mark.Weapon = (uint8)New.Weapon;
+	Mark.Hand = (uint8)New.Hand;
 	Trail.Add(Mark, GetWorld()->GetTimeSeconds());
 }
 
@@ -318,8 +330,11 @@ void ABWCharacter::FollowTrail()
 		if (bLow) { Move->Crouch(true); }
 		else { Move->UnCrouch(true); }
 	}
-	SetActorLocationAndRotation(Now.Feet + FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight()), FRotator(0.f, Now.Yaw, 0.f));
-	Move->Velocity = Now.Velocity;
+	if (!IsRiding())		// the vehicle carries them if they are
+	{
+		SetActorLocationAndRotation(Now.Feet + FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight()), FRotator(0.f, Now.Yaw, 0.f));
+		Move->Velocity = Now.Velocity;
+	}
 	ShownPitch = Now.Pitch;
 	if (HasAuthority() && GetController()) { GetController()->SetControlRotation(FRotator(Now.Pitch, Now.Yaw, 0.f)); }
 
@@ -358,6 +373,25 @@ void ABWCharacter::FollowTrail()
 		bReloading = false;
 		if (UBWSoldierAnim* Anim = GetSoldierAnim()) { Anim->StopReload(); }
 	}
+	if (Began(BWDoing::Hold) || Began(BWDoing::Jab) || (Began(BWDoing::Toss) && !IsThrowing()))
+	{
+		const EBWGear InHand = (EBWGear)FMath::Min<int32>(Now.Hand, (int32)EBWGear::Count - 1);
+		HandSlot = FBWData::Gear(InHand).Slot;
+		Gear[HandSlot] = InHand;
+		ThrowStart = Clock();
+		TossStart = -1.f;
+		ThrowPhase = 0.f;
+		bThrown = false;
+		DressHand();
+		HandGrenade->SetVisibility(true);
+		if (Assets && FBWData::Gear(InHand).Style == EBWGearStyle::Timed) { Assets->PlayAt(this, Assets->GrenadePin, GetEyeLocation(), 0.45f); }
+	}
+	if (Began(BWDoing::Toss))
+	{
+		TossStart = Clock();
+		if (Assets) { Assets->PlayAt(this, Assets->GrenadeThrow, GetEyeLocation(), 0.5f); }
+	}
+	else if (Ended(BWDoing::Hand)) { EndThrow(); }
 	Shown = Now.Doing;
 }
 
@@ -386,15 +420,78 @@ void ABWCharacter::ServerStrike_Implementation(ABWCharacter* Victim, float Damag
 	Victim->ReceiveHit(FMath::Clamp(Damage, 0.f, 400.f), Zone, this, Hit, Direction, Cause);
 }
 
-void ABWCharacter::Scorch(ABWExplosive* Tank, float Amount)
+void ABWCharacter::Scorch(AActor* Thing, float Amount)
 {
-	if (HasAuthority()) { Tank->Damage(Amount, this); }
-	else { ServerScorch(Tank, Amount); }
+	if (HasAuthority()) { Burn(Thing, Amount); }
+	else { ServerScorch(Thing, Amount); }
 }
 
-void ABWCharacter::ServerScorch_Implementation(ABWExplosive* Tank, float Amount)
+void ABWCharacter::ServerScorch_Implementation(AActor* Thing, float Amount)
 {
-	if (bAlive && Tank) { Tank->Damage(FMath::Clamp(Amount, 0.f, 400.f), this); }
+	if (bAlive && Thing) { Burn(Thing, FMath::Clamp(Amount, 0.f, 400.f)); }
+}
+
+void ABWCharacter::Burn(AActor* Thing, float Amount)
+{
+	if (ABWExplosive* Tank = Cast<ABWExplosive>(Thing)) { Tank->Damage(Amount, this); }
+	else if (ABWDrone* Drone = Cast<ABWDrone>(Thing)) { Drone->Damage(Amount); }
+	else if (ABWGrenade* Device = Cast<ABWGrenade>(Thing)) { Device->SetOff(this, 0.02f); }
+}
+
+void ABWCharacter::ServerPlate_Implementation(ABWTarget* Plate, float Damage)
+{
+	if (Plate) { Plate->Take(FMath::Clamp(Damage, 0.f, 400.f), this); }
+}
+
+void ABWCharacter::BeKnocked(const FVector& Velocity)
+{
+	if (!bAlive) { return; }
+	if (IsPuppet()) { ClientKnocked(Velocity); }
+	else if (!IsRiding()) { LaunchCharacter(Velocity, true, true); }
+}
+
+void ABWCharacter::ClientKnocked_Implementation(FVector_NetQuantize Velocity)
+{
+	if (bAlive && !IsRiding()) { LaunchCharacter(Velocity, true, true); }
+}
+
+void ABWCharacter::ServerKnock_Implementation(ABWCharacter* Victim, FVector_NetQuantize Velocity)
+{
+	if (Victim) { Victim->BeKnocked(Velocity.GetClampedToMaxSize(4000.0)); }
+}
+
+void ABWCharacter::TellStuck(ABWCharacter* By)
+{
+	if (IsPuppet()) { ClientStuck(); }
+	else { OnStuck(By); }
+}
+
+void ABWCharacter::ClientStuck_Implementation() { OnStuck(nullptr); }
+void ABWCharacter::ServerMount_Implementation(ABWQuad* Which) { if (Which) { Which->AskedToMount(this); } }
+void ABWCharacter::ServerDismount_Implementation(ABWQuad* Which, const FBWRidePose& Last) { if (Which) { Which->Left(this, Last); } }
+void ABWCharacter::ServerRide_Implementation(ABWQuad* Which, const FBWRidePose& New) { if (Which) { Which->Moved(this, New); } }
+
+void ABWCharacter::ClientRearm_Implementation(EBWWeapon InWeapon, bool bInBare, bool bInstant)
+{
+	// Only a gun game does this, and there is nothing in your pockets there.
+	bKitted = true;
+	EmptyPockets();
+	if (bAlive) { Rearm(InWeapon, bInBare, bInstant); }
+}
+
+void ABWCharacter::Kit(EBWGear Lethal, EBWGear Tactical)
+{
+	if (IsPuppet()) { ClientKit(); }		// their own PC knows what they picked
+	else { SetGear(Lethal, Tactical, true); }
+}
+
+void ABWCharacter::ClientKit_Implementation()
+{
+	const UBWSettings* Settings = UBWSettings::Get();
+	bKitted = true;
+	if (!Settings || !bAlive) { return; }
+	EquipWeapon(Settings->Loadout, true);
+	SetGear(Settings->Lethal, Settings->Tactical, true);
 }
 
 void ABWCharacter::ClientHurt_Implementation(float Damage, FVector_NetQuantize From)
@@ -414,6 +511,10 @@ void ABWCharacter::OnRep_Death()
 {
 	if (!Death.bDead || !bAlive) { return; }
 	bAlive = false;
+	// Whoever was driving heard it happen.
+	const ABWPlayerController* Player = Cast<ABWPlayerController>(GetWorld()->GetFirstPlayerController());
+	const bool bDriving = Player && Player->GetFighter() && Player->GetFighter()->IsRiding();
+	if (Death.Cause == EBWCause::Quad && Assets && !bDriving) { Assets->PlayAt(this, Assets->QuadHit, GetActorLocation(), 1.f, 0.9f); }
 	Collapse(Death.Bone, Death.Way, Death.Cause);
 	OnDied(nullptr);
 }
@@ -500,7 +601,7 @@ void ABWCharacter::LeaveQuad(const FVector& Carry)
 	if (!bAlive) { return; }
 	bUseControllerRotationYaw = true;
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
-	GetCharacterMovement()->SetMovementMode(MOVE_Falling);
+	GetCharacterMovement()->SetMovementMode(IsPuppet() ? MOVE_Walking : MOVE_Falling);
 	GetCharacterMovement()->Velocity = Carry * 0.55f;
 	EquipEndTime = GetWorld()->GetTimeSeconds() + EquipTime;		// the gun comes back off your shoulder
 }
@@ -815,6 +916,11 @@ void ABWCharacter::EquipWeapon(EBWWeapon InWeapon, bool bInstant)
 void ABWCharacter::Rearm(EBWWeapon InWeapon, bool bInBare, bool bInstant)
 {
 	bBare = bInBare;
+	if (HasAuthority() && IsPuppet())
+	{
+		ClientRearm(InWeapon, bInBare, bInstant);		// it is their hands that have to change
+		return;
+	}
 	Ammo[(int32)InWeapon] = bBare ? 0 : FBWData::Weapon(InWeapon).MagazineSize;
 	Reserve[(int32)InWeapon] = bBare ? 0 : FBWData::Weapon(InWeapon).ReserveAmmo;
 	EquipWeapon(InWeapon, bInstant);
@@ -1021,14 +1127,17 @@ void ABWCharacter::FireShot()
 		else
 		{
 			const EBWSurface Surface = SurfaceOf(Hit);
-			if (ABWGrenade* Device = Cast<ABWGrenade>(Hit.GetActor())) { Device->SetOff(this, 0.02f); }
-			if (ABWDrone* Drone = Cast<ABWDrone>(Hit.GetActor())) { Drone->Damage(Spec.DamageAt(FVector::Dist(Origin, Hit.ImpactPoint))); }
+			if (ABWGrenade* Device = Cast<ABWGrenade>(Hit.GetActor()); Device && !Device->IsGhost()) { Scorch(Device, 1.f); }
+			if (ABWDrone* Drone = Cast<ABWDrone>(Hit.GetActor())) { Scorch(Drone, Spec.DamageAt(FVector::Dist(Origin, Hit.ImpactPoint))); }
 			if (ABWTarget* Plate = Cast<ABWTarget>(Hit.GetActor()))
 			{
 				bool bHead = false;
 				bool bDown = false;
 				const float Range = (float)FVector::Dist(Origin, Hit.ImpactPoint);
-				PlateDamage += Plate->Hit(Spec.DamageAt(Range), Spec.HeadMultiplier, Hit.ImpactPoint, bHead, bDown);
+				const float Did = Plate->Hit(Spec.DamageAt(Range), Spec.HeadMultiplier, Hit.ImpactPoint, bHead, bDown);
+				PlateDamage += Did;
+				if (HasAuthority()) { Plate->Take(Did, this); }
+				else { ServerPlate(Plate, Did); }
 				OnPlateHit(PlateDamage, Range, bHead, bDown);
 			}
 			if (ABWExplosive* Tank = Cast<ABWExplosive>(Hit.GetActor())) { Scorch(Tank, Spec.DamageAt(FVector::Dist(Origin, Hit.ImpactPoint)) * 0.75f); }
@@ -1201,7 +1310,47 @@ void ABWCharacter::UseStim()
 	--GearLeft[HandSlot];
 	StimUntil = Clock() + 5.f;
 	if (Assets) { Assets->PlayAt(this, Assets->Stim, GetEyeLocation(), IsMine() ? 0.9f : 0.5f); }
+	if (!HasAuthority()) { ServerStim(); }
 	OnStimmed();
+}
+
+void ABWCharacter::ServerStim_Implementation()
+{
+	StimUntil = Clock() + 5.f;
+}
+
+float ABWCharacter::FindThrowPhase() const
+{
+	const float Now = Clock();
+	if (FBWData::Gear(GetGearInHand()).Style == EBWGearStyle::Self)
+	{
+		// Up, a push, and away again.
+		const float T = (Now - ThrowStart) / JabTime;
+		const float Up = FMath::SmoothStep(0.f, 0.42f, T) * (1.f - FMath::SmoothStep(0.68f, 1.f, T));
+		const float Push = FMath::Exp(-FMath::Square((T - 0.5f) / 0.07f)) * 0.12f;
+		return FMath::Clamp(HoldPhase * (Up - Push), 0.f, HoldPhase);
+	}
+	if (TossStart < 0.f) { return HoldPhase * FMath::Clamp((Now - ThrowStart) / PinTime, 0.f, 1.f); }
+	return HoldPhase + (1.f - HoldPhase) * (Now - TossStart) / TossTime;
+}
+
+void ABWCharacter::MimeThrow()
+{
+	if (!IsThrowing()) { return; }
+	ThrowPhase = FMath::Min(FindThrowPhase(), 1.f);
+	if (FBWData::Gear(GetGearInHand()).Style == EBWGearStyle::Self)
+	{
+		if (!bThrown && Clock() - ThrowStart >= JabTime * 0.5f)
+		{
+			bThrown = true;
+			if (Assets) { Assets->PlayAt(this, Assets->Stim, GetEyeLocation(), 0.5f); }
+		}
+	}
+	else if (TossStart >= 0.f && ThrowPhase >= TossPhase)
+	{
+		bThrown = true;
+		HandGrenade->SetVisibility(false);
+	}
 }
 
 void ABWCharacter::UpdateThrow()
@@ -1211,18 +1360,15 @@ void ABWCharacter::UpdateThrow()
 	const FBWGearSpec& Spec = FBWData::Gear(GetGearInHand());
 	if (Spec.Style == EBWGearStyle::Self)
 	{
-		// Up, a push, and away again.
 		const float T = (Now - ThrowStart) / JabTime;
 		if (!bThrown && T >= 0.5f) { UseStim(); }
-		const float Up = FMath::SmoothStep(0.f, 0.42f, T) * (1.f - FMath::SmoothStep(0.68f, 1.f, T));
-		const float Push = FMath::Exp(-FMath::Square((T - 0.5f) / 0.07f)) * 0.12f;
-		ThrowPhase = FMath::Clamp(HoldPhase * (Up - Push), 0.f, HoldPhase);
+		ThrowPhase = FindThrowPhase();
 		if (T >= 1.f) { EndThrow(); }
 		return;
 	}
 	if (TossStart < 0.f)
 	{
-		ThrowPhase = HoldPhase * FMath::Clamp((Now - ThrowStart) / PinTime, 0.f, 1.f);
+		ThrowPhase = FindThrowPhase();
 		if (!bGrenadeHeld && Now - ThrowStart >= PinTime)
 		{
 			TossStart = Now;
@@ -1237,7 +1383,7 @@ void ABWCharacter::UpdateThrow()
 	}
 	if (TossStart >= 0.f)
 	{
-		ThrowPhase = HoldPhase + (1.f - HoldPhase) * (Now - TossStart) / TossTime;
+		ThrowPhase = FindThrowPhase();
 		if (!bThrown && ThrowPhase >= TossPhase) { LetGo(); }
 		if (ThrowPhase >= 1.f) { EndThrow(); }
 	}
@@ -1266,14 +1412,29 @@ void ABWCharacter::LetGo()
 	FHitResult Hit;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(BWThrow), false, this);
 	const bool bBlocked = GetWorld()->SweepSingleByObjectType(Hit, Eye, Wanted, FQuat::Identity, FCollisionObjectQueryParams(ECC_TO_BITFIELD(ECC_WorldStatic) | ECC_TO_BITFIELD(ECC_WorldDynamic)), FCollisionShape::MakeSphere(ABWGrenade::Radius + 1.f), Params);
-	if (ABWGrenade* Live = GetWorld()->SpawnActor<ABWGrenade>(bBlocked ? Hit.Location : Wanted, View)) { Live->Launch(this, Kind, Velocity, Spec.Fuse - Cooked); }
+	const FVector From = bBlocked ? FVector(Hit.Location) : Wanted;
+	// Numbered from 1. One that the host drops for a guest who has been shot is number 0, because they never let go of it themselves.
+	if (!IsPuppet()) { Throws = Throws == 255 ? 1 : Throws + 1; }
+	const uint8 Token = IsPuppet() ? 0 : Throws;
+	if (ABWGrenade* Live = GetWorld()->SpawnActor<ABWGrenade>(From, View)) { Live->Launch(this, Kind, Velocity, Spec.Fuse - Cooked, Token); }
+	if (!HasAuthority()) { ServerThrow(Kind, From, View, Velocity, Spec.Fuse - Cooked, Token); }		// ours is only for show
+}
+
+void ABWCharacter::ServerThrow_Implementation(EBWGear Kind, FVector_NetQuantize10 From, FRotator Turn, FVector_NetQuantize Velocity, float Fuse, uint8 Token)
+{
+	// Dead by the time we hear of it? It still counts, unless it has already dropped at their feet.
+	if (Kind >= EBWGear::Count || (!bAlive && bThrown)) { return; }
+	bThrown = true;
+	HandGrenade->SetVisibility(false);
+	const FBWGearSpec& Spec = FBWData::Gear(Kind);
+	if (ABWGrenade* Live = GetWorld()->SpawnActor<ABWGrenade>(From, Turn)) { Live->Launch(this, Kind, Velocity.GetClampedToMaxSize(Spec.ThrowSpeed * 2.0), FMath::Clamp(Fuse, 0.02f, Spec.Fuse), Token); }
 }
 
 void ABWCharacter::EndThrow()
 {
 	if (!IsThrowing()) { return; }
 	// Shot with the pin already out: it drops at your feet, still burning.
-	if (!bAlive && !bThrown && FBWData::Gear(GetGearInHand()).bCook && Clock() - ThrowStart > PinTime)
+	if (HasAuthority() && !bAlive && !bThrown && FBWData::Gear(GetGearInHand()).bCook && Clock() - ThrowStart > PinTime)
 	{
 		TossStart = -1.f;
 		PlannedThrow = FVector(0.f, 0.f, 60.f);
@@ -1294,7 +1455,8 @@ void ABWCharacter::Blind(float Seconds, ABWCharacter* By)
 	if (!bAlive || Now + Seconds < BlindUntil) { return; }
 	BlindFrom = Now;
 	BlindUntil = Now + Seconds;
-	OnBlinded(Seconds);
+	if (HasAuthority() && IsPuppet()) { ClientDaze(false, Seconds); }
+	else { OnBlinded(Seconds); }
 	if (ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>()) { Mode->ReportDazed(this, By); }
 }
 
@@ -1304,8 +1466,15 @@ void ABWCharacter::Stun(float Seconds, ABWCharacter* By)
 	if (!bAlive || Now + Seconds < StunUntil) { return; }
 	StunFrom = Now;
 	StunUntil = Now + Seconds;
-	OnStunned(Seconds);
+	if (HasAuthority() && IsPuppet()) { ClientDaze(true, Seconds); }
+	else { OnStunned(Seconds); }
 	if (ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>()) { Mode->ReportDazed(this, By); }
+}
+
+void ABWCharacter::ClientDaze_Implementation(bool bStun, float Seconds)
+{
+	if (bStun) { Stun(Seconds, nullptr); }
+	else { Blind(Seconds, nullptr); }
 }
 
 float ABWCharacter::GetBlindness() const

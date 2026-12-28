@@ -12,8 +12,8 @@ struct BREAKWATER_API FBWOnline
 	/** Starts listening for lost connections. Safe to call as often as you like. */
 	static void Watch();
 
-	/** The modes that work between PCs so far. */
-	static bool CanPlay(EBWMode Mode) { return Mode == EBWMode::FreeForAll || Mode == EBWMode::TeamDeathmatch; }
+	/** The modes that work between PCs: all of them except the story, which is for one. */
+	static bool CanPlay(EBWMode Mode) { return Mode != EBWMode::Story; }
 
 	static FString MyName();
 	/** Something short enough for the scoreboard, whatever was typed or sent. */

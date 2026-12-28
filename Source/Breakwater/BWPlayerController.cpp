@@ -431,9 +431,13 @@ void ABWPlayerController::OnInteract()
 	else if (ABWQuad* Near = QuadInReach.Get())
 	{
 		Near->Mount(Fighter);
-		SetControlRotation(FRotator(-13.f, Near->GetActorRotation().Yaw, 0.f));
-		LastLookTime = -10.f;
 	}
+}
+
+void ABWPlayerController::OnMounted(ABWQuad* Quad)
+{
+	SetControlRotation(FRotator(-13.f, Quad->GetActorRotation().Yaw, 0.f));
+	LastLookTime = -10.f;
 }
 
 void ABWPlayerController::DriveQuad(float DeltaTime)
@@ -593,7 +597,7 @@ bool ABWPlayerController::IsPlayingRange() const
 
 void ABWPlayerController::OnReward(int32 Which)
 {
-	ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();		// the host's, because this changes things
+	const ABWGameState* Mode = ABWGameState::Get(this);
 	const ABWPlayerState* State = GetPlayerState<ABWPlayerState>();
 	const ABWPlayerCharacter* Fighter = GetFighter();
 	if (IsPlayingRange() && bGamepad)
@@ -613,7 +617,7 @@ void ABWPlayerController::OnReward(int32 Which)
 	if (State->Held[Which] <= 0) { return; }
 	if (Reward != EBWReward::Airstrike)
 	{
-		Mode->CallReward(this, Reward, Fighter->GetActorLocation());
+		CallReward(Reward, Fighter->GetActorLocation());
 		return;
 	}
 	if (Mode->GetStrike())
@@ -659,9 +663,18 @@ void ABWPlayerController::StopPointing(bool bCall)
 		if (Assets) { Assets->Play2D(this, Assets->MenuMove, 0.4f); }
 		return;
 	}
-	ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
-	const ABWPlayerCharacter* Fighter = GetFighter();
-	if (Mode && Fighter) { Mode->CallReward(this, EBWReward::Airstrike, FVector(Feed.Pointer.X, Feed.Pointer.Y, Fighter->GetActorLocation().Z)); }
+	if (const ABWPlayerCharacter* Fighter = GetFighter()) { CallReward(EBWReward::Airstrike, FVector(Feed.Pointer.X, Feed.Pointer.Y, Fighter->GetActorLocation().Z)); }
+}
+
+void ABWPlayerController::CallReward(EBWReward Reward, const FVector& Target)
+{
+	if (ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>()) { Mode->CallReward(this, Reward, Target); }
+	else { ServerCallReward(Reward, Target); }
+}
+
+void ABWPlayerController::ServerCallReward_Implementation(EBWReward Reward, FVector_NetQuantize Target)
+{
+	if (Reward < EBWReward::Count && !Target.ContainsNaN()) { CallReward(Reward, Target); }
 }
 
 void ABWPlayerController::OnTune(int32 Which)
@@ -678,13 +691,16 @@ void ABWPlayerController::OnTune(int32 Which)
 	if (const UBWAssets* Assets = UBWAssets::Get(this)) { Assets->Play2D(this, Assets->MenuMove, 0.4f); }
 }
 
-void ABWPlayerController::Notify(const FString& Line, const FString& Sub, EBWTone Tone)
+void ABWPlayerController::Notify(const FString& Line, const FString& Sub, EBWTone Tone, EBWCue Cue)
 {
 	if (IsAway())
 	{
-		ClientNotice(Line, Sub, Tone);
+		ClientNotice(Line, Sub, Tone, Cue);
 		return;
 	}
+	const UBWAssets* Assets = UBWAssets::Get(this);
+	if (Assets && Cue == EBWCue::Radio) { Assets->Play2D(this, Assets->RandomOf(Assets->Radio), 0.5f); }
+	else if (Assets && Cue != EBWCue::None) { Assets->Play2D(this, Cue == EBWCue::Taken ? Assets->PointTaken : Assets->PointLost, 0.6f); }
 	FBWNotice& New = Feed.Notices.AddDefaulted_GetRef();
 	New.Line = Line;
 	New.Sub = Sub;
@@ -695,6 +711,11 @@ void ABWPlayerController::Notify(const FString& Line, const FString& Sub, EBWTon
 
 void ABWPlayerController::OnRewardEarned(EBWReward Reward)
 {
+	if (IsAway())
+	{
+		ClientRewardEarned(Reward);
+		return;
+	}
 	static const TCHAR* const Keys[] = { TEXT("Z"), TEXT("X"), TEXT("V") };
 	static const TCHAR* const PadKeys[] = { TEXT("D-PAD RIGHT"), TEXT("D-PAD LEFT"), TEXT("D-PAD DOWN") };
 	Notify(FString::Printf(TEXT("%s READY"), FBWData::Reward(Reward).Name), FString::Printf(TEXT("%s to use it"), bGamepad ? PadKeys[(int32)Reward] : Keys[(int32)Reward]), EBWTone::Good);
@@ -703,6 +724,11 @@ void ABWPlayerController::OnRewardEarned(EBWReward Reward)
 
 void ABWPlayerController::OnSweep()
 {
+	if (IsAway())
+	{
+		ClientSweep();
+		return;
+	}
 	const ABWGameState* Mode = ABWGameState::Get(this);
 	const ABWPlayerCharacter* Fighter = GetFighter();
 	if (!Mode || !Fighter) { return; }
@@ -719,6 +745,11 @@ void ABWPlayerController::OnSweep()
 
 void ABWPlayerController::OnGunUp(int32 Rung)
 {
+	if (IsAway())
+	{
+		ClientGunUp(Rung);
+		return;
+	}
 	const TArray<EBWWeapon>& Guns = FBWData::Ladder();
 	if (Rung < Guns.Num()) { Notify(FBWData::Weapon(Guns[Rung]).DisplayName, FString::Printf(TEXT("Gun %d of %d"), Rung + 1, Guns.Num() + 1), EBWTone::Good); }
 	else { Notify(TEXT("LAST ONE, AND NO ROUNDS"), bGamepad ? TEXT("Finish it up close: click the right stick") : TEXT("Finish it up close: click the mouse wheel"), EBWTone::Good); }
@@ -946,7 +977,8 @@ void ABWPlayerController::OnFinished(int32 InResult)
 
 void ABWPlayerController::OnCapture()
 {
-	if (!IsAway()) { UBWCareer::Get().AddCapture(); }
+	if (IsAway()) { ClientCapture(); }
+	else { UBWCareer::Get().AddCapture(); }
 }
 
 void ABWPlayerController::ServerArrive_Implementation(const FString& Name)
@@ -961,7 +993,11 @@ void ABWPlayerController::ClientLandedHit_Implementation(bool bKilled, bool bHea
 void ABWPlayerController::ClientKillReported_Implementation(const ABWPlayerState* Killer, const ABWPlayerState* Victim, EBWWeapon Weapon, bool bHeadshot, EBWCause Cause) { OnKillReported(Killer, Victim, Weapon, bHeadshot, Cause); }
 void ABWPlayerController::ClientKilledBy_Implementation(ABWCharacter* Killer, ABWCharacter* Body, float Wait) { OnKilledBy(Killer, Body, Wait); }
 void ABWPlayerController::ClientFinished_Implementation(int32 InResult) { OnFinished(InResult); }
-void ABWPlayerController::ClientNotice_Implementation(const FString& Line, const FString& Sub, EBWTone Tone) { Notify(Line, Sub, Tone); }
+void ABWPlayerController::ClientNotice_Implementation(const FString& Line, const FString& Sub, EBWTone Tone, EBWCue Cue) { Notify(Line, Sub, Tone, Cue); }
+void ABWPlayerController::ClientRewardEarned_Implementation(EBWReward Reward) { OnRewardEarned(Reward); }
+void ABWPlayerController::ClientSweep_Implementation() { OnSweep(); }
+void ABWPlayerController::ClientGunUp_Implementation(int32 Rung) { OnGunUp(Rung); }
+void ABWPlayerController::ClientCapture_Implementation() { OnCapture(); }
 
 float ABWPlayerController::GetRespawnRemaining() const
 {
@@ -1160,13 +1196,7 @@ void ABWPlayerController::StartMatch()
 	Options.bRoof = FBWData::Map(Settings->Map).bRoof;
 	Options.Difficulty = Settings->Difficulty;
 	Options.Mission = Settings->Mission;
-	if (GetNetMode() != NM_Standalone)
-	{
-		// Not sent between PCs yet.
-		Options.bRewards = false;
-		Options.bGear = false;
-		Options.bSplit = Settings->bSplitFriends;
-	}
+	Options.bSplit = GetNetMode() != NM_Standalone && Settings->bSplitFriends;
 	Mode->StartMatch(Options);
 	if (GetNetMode() == NM_ListenServer)
 	{

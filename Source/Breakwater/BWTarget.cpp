@@ -1,8 +1,11 @@
 #include "BWTarget.h"
 #include "BWAssets.h"
+#include "BWCharacter.h"
+#include "BWGameState.h"
 #include "Breakwater.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
+#include "Net/UnrealNetwork.h"
 
 ABWTarget::ABWTarget()
 {
@@ -21,6 +24,19 @@ ABWTarget::ABWTarget()
 		Part->SetCollisionResponseToChannel(ECC_BWBullet, ECR_Block);
 		Part->SetCanEverAffectNavigation(false);
 	}
+	// Every PC slides its own copy along by the host's clock, and is told who hit it.
+	bReplicates = true;
+	bAlwaysRelevant = true;
+	SetNetUpdateFrequency(10.f);
+}
+
+void ABWTarget::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(ABWTarget, Home);
+	DOREPLIFETIME(ABWTarget, Slide);
+	DOREPLIFETIME(ABWTarget, Speed);
+	DOREPLIFETIME(ABWTarget, Phase);
 }
 
 void ABWTarget::BeginPlay()
@@ -32,7 +48,7 @@ void ABWTarget::BeginPlay()
 		Plate->SetStaticMesh(Assets->Targets[0]);
 		Stand->SetStaticMesh(Assets->Targets[1]);
 	}
-	Home = GetActorLocation();
+	if (HasAuthority()) { Home = GetActorLocation(); }
 }
 
 void ABWTarget::SetUp(float InSlide, float InSpeed)
@@ -44,21 +60,40 @@ void ABWTarget::SetUp(float InSlide, float InSpeed)
 
 float ABWTarget::Hit(float Damage, float HeadMultiplier, const FVector& Where, bool& bOutHead, bool& bOutDown)
 {
-	const float Now = GetWorld()->GetTimeSeconds();
 	bOutHead = Plate->GetComponentTransform().InverseTransformPosition(Where).Z > 141.f;
-	bOutDown = false;
 	if (bOutHead) { Damage *= HeadMultiplier; }
 	if (const UBWAssets* Assets = UBWAssets::Get(this)) { Assets->PlayAt(this, Assets->TargetRing, Where, 0.9f, bOutHead ? 1.25f : 1.f, true); }
-	if (!IsUp()) { return Damage; }
+	bOutDown = Knock(Damage);
+	return Damage;
+}
+
+bool ABWTarget::Knock(float Damage)
+{
+	if (!IsUp()) { return false; }
+	const float Now = GetWorld()->GetTimeSeconds();
 	Health -= Damage;
 	LastHit = Now;
 	LeanSpeed += 0.9f;
-	if (Health <= 0.f)
-	{
-		DownAt = Now;
-		bOutDown = true;
-	}
-	return Damage;
+	if (Health > 0.f) { return false; }
+	DownAt = Now;
+	return true;
+}
+
+void ABWTarget::Take(float Damage, ABWCharacter* By)
+{
+	if (!By || !By->IsMine()) { Echo(Damage); }
+	if (HasAuthority() && GetNetMode() != NM_Standalone) { MulticastTake(Damage, By); }
+}
+
+void ABWTarget::MulticastTake_Implementation(float Damage, ABWCharacter* By)
+{
+	if (!HasAuthority() && (!By || !By->IsMine())) { Echo(Damage); }		// the other two have seen it
+}
+
+void ABWTarget::Echo(float Damage)
+{
+	Knock(Damage);
+	if (const UBWAssets* Assets = UBWAssets::Get(this)) { Assets->PlayAt(this, Assets->TargetRing, Plate->GetComponentLocation() + FVector(0.f, 0.f, 110.f), 0.9f, 1.f, true); }
 }
 
 void ABWTarget::Tick(float DeltaSeconds)
@@ -82,7 +117,8 @@ void ABWTarget::Tick(float DeltaSeconds)
 
 	if (Slide > 0.f)
 	{
-		Phase += Dt * Speed / Slide;
-		SetActorLocation(Home + GetActorRightVector() * FMath::Sin(Phase) * Slide);
+		const ABWGameState* Match = ABWGameState::Get(this);
+		const double Clock = Match ? Match->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+		SetActorLocation(Home + GetActorRightVector() * FMath::Sin(Phase + (float)FMath::Fmod(Clock * Speed / Slide, UE_DOUBLE_TWO_PI)) * Slide);
 	}
 }

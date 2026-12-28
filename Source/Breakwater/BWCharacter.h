@@ -10,7 +10,10 @@
 #include "BWCharacter.generated.h"
 
 class ABWExplosive;
+class ABWGrenade;
 class ABWQuad;
+class ABWTarget;
+struct FBWRidePose;
 class UBWAssets;
 class UBWSoldierAnim;
 class UStaticMeshComponent;
@@ -35,6 +38,10 @@ namespace BWDoing
 	static constexpr uint32 Reload = 64;
 	static constexpr uint32 ReloadEmpty = 128;
 	static constexpr uint32 Air = 256;
+	static constexpr uint32 Hold = 512;			// something in the hand, waiting to be thrown
+	static constexpr uint32 Toss = 1024;		// the throw itself
+	static constexpr uint32 Jab = 2048;			// a stim going in
+	static constexpr uint32 Hand = Hold | Toss | Jab;
 }
 
 /** Where a body is and what it is doing, as sent from the PC that moves it to all the others about thirty times a second. */
@@ -50,6 +57,7 @@ struct FBWPose
 	UPROPERTY() uint16 Pitch = 0;
 	UPROPERTY() uint16 Doing = 0;		// BWDoing
 	UPROPERTY() EBWWeapon Weapon = EBWWeapon::Carbine;
+	UPROPERTY() EBWGear Hand = EBWGear::Frag;		// what is being thrown, if anything is
 };
 
 /** How somebody died, so that every PC can drop the body the same way. */
@@ -92,6 +100,24 @@ public:
 	bool IsMine() const;
 	/** True while the host deals with a hit that whoever fired it has already seen land. */
 	bool KnowsAlready() const { return bKnowsAlready; }
+	/** Hands out what somebody picked in their menu. Call it on the host. */
+	void Kit(EBWGear Lethal, EBWGear Tactical);
+	/** Hurts them if this is the host, and asks the host to if it isn't. */
+	void Strike(ABWCharacter* Victim, float Damage, EBWHitZone Zone, const FHitResult& Hit, const FVector& Direction, EBWCause Cause);
+	/** Sends them flying, on whichever PC moves them. Call it on the host. */
+	void BeKnocked(const FVector& Velocity);
+	/** A sticky charge has landed on them. Call it on the host. */
+	void TellStuck(ABWCharacter* By);
+
+	// ---- What a guest asks the host for
+	UFUNCTION(Server, Reliable) void ServerMount(ABWQuad* Which);
+	virtual void ServerMount_Implementation(ABWQuad* Which);
+	UFUNCTION(Server, Reliable) void ServerDismount(ABWQuad* Which, const FBWRidePose& Last);
+	virtual void ServerDismount_Implementation(ABWQuad* Which, const FBWRidePose& Last);
+	UFUNCTION(Server, Unreliable) void ServerRide(ABWQuad* Which, const FBWRidePose& New);
+	virtual void ServerRide_Implementation(ABWQuad* Which, const FBWRidePose& New);
+	UFUNCTION(Server, Reliable) void ServerKnock(ABWCharacter* Victim, FVector_NetQuantize Velocity);
+	virtual void ServerKnock_Implementation(ABWCharacter* Victim, FVector_NetQuantize Velocity);
 
 	// ---- State
 	bool IsAlive() const { return bAlive; }
@@ -257,9 +283,13 @@ protected:
 	/** Copies whoever is really moving this body, a moment behind. */
 	void FollowTrail();
 	void SendPose();
-	/** Hurts them if this is the host, and asks the host to if it isn't. */
-	void Strike(ABWCharacter* Victim, float Damage, EBWHitZone Zone, const FHitResult& Hit, const FVector& Direction, EBWCause Cause);
-	void Scorch(ABWExplosive* Tank, float Amount);
+	/** The same for things: vehicles, drones, and anything lying about that goes off when it is shot. */
+	void Scorch(AActor* Thing, float Amount);
+	void Burn(AActor* Thing, float Amount);
+	/** Works the throwing arm of somebody on another PC. */
+	void MimeThrow();
+	/** Where the arm should be by now, 0 to 1. */
+	float FindThrowPhase() const;
 	/** Flash, smoke, brass and noise at the gun's end of a shot. */
 	void ShowMuzzle();
 	/** Somebody else's shot, as seen from here. */
@@ -274,8 +304,25 @@ protected:
 	virtual void MulticastShot_Implementation(EBWWeapon Gun, const TArray<FVector_NetQuantize>& Ends);
 	UFUNCTION(Server, Reliable) void ServerStrike(ABWCharacter* Victim, float Damage, EBWHitZone Zone, FName Bone, FVector_NetQuantize At, FVector_NetQuantizeNormal Direction, EBWCause Cause, EBWWeapon Gun);
 	virtual void ServerStrike_Implementation(ABWCharacter* Victim, float Damage, EBWHitZone Zone, FName Bone, FVector_NetQuantize At, FVector_NetQuantizeNormal Direction, EBWCause Cause, EBWWeapon Gun);
-	UFUNCTION(Server, Reliable) void ServerScorch(ABWExplosive* Tank, float Amount);
-	virtual void ServerScorch_Implementation(ABWExplosive* Tank, float Amount);
+	UFUNCTION(Server, Reliable) void ServerScorch(AActor* Thing, float Amount);
+	virtual void ServerScorch_Implementation(AActor* Thing, float Amount);
+	UFUNCTION(Server, Reliable) void ServerPlate(ABWTarget* Plate, float Damage);
+	virtual void ServerPlate_Implementation(ABWTarget* Plate, float Damage);
+	UFUNCTION(Server, Reliable) void ServerThrow(EBWGear Kind, FVector_NetQuantize10 From, FRotator Turn, FVector_NetQuantize Velocity, float Fuse, uint8 Token);
+	virtual void ServerThrow_Implementation(EBWGear Kind, FVector_NetQuantize10 From, FRotator Turn, FVector_NetQuantize Velocity, float Fuse, uint8 Token);
+	UFUNCTION(Server, Reliable) void ServerStim();
+	virtual void ServerStim_Implementation();
+	UFUNCTION(Client, Reliable) void ClientDaze(bool bStun, float Seconds);
+	virtual void ClientDaze_Implementation(bool bStun, float Seconds);
+	UFUNCTION(Client, Reliable) void ClientStuck();
+	virtual void ClientStuck_Implementation();
+	UFUNCTION(Client, Reliable) void ClientKnocked(FVector_NetQuantize Velocity);
+	virtual void ClientKnocked_Implementation(FVector_NetQuantize Velocity);
+	/** Your own guns and equipment, please. */
+	UFUNCTION(Client, Reliable) void ClientKit();
+	virtual void ClientKit_Implementation();
+	UFUNCTION(Client, Reliable) void ClientRearm(EBWWeapon InWeapon, bool bInBare, bool bInstant);
+	virtual void ClientRearm_Implementation(EBWWeapon InWeapon, bool bInBare, bool bInstant);
 	UFUNCTION(Client, Reliable) void ClientHurt(float Damage, FVector_NetQuantize From);
 	virtual void ClientHurt_Implementation(float Damage, FVector_NetQuantize From);
 	UFUNCTION() void OnRep_Pose();
@@ -289,6 +336,7 @@ protected:
 	float ShownPitch = 0.f;
 	float NextPose = 0.f;
 	bool bKnowsAlready = false;
+	bool bKitted = false;			// a guest's: the host has said what this life starts with
 
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> GunMesh;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> MagMesh;
@@ -354,6 +402,7 @@ protected:
 	float ThrowPhase = 0.f;
 	bool bGrenadeHeld = false;
 	bool bThrown = false;
+	uint8 Throws = 0;				// so far, on the PC that throws them
 	bool bBare = false;
 	TWeakObjectPtr<AController> Mind;
 	FVector PlannedThrow = FVector::ZeroVector;		// zero means along the view

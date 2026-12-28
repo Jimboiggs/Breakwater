@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/NetSerialization.h"
 #include "GameFramework/PlayerController.h"
 #include "BWTypes.h"
 #include "BWPlayerController.generated.h"
@@ -111,11 +112,13 @@ public:
 	void OnBulletPath(ABWCharacter* Shooter, const FVector& From, const FVector& To);
 	void OnHurt(const FVector& From);
 	void OnBlast(const FVector& At, float Scale);
-	void Notify(const FString& Line, const FString& Sub, EBWTone Tone);
+	void Notify(const FString& Line, const FString& Sub, EBWTone Tone, EBWCue Cue = EBWCue::None);
 	void OnRewardEarned(EBWReward Reward);
 	/** A UAV has just gone round: everyone shows up for a moment. */
 	void OnSweep();
 	void OnGunUp(int32 Rung);
+	/** You are at the wheel of something. */
+	void OnMounted(ABWQuad* Quad);
 	void OnPlateHit(float Damage, float Range, bool bHead, bool bDown);
 	void OnShot() { ++Feed.Shots; }
 	void Rumble(float Strength, float Seconds);
@@ -179,8 +182,20 @@ private:
 	virtual void ClientKilledBy_Implementation(ABWCharacter* Killer, ABWCharacter* Body, float Wait);
 	UFUNCTION(Client, Reliable) void ClientFinished(int32 InResult);
 	virtual void ClientFinished_Implementation(int32 InResult);
-	UFUNCTION(Client, Reliable) void ClientNotice(const FString& Line, const FString& Sub, EBWTone Tone);
-	virtual void ClientNotice_Implementation(const FString& Line, const FString& Sub, EBWTone Tone);
+	UFUNCTION(Client, Reliable) void ClientNotice(const FString& Line, const FString& Sub, EBWTone Tone, EBWCue Cue);
+	virtual void ClientNotice_Implementation(const FString& Line, const FString& Sub, EBWTone Tone, EBWCue Cue);
+	UFUNCTION(Client, Reliable) void ClientRewardEarned(EBWReward Reward);
+	virtual void ClientRewardEarned_Implementation(EBWReward Reward);
+	UFUNCTION(Client, Reliable) void ClientSweep();
+	virtual void ClientSweep_Implementation();
+	UFUNCTION(Client, Reliable) void ClientGunUp(int32 Rung);
+	virtual void ClientGunUp_Implementation(int32 Rung);
+	UFUNCTION(Client, Reliable) void ClientCapture();
+	virtual void ClientCapture_Implementation();
+	/** Uses a killstreak reward, on the host. */
+	void CallReward(EBWReward Reward, const FVector& Target);
+	UFUNCTION(Server, Reliable) void ServerCallReward(EBWReward Reward, FVector_NetQuantize Target);
+	virtual void ServerCallReward_Implementation(EBWReward Reward, FVector_NetQuantize Target);
 
 	void BuildInput();
 	void OnMove(const FInputActionValue& Value);

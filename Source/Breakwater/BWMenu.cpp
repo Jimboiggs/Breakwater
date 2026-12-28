@@ -188,8 +188,7 @@ void SBWMenu::Build()
 		Items.Last().Fill = [Set, Min, Max, bWide](float To) { Set(bWide ? Min * FMath::Pow(Max / Min, To) : Min + (Max - Min) * To); };
 	};
 
-	const bool bNoGear = Player->IsOnline();		// not sent between PCs yet
-	auto Guns = [&Option, S, bNoGear]
+	auto Guns = [&Option, S]
 	{
 		// You carry two different guns, so each row steps over whatever the other one holds.
 		auto Step = [](EBWWeapon& Mine, EBWWeapon Other, int32 Way)
@@ -199,7 +198,6 @@ void SBWMenu::Build()
 		};
 		Option(TEXT("Weapon"), TEXT(""), [S] { return FString(FBWData::Weapon(S->Loadout).DisplayName); }, [S, Step](int32 Way) { Step(S->Loadout, S->Sidearm, Way); });
 		Option(TEXT("Second weapon"), TEXT(""), [S] { return FString(FBWData::Weapon(S->Sidearm).DisplayName); }, [S, Step](int32 Way) { Step(S->Sidearm, S->Loadout, Way); });
-		if (bNoGear) { return; }
 		Option(TEXT("Lethal"), TEXT(""), [S] { return FString(FBWData::Gear(S->Lethal).DisplayName); }, [S](int32 Way) { S->Lethal = FBWData::NextGear(S->Lethal, Way); });
 		Option(TEXT("Tactical"), TEXT(""), [S] { return FString(FBWData::Gear(S->Tactical).DisplayName); }, [S](int32 Way) { S->Tactical = FBWData::NextGear(S->Tactical, Way); });
 	};
@@ -208,7 +206,7 @@ void SBWMenu::Build()
 	const bool bOnline = Player->IsOnline() || Page == EBWMenuPage::Online;
 	auto ModeRow = [this, &Option, S, bOnline]
 	{
-		Option(TEXT("Mode"), bOnline ? TEXT("Free-for-all and team deathmatch work with friends so far.") : TEXT("Free-for-all, team deathmatch, domination, gun game, the story, or the firing range."), [S] { return FString(FBWData::Mode(S->Mode).Name); }, [this, S, bOnline](int32 Way)
+		Option(TEXT("Mode"), bOnline ? TEXT("Free-for-all, team deathmatch, domination, gun game, or the firing range.") : TEXT("Free-for-all, team deathmatch, domination, gun game, the story, or the firing range."), [S] { return FString(FBWData::Mode(S->Mode).Name); }, [this, S, bOnline](int32 Way)
 		{
 			do { S->Mode = FBWData::NextMode(S->Mode, Way); } while (bOnline && !FBWOnline::CanPlay(S->Mode));
 			// The range is a place of its own.
@@ -259,7 +257,11 @@ void SBWMenu::Build()
 	};
 	auto SidesRow = [&Option, S]
 	{
-		if (S->Mode == EBWMode::TeamDeathmatch) { Option(TEXT("Friends"), TEXT("All on one side against bots, or shared out between the two."), [S] { return FString(S->bSplitFriends ? TEXT("SPLIT UP") : TEXT("ON ONE SIDE")); }, [S](int32) { S->bSplitFriends = !S->bSplitFriends; }); }
+		if (S->Mode == EBWMode::TeamDeathmatch || S->Mode == EBWMode::Domination) { Option(TEXT("Friends"), TEXT("All on one side against bots, or shared out between the two."), [S] { return FString(S->bSplitFriends ? TEXT("SPLIT UP") : TEXT("ON ONE SIDE")); }, [S](int32) { S->bSplitFriends = !S->bSplitFriends; }); }
+	};
+	auto RewardsRow = [&Toggle, S]
+	{
+		if (S->Mode == EBWMode::FreeForAll || S->Mode == EBWMode::TeamDeathmatch || S->Mode == EBWMode::Domination) { Toggle(TEXT("Killstreaks"), TEXT("3 in a row earns a UAV, 5 an airstrike, 7 a set of hunter drones. Bots earn them too."), &S->bRewards); }
 	};
 	auto Typed = [this](const TCHAR* Label, const TCHAR* Hint, FString* Text, int32 Longest)
 	{
@@ -294,10 +296,7 @@ void SBWMenu::Build()
 		if (S->Mode != EBWMode::Range) { SkillRow(); }
 		SizeRows();
 		if (bOnline) { SidesRow(); }
-		else if (S->Mode == EBWMode::FreeForAll || S->Mode == EBWMode::TeamDeathmatch || S->Mode == EBWMode::Domination)
-		{
-			Toggle(TEXT("Killstreaks"), TEXT("3 in a row earns a UAV, 5 an airstrike, 7 a set of hunter drones. Bots earn them too."), &S->bRewards);
-		}
+		RewardsRow();
 		if (Player->IsOnline()) { Button(TEXT("Stop hosting"), TEXT("Closes the match to friends and sends anybody who has joined home."), [Player] { Player->StopHosting(); }); }
 		else { Button(TEXT("Play with friends"), TEXT("Host a match for them, or join theirs."), [this] { Go(EBWMenuPage::Online); }); }
 		Button(TEXT("Career"), TEXT("Your eliminations so far, on each map and with each gun."), [this] { Go(EBWMenuPage::Career); });
@@ -312,10 +311,14 @@ void SBWMenu::Build()
 		Button(TEXT("JOIN"), TEXT("Join the match at that address."), [Player] { Player->JoinMatch(); });
 		Button(TEXT("HOST"), TEXT("Start the match below on this PC and let friends in. They can join at any time."), [Player] { Player->HostMatch(); });
 		ModeRow();
-		MapRow();
-		SidesRow();
-		SizeRows();
-		SkillRow();
+		if (S->Mode != EBWMode::Range)
+		{
+			MapRow();
+			SidesRow();
+			SizeRows();
+			SkillRow();
+			RewardsRow();
+		}
 		Button(TEXT("Back"), TEXT(""), [this] { Back(); });
 		break;
 
@@ -476,7 +479,7 @@ void SBWMenu::Build()
 			Button(TEXT("Last checkpoint"), TEXT("Back to where this objective started."), [Player] { Player->RetryStory(); });
 			Button(TEXT("Restart mission"), TEXT("From the beginning."), [Player] { Player->StartMatch(); });
 		}
-		else if (Playing == EBWMode::Range) { Button(TEXT("Start again"), TEXT("Counts go back to zero."), [Player] { Player->StartMatch(); }); }
+		else if (Playing == EBWMode::Range && !Player->IsGuest()) { Button(TEXT("Start again"), TEXT("Counts go back to zero."), [Player] { Player->StartMatch(); }); }
 		else if (!Player->IsGuest()) { Button(TEXT("Restart match"), TEXT("Scores go back to zero."), [Player] { Player->StartMatch(); }); }
 		Button(Playing == EBWMode::Story ? TEXT("Leave mission") : Playing == EBWMode::Range ? TEXT("Leave the range") : TEXT("Leave match"), TEXT("Back to the main menu."), [Player] { Player->QuitToMenu(); });
 		break;

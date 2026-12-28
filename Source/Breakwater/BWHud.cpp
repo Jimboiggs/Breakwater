@@ -749,7 +749,7 @@ void SBWHud::PaintNames(FBWDraw& D, const ABWPlayerController& Player) const
 {
 	const ABWGameState* Mode = ABWGameState::Get(&Player);
 	const ABWPlayerCharacter* Me = Player.GetFighter();
-	if (!Mode->IsTeamGame() || Me->IsScopedIn()) { return; }
+	if ((!Mode->IsTeamGame() && !Mode->IsRange()) || Me->IsScopedIn()) { return; }
 	const FVector Eye = Player.PlayerCameraManager->GetCameraLocation();
 	const FRotator View = Player.PlayerCameraManager->GetCameraRotation();
 	const float Focal = 960.f / FMath::Tan(FMath::DegreesToRadians(Player.PlayerCameraManager->GetFOVAngle() * 0.5f));
@@ -847,7 +847,7 @@ void SBWHud::PaintGrenades(FBWDraw& D, const ABWPlayerController& Player) const
 	const ABWPlayerCharacter* Fighter = Player.GetFighter();
 	const ABWGameState* Mode = ABWGameState::Get(&Player);
 	const FVector2D Centre(D.Width * 0.5f, 540.f);
-	if (!Fighter->IsRiding() && Mode->GetOptions().bGear)
+	if (!Fighter->IsRiding())
 	{
 		float X = D.Right - 72.f;
 		for (int32 Slot = 0; Slot < BWSlot::Count; ++Slot)

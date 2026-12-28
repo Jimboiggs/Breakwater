@@ -5,6 +5,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
 #include "Materials/MaterialInterface.h"
+#include "Net/UnrealNetwork.h"
 
 ABWPoint::ABWPoint()
 {
@@ -19,6 +20,31 @@ ABWPoint::ABWPoint()
 		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Part->SetCanEverAffectNavigation(false);
 	}
+	bReplicates = true;
+	bAlwaysRelevant = true;
+	SetNetUpdateFrequency(10.f);
+}
+
+void ABWPoint::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(ABWPoint, Letter);
+	DOREPLIFETIME(ABWPoint, Holder);
+	DOREPLIFETIME(ABWPoint, Taker);
+	DOREPLIFETIME(ABWPoint, Grip);
+	DOREPLIFETIME(ABWPoint, There);
+	DOREPLIFETIME(ABWPoint, bContested);
+}
+
+void ABWPoint::EndPlay(const EEndPlayReason::Type Reason)
+{
+	if (ABWGameState* Match = ABWGameState::Get(this)) { Match->Keep(this, false); }
+	Super::EndPlay(Reason);
+}
+
+void ABWPoint::OnRep_Holder()
+{
+	if (HasActorBegunPlay()) { Show(); }
 }
 
 void ABWPoint::BeginPlay()
@@ -29,6 +55,8 @@ void ABWPoint::BeginPlay()
 		Pole->SetStaticMesh(Assets->FlagPole);
 		Cloth->SetStaticMesh(Assets->FlagCloth);
 	}
+	if (ABWGameState* Match = ABWGameState::Get(this)) { Match->Keep(this, true); }
+	Raised = FMath::Abs(Grip);
 	Show();
 }
 
@@ -51,9 +79,14 @@ void ABWPoint::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	// It hangs lower while nobody holds it, and turns a little in the wind.
 	const float Now = GetWorld()->GetTimeSeconds();
-	Cloth->SetRelativeLocation(FVector(0.f, 0.f, -110.f * (1.f - FMath::Abs(Grip))));
+	Raised = HasAuthority() ? FMath::Abs(Grip) : FMath::FInterpTo(Raised, FMath::Abs(Grip), DeltaSeconds, 8.f);
+	Cloth->SetRelativeLocation(FVector(0.f, 0.f, -110.f * (1.f - Raised)));
 	Cloth->SetRelativeRotation(FRotator(0.f, FMath::Sin(Now * 0.8f + Letter) * 9.f + FMath::Sin(Now * 2.3f + Letter * 2.f) * 4.f, 0.f));
+	if (HasAuthority()) { Decide(DeltaSeconds); }
+}
 
+void ABWPoint::Decide(float DeltaSeconds)
+{
 	ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
 	Taker = BWTeam::None;
 	There[0] = There[1] = 0;

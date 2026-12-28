@@ -68,29 +68,22 @@ public:
 	/** 1 they won, 0 a draw, -1 they lost. */
 	int32 ResultFor(const ABWPlayerState* Who) const;
 	const TArray<TObjectPtr<ABWCharacter>>& GetFighters() const { return Fighters; }
-	const TArray<TObjectPtr<ABWQuad>>& GetQuads() const { return Quads; }
-	/** Every grenade that has left a hand and not gone off yet. */
-	const TArray<TObjectPtr<ABWGrenade>>& GetGrenades() const { return Grenades; }
-	/** Patches of burning petrol. */
-	const TArray<TObjectPtr<ABWFire>>& GetFires() const { return Fires; }
-	const TArray<TObjectPtr<ABWDrone>>& GetDrones() const { return Drones; }
-	/** A, B and C, in a game of domination. */
-	const TArray<TObjectPtr<ABWPoint>>& GetPoints() const { return Points; }
-	/** Is there enough smoke between these two places to hide one from the other? */
-	bool IsSmokeBetween(const FVector& From, const FVector& To) const;
-	/** 0 to 1: how deep in smoke this place is. */
-	float GetSmokeAt(const FVector& Eye) const;
+	/** The same things that ABWGameState keeps for everybody. */
+	const TArray<TObjectPtr<ABWQuad>>& GetQuads() const { return Match().GetQuads(); }
+	const TArray<TObjectPtr<ABWGrenade>>& GetGrenades() const { return Match().GetGrenades(); }
+	const TArray<TObjectPtr<ABWFire>>& GetFires() const { return Match().GetFires(); }
+	const TArray<TObjectPtr<ABWDrone>>& GetDrones() const { return Match().GetDrones(); }
+	const TArray<TObjectPtr<ABWPoint>>& GetPoints() const { return Match().GetPoints(); }
+	const ABWAirstrike* GetStrike() const { return Match().GetStrike(); }
+	bool IsSmokeBetween(const FVector& From, const FVector& To) const { return Match().IsSmokeBetween(From, To); }
 
 	// ---- Killstreak rewards
 	bool HasRewards() const { return Options.bRewards && !IsStory() && !IsGunGame() && !IsRange(); }
-	/** Kills in one life that earn it here, or 0 if this map doesn't have it. */
-	int32 CostOf(EBWReward Reward) const;
+	int32 CostOf(EBWReward Reward) const { return Match().CostOf(Reward); }
 	/** Uses one up. Target only matters for an airstrike. */
 	bool CallReward(AController* Who, EBWReward Reward, const FVector& Target);
 	/** Seconds left of a UAV that works for this person, or 0. */
 	float GetUavTime(const ABWPlayerState* For) const;
-	/** An airstrike on its way, if there is one. */
-	const ABWAirstrike* GetStrike() const { return Strike.Get(); }
 
 	// ---- For the story, which decides for itself who turns up and where
 	ABWBotController* AddFighter(int32 Team, const FString& Name, const FVector& Floor, float Yaw, EBWDifficulty Skill, float Toughness);
@@ -103,10 +96,6 @@ public:
 	void ReportHit(ABWCharacter* Shooter, ABWCharacter* Victim, bool bKilled, bool bHeadshot);
 	void ReportKill(ABWCharacter* Killer, ABWCharacter* Victim, bool bHeadshot, EBWCause Cause);
 	void ReportNoise(ABWCharacter* Source, const FVector& Location, float Radius);
-	void GrenadeOut(ABWGrenade* Grenade, bool bLive);
-	void FireOut(ABWFire* Fire, bool bLive);
-	void SmokeOut(ABWSmoke* Smoke, bool bLive);
-	void DroneOut(ABWDrone* Drone, bool bLive);
 	void ReportPointTaken(ABWPoint* Point);
 	void ReportPointLost(ABWPoint* Point, int32 By);
 	/** Somebody has been blinded or stunned. */
@@ -120,6 +109,7 @@ private:
 		float Time = 0.f;
 	};
 
+	const ABWGameState& Match() const;
 	void SetPhase(EBWMatchPhase NewPhase, float Duration);
 	/** Tells everybody how things stand. */
 	void Publish();
@@ -154,14 +144,7 @@ private:
 	UPROPERTY() TArray<TObjectPtr<AController>> Bots;
 	UPROPERTY() TObjectPtr<ABWYard> Yard;
 	UPROPERTY() TObjectPtr<ABWStory> Story;
-	UPROPERTY() TArray<TObjectPtr<ABWQuad>> Quads;
-	UPROPERTY() TArray<TObjectPtr<ABWGrenade>> Grenades;
-	UPROPERTY() TArray<TObjectPtr<ABWFire>> Fires;
-	UPROPERTY() TArray<TObjectPtr<ABWSmoke>> Smokes;
-	UPROPERTY() TArray<TObjectPtr<ABWDrone>> Drones;
-	UPROPERTY() TArray<TObjectPtr<ABWPoint>> Points;
 	UPROPERTY() TArray<TObjectPtr<ABWTarget>> Plates;
-	TWeakObjectPtr<ABWAirstrike> Strike;
 	TArray<FSweep> Sweeps;
 	float NextSweep = 0.f;
 	float NextTally = 0.f;
