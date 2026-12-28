@@ -334,6 +334,7 @@ const TArray<FBWMapInfo>& FBWData::Maps()
 		{ TEXT("Skerry"), TEXT("SKERRY DOCKYARD"), TEXT("Ship repair yard under a grey sky. Fight round, under and through a ship in dry dock.") },
 		{ TEXT("Longacre"), TEXT("LONGACRE DEPOT"), TEXT("Distribution warehouse. Long racking aisles, a sorting line, a mezzanine and trailers on the docks.") },
 		{ TEXT("Sable"), TEXT("SABLE POINT"), TEXT("Two-storey penthouse at dusk, forty floors up. Glass walls, a pool terrace and a helipad.") },
+		{ TEXT("Meridian"), TEXT("THE MERIDIAN"), TEXT("Eight double-deck coaches at full speed. Two decks, two open terraces and the roof. Mind the edge.") },
 	};
 	return Table;
 }

@@ -1,5 +1,6 @@
 #include "BWSetup.h"
 #include "BWExplosive.h"
+#include "BWScenery.h"
 #include "BWYard.h"
 #include "Components/AudioComponent.h"
 #include "Components/DecalComponent.h"
@@ -203,6 +204,73 @@ void FBWSetup::BuildMap(const FJson& Level)
 			C->SetCastShadow(false);
 			C->bAffectDistanceFieldLighting = false;
 		}
+	}
+
+	// The country outside a moving train.
+	const TArray<TSharedPtr<FJsonValue>>* Outside = nullptr;
+	if (Level->TryGetArrayField(TEXT("scenery"), Outside))
+	{
+		ABWScenery* Scenery = World->SpawnActor<ABWScenery>();
+		Scenery->SetActorLabel(TEXT("Scenery"));
+		int32 Things = 0;
+		for (const TSharedPtr<FJsonValue>& V : *Outside)
+		{
+			const FJson P = V->AsObject();
+			UStaticMesh* Mesh = MeshOf(P->GetStringField(TEXT("mesh")));
+			if (!Mesh) { Check(false, P->GetStringField(TEXT("mesh")) + TEXT(": missing scenery")); continue; }
+			TArray<FTransform> At;
+			for (const TSharedPtr<FJsonValue>& A : P->GetArrayField(TEXT("at")))
+			{
+				const TArray<TSharedPtr<FJsonValue>>& N = A->AsArray();		// place, heading, size
+				At.Add(FTransform(FRotator(0.0, N[3]->AsNumber(), 0.0), FVector(N[0]->AsNumber(), N[1]->AsNumber(), N[2]->AsNumber()), FVector(N[4]->AsNumber())));
+			}
+			UInstancedStaticMeshComponent* C = NewObject<UInstancedStaticMeshComponent>(Scenery, *FString::Printf(TEXT("Part%02d"), Scenery->Parts.Num()), RF_Transactional);
+			C->SetMobility(EComponentMobility::Movable);
+			C->SetStaticMesh(Mesh);
+			C->SetCollisionProfileName(TEXT("NoCollision"));
+			C->SetGenerateOverlapEvents(false);
+			C->SetCanEverAffectNavigation(false);
+			C->SetCastShadow(P->GetBoolField(TEXT("shadow")));
+			C->bAffectDynamicIndirectLighting = false;		// too quick to be worth bouncing light off
+			C->bAffectDistanceFieldLighting = false;
+			C->bReceivesDecals = false;
+			C->SetupAttachment(Scenery->GetRootComponent());
+			C->SetRelativeLocation(FVector(P->GetNumberField(TEXT("x")), 0.0, 0.0));
+			Scenery->AddInstanceComponent(C);
+			C->RegisterComponent();
+			C->AddInstances(At, false);
+			Things += At.Num();
+
+			FBWSceneryPart& Part = Scenery->Parts.AddDefaulted_GetRef();
+			Part.Part = C;
+			Part.Start = P->GetNumberField(TEXT("x"));
+			Part.Speed = P->GetNumberField(TEXT("speed"));
+			Part.Span = P->GetNumberField(TEXT("span"));
+
+			// Whatever comes the other way can be heard coming.
+			FString Noise;
+			USoundWave* Roar = P->TryGetStringField(TEXT("sound"), Noise) ? Find<USoundWave>(TEXT("Audio"), Noise) : nullptr;
+			if (Roar)
+			{
+				UAudioComponent* A = NewObject<UAudioComponent>(Scenery, *(C->GetName() + TEXT("Sound")), RF_Transactional);
+				A->SetupAttachment(C);
+				A->SetRelativeLocation(FVector(P->GetNumberField(TEXT("soundat")), At.Num() ? At[0].GetLocation().Y : 0.0, 150.0));
+				A->SetSound(Roar);
+				A->VolumeMultiplier = 2.2f;
+				A->PitchMultiplier = 1.45f;
+				A->bAutoActivate = true;
+				A->bAllowSpatialization = true;
+				A->bOverrideAttenuation = true;
+				A->AttenuationOverrides.bAttenuate = true;
+				A->AttenuationOverrides.bSpatialize = true;
+				A->AttenuationOverrides.AttenuationShape = EAttenuationShape::Sphere;
+				A->AttenuationOverrides.AttenuationShapeExtents = FVector(5000.f, 0.f, 0.f);
+				A->AttenuationOverrides.FalloffDistance = 9000.f;
+				Scenery->AddInstanceComponent(A);
+				A->RegisterComponent();
+			}
+		}
+		Check(Scenery->Parts.Num() > 0, FString::Printf(TEXT("%d pieces of moving scenery, %d things in them"), Scenery->Parts.Num(), Things));
 	}
 
 	// Water and sky.

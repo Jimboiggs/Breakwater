@@ -32,6 +32,7 @@ A first person shooter against bots, for Unreal Engine 5.9. Everyone comes back 
 - **Skerry Dockyard.** A drained dry dock with a ship in it: fight on the quays, on the dock floor under the hull, through the hold and up to the bridge. Railings and an unseen edge keep you out of the harbour. Three quad bikes and two tugs.
 - **Longacre Depot.** A warehouse that is still running: aisles of racking you can cut through in places, sorting belts, offices on a mezzanine, and trailers you can walk into. Two quad bikes and three tugs.
 - **Sable Point.** A penthouse on top of a tower at dusk, with a skyline modelled on the feel of Canary Wharf but made up. Two floors indoors, a pool terrace, a roof terrace and a helipad joined by a bridge. You can shoot through the glass but not walk through it.
+- **The Meridian.** On board a modern double-deck train, eight coaches and a little over 200 metres long, with the country going past outside. Fight along both decks, through the bar and the bike store, or go up the open terraces onto the roof. Coming off the train is fatal.
 
 ## The story
 
@@ -68,7 +69,7 @@ You only do this once. Most of it is waiting for downloads.
 **4. The game**
 - Unzip to a short path such as `C:\Games\Breakwater`. Avoid OneDrive folders: long paths and syncing both cause build errors.
 - Run `1_BuildGame.bat` (compiles the code).
-- Run `2_BuildContent.bat` (downloads six photo-scanned surfaces from Poly Haven, imports the art and builds the eleven maps). It ends with a list of PASS and FAIL lines, saved as `SetupReport.txt`.
+- Run `2_BuildContent.bat` (downloads six photo-scanned surfaces from Poly Haven, imports the art and builds the twelve maps). It ends with a list of PASS and FAIL lines, saved as `SetupReport.txt`.
 - Run `3_Play.bat`. The first start is slow because Unreal compiles shaders. Later starts are quick.
 
 If anything stops or shows FAIL, send the file it names back in the chat.

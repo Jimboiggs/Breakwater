@@ -481,7 +481,8 @@ void FBWSetup::BuildMaterials()
 		M->SetShadingModel(MSM_TwoSidedFoliage);
 		UMaterialEditingLibrary::SetBaseMaterialUsage(M, MATUSAGE_InstancedStaticMeshes);
 		FGraph G(M);
-		const FPin P = G.Position();
+		// Trees beside a moving train travel towards -X. Taking that back out keeps each one's colour and sway its own.
+		const FPin P = G.Code(TEXT("Where it grows"), CMOT_Float3, TEXT("return P + float3(Travel * T, 0.0, 0.0);"), { { TEXT("P"), G.Position() }, { TEXT("Travel"), G.Number(TEXT("Travel"), 0.f) }, { TEXT("T"), G.Seconds() } });
 		const FPin VC = G.Colours();
 		const FPin Gr = G.Image(TEXT("Grunge"), Texture(TEXT("T_Grunge")), G.Code(TEXT("Patch position"), CMOT_Float2, TEXT("return P.xy / 1400.0;"), { { TEXT("P"), P } }));
 		const FPin C = G.Code(TEXT("Colour"), CMOT_Float3, GrowColour, { { TEXT("Tint"), G.Colour(TEXT("Tint"), FLinearColor(0.07f, 0.12f, 0.025f)) }, { TEXT("Tint2"), G.Colour(TEXT("Tint2"), FLinearColor(0.13f, 0.16f, 0.04f)) }, { TEXT("VC"), VC }, { TEXT("Gr"), Gr } });
@@ -648,7 +649,6 @@ void FBWSetup::BuildMaterials()
 		UMaterial* M = Begin(TEXT("M_Pane"));
 		M->BlendMode = BLEND_Translucent;
 		M->TranslucencyLightingMode = TLM_SurfacePerPixelLighting;
-		M->TwoSided = true;
 		FGraph G(M);
 		FGraph::Set(G.Out()->BaseColor, G.Colour(TEXT("Tint"), FLinearColor(0.6f, 0.7f, 0.7f)));
 		FGraph::Set(G.Out()->Roughness, G.Number(TEXT("Roughness"), 0.03f));
@@ -916,7 +916,7 @@ void FBWSetup::BuildMaterials()
 		else if (Kind == TEXT("flat")) { Instance(Name, TEXT("M_Flat"), { { TEXT("Roughness"), Number(TEXT("rough")) }, { TEXT("Metal"), Number(TEXT("metal")) } }, { { TEXT("Tint"), Shade(TEXT("tint")) }, { TEXT("Glow"), Shade(TEXT("glow")) } }, {}); }
 		else if (Kind == TEXT("window")) { Instance(Name, TEXT("M_Window"), { { TEXT("Warp"), Number(TEXT("warp")) }, { TEXT("WaveSize"), Number(TEXT("wave")) }, { TEXT("Roughness"), Number(TEXT("rough")) } }, { { TEXT("Tint"), Shade(TEXT("tint")) }, { TEXT("Glow"), Shade(TEXT("glow")) } }, {}); }
 		else if (Kind == TEXT("thin")) { Instance(Name, TEXT("M_Thin"), {}, { { TEXT("Tint"), Shade(TEXT("tint")) } }, {}); }
-		else if (Kind == TEXT("grow")) { Instance(Name, TEXT("M_Grow"), { { TEXT("Sway"), Number(TEXT("sway")) } }, { { TEXT("Tint"), Shade(TEXT("tint")) }, { TEXT("Tint2"), Shade(TEXT("tint2")) } }, {}); }
+		else if (Kind == TEXT("grow")) { Instance(Name, TEXT("M_Grow"), { { TEXT("Sway"), Number(TEXT("sway")) }, { TEXT("Travel"), Number(TEXT("travel")) } }, { { TEXT("Tint"), Shade(TEXT("tint")) }, { TEXT("Tint2"), Shade(TEXT("tint2")) } }, {}); }
 		else if (Kind == TEXT("coat")) { Instance(Name, TEXT("M_CarPaint"), { { TEXT("Metal"), Number(TEXT("metal")) }, { TEXT("Grime"), Number(TEXT("grime")) }, { TEXT("Shine"), Number(TEXT("shine")) } }, { { TEXT("Tint"), Shade(TEXT("tint")) } }, {}); }
 		else if (Kind == TEXT("pane")) { Instance(Name, TEXT("M_Pane"), { { TEXT("Opacity"), Number(TEXT("opacity")) }, { TEXT("Roughness"), Number(TEXT("rough")) } }, { { TEXT("Tint"), Shade(TEXT("tint")) } }, {}); }
 		else { Check(false, Name + TEXT(": unknown kind of surface")); }
