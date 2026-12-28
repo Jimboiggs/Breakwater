@@ -5,6 +5,7 @@
 #include "BWHud.h"
 #include "BWPlayerController.h"
 #include "BWSettings.h"
+#include "BWStory.h"
 #include "Brushes/SlateDynamicImageBrush.h"
 #include "Engine/World.h"
 #include "ImageCore.h"
@@ -116,8 +117,8 @@ void SBWMenu::Build()
 	{
 	case EBWMenuPage::Main:
 	case EBWMenuPage::Match:
-		Button(TEXT("DEPLOY"), TEXT("Start the match."), [Player] { Player->StartMatch(); });
-		Option(TEXT("Mode"), TEXT(""), [S] { return FString(FBWData::Mode(S->Mode).Name); }, [this, S](int32 Way)
+		Button(TEXT("DEPLOY"), S->Mode == EBWMode::Story ? TEXT("Start the mission.") : TEXT("Start the match."), [Player] { Player->StartMatch(); });
+		Option(TEXT("Mode"), TEXT("Free-for-all, team deathmatch, or the story."), [S] { return FString(FBWData::Mode(S->Mode).Name); }, [this, S](int32 Way)
 		{
 			S->Mode = (EBWMode)(((int32)S->Mode + Way + (int32)EBWMode::Count) % (int32)EBWMode::Count);
 			// The rows below depend on it.
@@ -125,7 +126,15 @@ void SBWMenu::Build()
 			Build();
 			Selected = Here;
 		});
-		Option(TEXT("Map"), TEXT(""), [S] { return FString(FBWData::Map(S->Map).Name); }, [S](int32 Way) { const int32 Count = FBWData::Maps().Num(); S->Map = (S->Map + Way + Count) % Count; });
+		if (S->Mode == EBWMode::Story)
+		{
+			const int32 Open = FMath::Clamp(S->MissionsOpen, 1, FMath::Max(1, FBWStoryBook::Get().Missions.Num()));
+			S->Mission = FMath::Clamp(S->Mission, 0, Open - 1);
+			Option(TEXT("Mission"), Open < FBWStoryBook::Get().Missions.Num() ? TEXT("Finish one to open the next.") : TEXT("All of them are open."),
+				[S] { const FBWMission* M = FBWStoryBook::Mission(S->Mission); return M ? FString::Printf(TEXT("%d  %s"), S->Mission + 1, *M->Title) : FString(TEXT("NONE")); },
+				[S, Open](int32 Way) { S->Mission = (S->Mission + Way + Open) % Open; });
+		}
+		else { Option(TEXT("Map"), TEXT(""), [S] { return FString(FBWData::Map(S->Map).Name); }, [S](int32 Way) { const int32 Count = FBWData::Maps().Num(); S->Map = (S->Map + Way + Count) % Count; }); }
 		Guns();
 		Option(TEXT("Bot skill"), TEXT("Changes how fast they react, how well they aim and how hard they hit."), [S] { return FString(FBWData::Skill(S->Difficulty).Name); }, [S](int32 Way) { S->Difficulty = (EBWDifficulty)(((int32)S->Difficulty + Way + (int32)EBWDifficulty::Count) % (int32)EBWDifficulty::Count); });
 		if (S->Mode == EBWMode::TeamDeathmatch)
@@ -133,7 +142,7 @@ void SBWMenu::Build()
 			Option(TEXT("Team size"), TEXT("Players on each side, counting you. Bots fill the rest. Fewer is easier on a laptop."), [S] { return FString::Printf(TEXT("%d V %d"), S->TeamSize, S->TeamSize); }, [S](int32 Way) { S->TeamSize = FMath::Clamp(S->TeamSize + Way, 2, 6); });
 			Option(TEXT("Score to win"), TEXT("Team eliminations. The match also ends after ten minutes."), [S] { return FString::FromInt(S->TeamScoreLimit); }, [S](int32 Way) { S->TeamScoreLimit = FMath::Clamp(S->TeamScoreLimit + Way * 5, 10, 150); });
 		}
-		else
+		else if (S->Mode == EBWMode::FreeForAll)
 		{
 			Option(TEXT("Opponents"), TEXT("Bots in the match. Fewer is easier on a laptop."), [S] { return FString::FromInt(S->BotCount); }, [S](int32 Way) { S->BotCount = FMath::Clamp(S->BotCount + Way, 1, 11); });
 			Option(TEXT("Score to win"), TEXT("The match also ends after ten minutes."), [S] { return FString::FromInt(S->ScoreLimit); }, [S](int32 Way) { S->ScoreLimit = FMath::Clamp(S->ScoreLimit + Way * 5, 5, 100); });
@@ -215,11 +224,17 @@ void SBWMenu::Build()
 		Button(TEXT("Graphics"), TEXT("Quality, ray tracing, resolution, window."), [this] { Go(EBWMenuPage::Graphics); });
 		Button(TEXT("Settings"), TEXT("Sensitivity, aim, sound."), [this] { Go(EBWMenuPage::Settings); });
 		Button(TEXT("Controls"), TEXT("Every button, for keyboard and controller."), [this] { Go(EBWMenuPage::Controls); });
-		Button(TEXT("Restart match"), TEXT("Scores go back to zero."), [Player] { Player->StartMatch(); });
-		Button(TEXT("Leave match"), TEXT("Back to the main menu."), [Player] { Player->QuitToMenu(); });
+		if (S->Mode == EBWMode::Story)
+		{
+			Button(TEXT("Last checkpoint"), TEXT("Back to where this objective started."), [Player] { Player->RetryStory(); });
+			Button(TEXT("Restart mission"), TEXT("From the beginning."), [Player] { Player->StartMatch(); });
+		}
+		else { Button(TEXT("Restart match"), TEXT("Scores go back to zero."), [Player] { Player->StartMatch(); }); }
+		Button(S->Mode == EBWMode::Story ? TEXT("Leave mission") : TEXT("Leave match"), TEXT("Back to the main menu."), [Player] { Player->QuitToMenu(); });
 		break;
 
 	case EBWMenuPage::Results:
+		if (S->Mode == EBWMode::Story && S->Mission + 1 < FBWStoryBook::Get().Missions.Num()) { Button(TEXT("Next mission"), TEXT(""), [Player] { Player->NextMission(); }); }
 		Button(TEXT("Play again"), TEXT(""), [Player] { Player->StartMatch(); });
 		Button(TEXT("Main menu"), TEXT(""), [Player] { Player->QuitToMenu(); });
 		break;
@@ -380,7 +395,9 @@ void SBWMenu::PaintMapCard(FBWDraw& D, const ABWPlayerController& Player) const
 {
 	const UBWSettings* S = UBWSettings::Get();
 	if (!S) { return; }
-	const FBWMapInfo& Map = FBWData::Map(S->Map);
+	const FBWMission* Mission = S->Mode == EBWMode::Story ? FBWStoryBook::Mission(S->Mission) : nullptr;
+	const int32 Shown = Mission ? FMath::Max(0, FBWStoryBook::MapOf(S->Mission)) : S->Map;
+	const FBWMapInfo& Map = FBWData::Map(Shown);
 	const FBWModeInfo& Mode = FBWData::Mode(S->Mode);
 	const float W = 700.f;
 	const float H = W * 9.f / 16.f;
@@ -388,16 +405,44 @@ void SBWMenu::PaintMapCard(FBWDraw& D, const ABWPlayerController& Player) const
 	const float Y = 300.f;
 	D.Rect(X - 2.f, Y - 2.f, W + 4.f, H + 186.f, FLinearColor(0.012f, 0.014f, 0.016f, 0.84f));
 	++D.Layer;
-	const TSharedPtr<FSlateBrush> Picture = Pictures.IsValidIndex(S->Map) ? Pictures[S->Map] : nullptr;
+	const TSharedPtr<FSlateBrush> Picture = Pictures.IsValidIndex(Shown) ? Pictures[Shown] : nullptr;
 	if (Picture) { D.Image(Picture.Get(), X, Y, W, H); }
 	else { D.Rect(X, Y, W, H, FLinearColor(0.05f, 0.055f, 0.06f, 1.f)); }
 	++D.Layer;
 	D.Gradient(X, Y + H * 0.55f, W, H * 0.45f, FLinearColor(0.f, 0.f, 0.f, 0.f), FLinearColor(0.f, 0.f, 0.f, 0.8f), false);
 	++D.Layer;
-	D.Text(Map.Name, X + 24.f, Y + H - 74.f, 54.f, White);
+	D.Text(Mission ? *Mission->Title : Map.Name, X + 24.f, Y + H - 74.f, 54.f, White);
 	D.Rect(X, Y + H, W, 3.f, Accent);
-	D.Text(Map.Description, X + 24.f, Y + H + 18.f, 21.f, White, 0.f, false);
-	if (!ABWPlayerController::IsMapBuilt(S->Map)) { D.Text(TEXT("Not built yet. Close the game and run 2_BuildContent.bat."), X + 24.f, Y + H + 48.f, 20.f, Danger, 0.f, false); }
+	if (Mission)
+	{
+		D.Text(Mission->Where, X + 24.f, Y + H + 14.f, 22.f, Accent);
+		float Line = Y + H + 46.f;
+		if (!ABWPlayerController::IsMapBuilt(Shown)) { D.Text(TEXT("This map isn't built yet. Close the game and run 2_BuildContent.bat."), X + 24.f, Line, 20.f, Danger, 0.f, false); }
+		else if (Mission->Brief.Num())
+		{
+			for (const FString& Text : D.Wrap(Mission->Brief[0], 21.f, W - 48.f, false))
+			{
+				D.Text(Text, X + 24.f, Line, 21.f, White, 0.f, false);
+				Line += 28.f;
+			}
+		}
+		return;
+	}
+	if (S->Mode == EBWMode::Story)
+	{
+		D.Text(FBWStoryBook::Get().Problem, X + 24.f, Y + H + 18.f, 20.f, Danger, 0.f, false);
+		return;
+	}
+	if (!ABWPlayerController::IsMapBuilt(S->Map)) { D.Text(TEXT("Not built yet. Close the game and run 2_BuildContent.bat."), X + 24.f, Y + H + 18.f, 20.f, Danger, 0.f, false); }
+	else
+	{
+		float Line = Y + H + 14.f;
+		for (const FString& Text : D.Wrap(Map.Description, 21.f, W - 48.f, false))
+		{
+			D.Text(Text, X + 24.f, Line, 21.f, White, 0.f, false);
+			Line += 30.f;
+		}
+	}
 	D.Text(Mode.Name, X + 24.f, Y + H + 92.f, 28.f, Accent);
 	D.Text(Mode.Description, X + 24.f, Y + H + 130.f, 21.f, Dim, 0.f, false);
 }
@@ -422,7 +467,24 @@ int32 SBWMenu::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry
 		const float H = D.Width * 9.f / 16.f;
 		if (Pictures.IsValidIndex(Index)) { D.Image(Pictures[Index].Get(), 0.f, (1080.f - H) * 0.5f, D.Width, H, 0.55f); }
 		++LayerId;
-		D.Text(FBWData::Map(Index).Name, ListLeft - 4.f, 760.f, 118.f, White);
+		const FBWMission* Mission = S && S->Mode == EBWMode::Story ? FBWStoryBook::Mission(S->Mission) : nullptr;
+		if (Mission)
+		{
+			// The briefing.
+			D.Gradient(0.f, 0.f, 1300.f, 1080.f, FLinearColor(0.f, 0.f, 0.f, 0.8f), FLinearColor(0.f, 0.f, 0.f, 0.f), true);
+			++LayerId;
+			float Y = 190.f;
+			for (const FString& Paragraph : Mission->Brief)
+			{
+				for (const FString& Text : D.Wrap(Paragraph, 28.f, 860.f, false))
+				{
+					D.Text(Text, ListLeft, Y, 28.f, White, 0.f, false);
+					Y += 38.f;
+				}
+				Y += 18.f;
+			}
+		}
+		D.Text(Mission ? *Mission->Title : FBWData::Map(Index).Name, ListLeft - 4.f, 760.f, 118.f, White);
 		D.Rect(ListLeft, 906.f, 92.f, 5.f, Accent);
 		D.Text(FString::Printf(TEXT("%s  /  LOADING"), S ? FBWData::Mode(S->Mode).Name : TEXT("")), ListLeft, 922.f, 23.f, Dim, 0.f, false);
 		return LayerId + 1;
@@ -435,14 +497,30 @@ int32 SBWMenu::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry
 		const ABWGameMode* Mode = Player->GetWorld()->GetAuthGameMode<ABWGameMode>();
 		const TArray<ABWPlayerState*> Table = Mode ? Mode->GetStandings() : TArray<ABWPlayerState*>();
 		const int32 Result = Mode ? Mode->GetPlayerResult() : 0;
-		D.Text(Result > 0 ? TEXT("VICTORY") : Result < 0 ? TEXT("DEFEAT") : TEXT("DRAW"), ListLeft, 84.f, 96.f, Result > 0 ? Accent : White);
+		const ABWStory* Story = Mode ? Mode->GetStory() : nullptr;
+		D.Text(Story ? TEXT("MISSION COMPLETE") : Result > 0 ? TEXT("VICTORY") : Result < 0 ? TEXT("DEFEAT") : TEXT("DRAW"), ListLeft, 84.f, 96.f, Result > 0 ? Accent : White);
 		FString Line;
-		if (Mode && Mode->IsTeamGame()) { Line = FString::Printf(TEXT("%s %d   %s %d"), FBWData::TeamName(BWTeam::Home), Mode->GetTeamScore(BWTeam::Home), FBWData::TeamName(BWTeam::Away), Mode->GetTeamScore(BWTeam::Away)); }
+		if (Story) { Line = FString::Printf(TEXT("%d MINUTES   %d ELIMINATIONS   %d %s"), FMath::Max(1, FMath::RoundToInt32(Story->GetMinutes())), Story->GetKills(), Story->GetFalls(), Story->GetFalls() == 1 ? TEXT("DEATH") : TEXT("DEATHS")); }
+		else if (Mode && Mode->IsTeamGame()) { Line = FString::Printf(TEXT("%s %d   %s %d"), FBWData::TeamName(BWTeam::Home), Mode->GetTeamScore(BWTeam::Home), FBWData::TeamName(BWTeam::Away), Mode->GetTeamScore(BWTeam::Away)); }
 		else if (Result > 0) { Line = TEXT("Nobody else came close."); }
 		else if (Result == 0) { Line = TEXT("Level at the top."); }
 		else if (Table.Num()) { Line = FString::Printf(TEXT("%s took it with %d eliminations."), *Table[0]->GetPlayerName(), Table[0]->Kills); }
 		D.Text(Line, ListLeft + 4.f, 200.f, 27.f, Dim, 0.f, false);
-		SBWHud::PaintStandings(D, *Player, ListLeft, 256.f, 860.f, 520.f);
+		const FBWMission* Mission = Story ? Story->GetMission() : nullptr;
+		if (Mission)
+		{
+			float Y = 286.f;
+			for (const FString& Paragraph : Mission->Ending)
+			{
+				for (const FString& Text : D.Wrap(Paragraph, 29.f, 900.f, false))
+				{
+					D.Text(Text, ListLeft + 4.f, Y, 29.f, White, 0.f, false);
+					Y += 39.f;
+				}
+				Y += 18.f;
+			}
+		}
+		else { SBWHud::PaintStandings(D, *Player, ListLeft, 256.f, 860.f, 520.f); }
 	}
 	else if (Page == EBWMenuPage::Settings || Page == EBWMenuPage::Graphics || Page == EBWMenuPage::Controls)
 	{

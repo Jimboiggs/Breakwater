@@ -54,6 +54,8 @@ void UBWSettings::SetToDefaults()
 	ScoreLimit = 30;
 	TeamSize = 4;
 	TeamScoreLimit = 50;
+	Mission = 0;
+	MissionsOpen = 1;
 }
 
 void UBWSettings::UsePreset(EBWPreset Which)

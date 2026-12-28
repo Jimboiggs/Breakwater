@@ -97,6 +97,8 @@ public:
 	UPROPERTY(Config) int32 ScoreLimit;
 	UPROPERTY(Config) int32 TeamSize;
 	UPROPERTY(Config) int32 TeamScoreLimit;
+	UPROPERTY(Config) int32 Mission;				// the one picked in the menu
+	UPROPERTY(Config) int32 MissionsOpen;			// how many can be played so far
 
 	/** Set while a different map loads, so the match starts by itself once we get there. */
 	bool bStartOnLoad = false;

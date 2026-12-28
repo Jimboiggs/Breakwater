@@ -833,7 +833,7 @@ void ABWCharacter::ReceiveHit(float Damage, EBWHitZone Zone, ABWCharacter* Shoot
 	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
 	if (Mode && !Mode->IsPlaying()) { return; }
 
-	Health -= Damage;
+	Health -= Damage / FMath::Max(0.1f, Toughness);
 	LastHurtTime = GetWorld()->GetTimeSeconds();
 	LastAttacker = Shooter;
 	if (UBWSoldierAnim* Anim = GetSoldierAnim())

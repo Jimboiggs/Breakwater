@@ -86,6 +86,26 @@ struct FBWDraw
 		if (bShadow) { FSlateDrawElement::MakeText(Out, Layer, Box(Left + 1.5f, Y + 1.5f, 2000.f, Size * 2.f), Text, Info, ESlateDrawEffect::None, Tint(FLinearColor(0.f, 0.f, 0.f, C.A * 0.6f))); }
 		FSlateDrawElement::MakeText(Out, Layer, Box(Left, Y, 2000.f, Size * 2.f), Text, Info, ESlateDrawEffect::None, Tint(C));
 	}
+	/** Breaks a sentence into lines that fit. */
+	TArray<FString> Wrap(const FString& Text, float Size, float MaxWidth, bool bBold = true) const
+	{
+		TArray<FString> Words;
+		TArray<FString> Lines;
+		Text.ParseIntoArray(Words, TEXT(" "));
+		FString Line;
+		for (const FString& Word : Words)
+		{
+			const FString Longer = Line.IsEmpty() ? Word : Line + TEXT(" ") + Word;
+			if (!Line.IsEmpty() && Measure(Longer, Size, bBold).X > MaxWidth)
+			{
+				Lines.Add(Line);
+				Line = Word;
+			}
+			else { Line = Longer; }
+		}
+		if (!Line.IsEmpty()) { Lines.Add(Line); }
+		return Lines;
+	}
 	/** Raw triangles, for shapes boxes can't make. Points are in canvas units, three per triangle. */
 	void Triangles(const TArray<FVector2D>& Points, const TArray<FLinearColor>& Colours)
 	{

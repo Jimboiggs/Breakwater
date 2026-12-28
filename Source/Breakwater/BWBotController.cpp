@@ -394,6 +394,41 @@ bool ABWBotController::TryQuietGear()
 	return false;
 }
 
+bool ABWBotController::DoDuty()
+{
+	const float Now = GetWorld()->GetTimeSeconds();
+	const UBWNavGrid* Grid = GetWorld()->GetSubsystem<UBWNavGrid>();
+	if (Duty == EDuty::Free || !Grid) { return false; }
+	FVector P;
+	if (Duty == EDuty::Guard)
+	{
+		// Wander about the place, stopping now and then to look round.
+		if (Path.Num() == 0 && Now >= PauseUntil)
+		{
+			const bool bAway = FVector::Dist2D(Body->GetActorLocation(), Post) > PostRadius + 200.f;
+			if (Grid->RandomNear(Post, 0.f, PostRadius, P) && FMath::Abs(P.Z - Post.Z) < 160.f) { GoTo(P, bAway); }
+			PauseUntil = Now + FMath::FRandRange(1.5f, 5.f);
+		}
+		return true;
+	}
+
+	const APlayerController* Player = GetWorld()->GetFirstPlayerController();
+	const ABWCharacter* Them = Player ? Cast<ABWCharacter>(Player->GetPawn()) : nullptr;
+	if (!Them || !Them->IsAlive()) { return true; }
+	const FVector Theirs = Them->GetActorLocation() - FVector(0.f, 0.f, 90.f);
+	const float Gap = FVector::Dist2D(Body->GetActorLocation(), Theirs) + 2.f * FMath::Abs(Body->GetActorLocation().Z - Them->GetActorLocation().Z);
+	const float Near = Duty == EDuty::Follow ? 420.f : 600.f;
+	// The place we are heading for goes stale as they move.
+	const bool bStale = Path.Num() > 0 && FVector::Dist2D(Path.Last(), Theirs) > Near * 1.9f && Now - PlanStarted > 1.f;
+	if ((Path.Num() == 0 && Now >= PauseUntil && (Gap > Near || Duty == EDuty::Hunt)) || bStale)
+	{
+		if (Grid->RandomNear(Theirs, 130.f, Near, P)) { GoTo(P, Gap > (Duty == EDuty::Follow ? 700.f : 1500.f)); }
+		PauseUntil = Now + (Duty == EDuty::Follow ? FMath::FRandRange(0.2f, 0.7f) : FMath::FRandRange(0.5f, 2.f));
+		PlanStarted = Now;
+	}
+	return true;
+}
+
 void ABWBotController::Think()
 {
 	const float Now = GetWorld()->GetTimeSeconds();
@@ -455,6 +490,13 @@ void ABWBotController::Think()
 		break;
 
 	case EPlan::Hunt:
+		// Whoever is with you doesn't run off after stragglers.
+		if (!bVisible && Duty == EDuty::Follow && Now - PlanStarted > 2.5f)
+		{
+			Target = nullptr;
+			SetPlan(EPlan::Roam);
+			break;
+		}
 		if (bVisible)
 		{
 			SetPlan(EPlan::Fight);
@@ -499,6 +541,7 @@ void ABWBotController::Think()
 			SetPlan(EPlan::Fight);
 			break;
 		}
+		if (DoDuty()) { break; }
 		if (Path.Num() == 0 && Now >= PauseUntil)
 		{
 			// Prefer places a fight is likely, but not the one we're standing in, and not where a crowd already is.

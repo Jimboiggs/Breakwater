@@ -8,6 +8,7 @@
 #include "BWPlayerController.h"
 #include "BWQuad.h"
 #include "BWSettings.h"
+#include "BWStory.h"
 #include "BWYard.h"
 #include "Breakwater.h"
 #include "Engine/World.h"
@@ -73,6 +74,29 @@ void ABWGameMode::StartMatch(const FBWMatchOptions& InOptions)
 		State->ResetMatch();
 		State->Team = IsTeamGame() ? BWTeam::Home : BWTeam::None;
 	}
+	if (Story)
+	{
+		Story->Destroy();
+		Story = nullptr;
+	}
+	if (IsStory())
+	{
+		// No clock and no score. The mission decides when it is over.
+		Options.TimeLimit = 360000.f;
+		Options.ScoreLimit = 1000000;
+		Story = GetWorld()->SpawnActor<ABWStory>();
+		if (Story && Story->Begin(Options.Mission))
+		{
+			SetPhase(EBWMatchPhase::Countdown, 4.f);
+			LastBeep = 0;
+			return;
+		}
+		UE_LOG(LogBreakwater, Error, TEXT("Mission %d can't be played: %s"), Options.Mission + 1, *FBWStoryBook::Get().Problem);
+		if (Story) { Story->Destroy(); }
+		Story = nullptr;
+		if (ABWPlayerController* Me = Cast<ABWPlayerController>(Player)) { Me->QuitToMenu(); }
+		return;
+	}
 	SpawnBots();
 	SetPhase(EBWMatchPhase::Countdown, 3.f);
 	LastBeep = 4;
@@ -84,6 +108,11 @@ void ABWGameMode::ReturnToMenu()
 {
 	GetWorldSettings()->SetTimeDilation(1.f);
 	ClearFighters();
+	if (Story)
+	{
+		Story->Destroy();
+		Story = nullptr;
+	}
 	SetPhase(EBWMatchPhase::Menu, 0.f);
 }
 
@@ -208,18 +237,21 @@ FTransform ABWGameMode::ChooseSpawn(const AController* Who)
 
 void ABWGameMode::SpawnFighter(AController* Who)
 {
-	if (!Who || !Yard) { return; }
+	if (Who && Yard) { SpawnFighterAt(Who, ChooseSpawn(Who), Options.Difficulty); }
+}
+
+ABWCharacter* ABWGameMode::SpawnFighterAt(AController* Who, const FTransform& Spot, EBWDifficulty Skill)
+{
 	const bool bPlayer = Who->IsPlayerController();
-	const FTransform Spot = ChooseSpawn(Who);
 	const FTransform At(Spot.GetRotation(), Spot.GetLocation() + FVector(0.f, 0.f, 95.f));
 	UClass* Class = bPlayer ? ABWPlayerCharacter::StaticClass() : ABWBotCharacter::StaticClass();
 
 	ABWCharacter* Fighter = GetWorld()->SpawnActorDeferred<ABWCharacter>(Class, At, Who, nullptr, ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn);
-	if (!Fighter) { return; }
+	if (!Fighter) { return nullptr; }
 	if (const ABWBotController* Bot = Cast<ABWBotController>(Who))
 	{
 		Fighter->OutfitIndex = Bot->Outfit;
-		Fighter->DamageScale = FBWData::Skill(Options.Difficulty).DamageScale;
+		Fighter->DamageScale = FBWData::Skill(Skill).DamageScale;
 	}
 	else { Fighter->OutfitIndex = 1; }		// matches the sleeves you see in first person
 	const ABWPlayerState* Identity = Who->GetPlayerState<ABWPlayerState>();
@@ -234,10 +266,65 @@ void ABWGameMode::SpawnFighter(AController* Who)
 	const UBWSettings* Settings = UBWSettings::Get();
 	if (bPlayer && Settings) { Fighter->SetGear(Settings->Lethal, Settings->Tactical, true); }
 	else { Fighter->SetGear(FBWData::RandomGear(BWSlot::Lethal), FBWData::RandomGear(BWSlot::Tactical), true); }
+	return Fighter;
+}
+
+ABWBotController* ABWGameMode::AddFighter(int32 Team, const FString& Name, const FVector& Floor, float Yaw, EBWDifficulty Skill, float Toughness)
+{
+	ABWBotController* Bot = GetWorld()->SpawnActor<ABWBotController>();
+	if (!Bot) { return nullptr; }
+	Bot->SetSkill(Skill);
+	Bot->Outfit = Team == BWTeam::Home ? 1 : 2;
+	if (ABWPlayerState* State = Bot->GetPlayerState<ABWPlayerState>())
+	{
+		State->SetPlayerName(Name);
+		State->ResetMatch();
+		State->Team = Team;
+		State->Weapon = BotWeapon();
+	}
+	ABWCharacter* Fighter = SpawnFighterAt(Bot, FTransform(FRotator(0.f, Yaw, 0.f), Floor), Skill);
+	if (!Fighter)
+	{
+		Bot->Destroy();
+		return nullptr;
+	}
+	Fighter->Toughness = Toughness;
+	Bots.Add(Bot);
+	return Bot;
+}
+
+void ABWGameMode::PutPlayer(const FVector& Floor, float Yaw)
+{
+	if (APlayerController* Player = GetWorld()->GetFirstPlayerController()) { SpawnFighterAt(Player, FTransform(FRotator(0.f, Yaw, 0.f), Floor), Options.Difficulty); }
+}
+
+void ABWGameMode::DropBot(ABWBotController* Bot)
+{
+	if (!Bot) { return; }
+	Bots.Remove(Bot);
+	if (ABWCharacter* Body = Cast<ABWCharacter>(Bot->GetPawn()))
+	{
+		// Leaving on their own two feet.
+		Fighters.Remove(Body);
+		Bot->UnPossess();
+		Body->Destroy();
+	}
+	Bot->SetLifeSpan(1.f);		// not at once: whoever told us about a death may still be using it
+}
+
+void ABWGameMode::CompleteStory()
+{
+	if (UBWSettings* Settings = UBWSettings::Get())
+	{
+		Settings->MissionsOpen = FMath::Clamp(FMath::Max(Settings->MissionsOpen, Options.Mission + 2), 1, FMath::Max(1, FBWStoryBook::Get().Missions.Num()));
+		Settings->SaveSettings();
+	}
+	FinishMatch();
 }
 
 float ABWGameMode::GetRespawnRemaining(const AController* Who) const
 {
+	if (IsStory()) { return Story ? Story->GetRetryIn() : 0.f; }
 	for (const FPendingSpawn& P : Pending)
 	{
 		if (P.Who.Get() == Who) { return FMath::Max(0.f, P.Time - GetWorld()->GetTimeSeconds()); }
@@ -265,6 +352,7 @@ int32 ABWGameMode::GetPlayerResult() const
 	const APlayerController* Player = GetWorld()->GetFirstPlayerController();
 	const ABWPlayerState* Mine = Player ? Player->GetPlayerState<ABWPlayerState>() : nullptr;
 	if (!Mine) { return 0; }
+	if (IsStory()) { return Story && Story->IsComplete() ? 1 : -1; }
 	if (IsTeamGame()) { return FMath::Sign(TeamScores[BWTeam::Home] - TeamScores[BWTeam::Away]); }
 	int32 BestOther = 0;
 	for (const ABWPlayerState* S : GetStandings())
@@ -367,6 +455,11 @@ void ABWGameMode::ReportKill(ABWCharacter* Killer, ABWCharacter* Victim, bool bH
 	{
 		VictimController->UnPossess();
 		if (ABWPlayerController* Player = Cast<ABWPlayerController>(VictimController)) { Player->OnKilledBy(Killer, Victim); }
+		if (IsStory())
+		{
+			if (Story) { Story->OnDown(VictimController, Killer); }
+			return;
+		}
 		const float Wait = Options.RespawnDelay + (VictimController->IsPlayerController() ? 0.f : FMath::FRandRange(0.f, 1.5f));
 		Pending.Add({ VictimController, (float)GetWorld()->GetTimeSeconds() + Wait });
 	}

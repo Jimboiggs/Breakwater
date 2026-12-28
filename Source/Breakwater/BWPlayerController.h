@@ -89,6 +89,9 @@ public:
 	void StartMatch();
 	void Resume();
 	void QuitToMenu();
+	/** Story: back to the last checkpoint, or on to the next mission. */
+	void RetryStory();
+	void NextMission();
 	void OpenPause();
 	bool IsMenuOpen() const { return bMenuOpen; }
 	bool IsUsingGamepad() const { return bGamepad; }

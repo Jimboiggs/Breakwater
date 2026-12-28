@@ -41,6 +41,7 @@ enum class EBWMode : uint8
 {
 	FreeForAll,
 	TeamDeathmatch,
+	Story,
 	Count UMETA(Hidden)
 };
 
@@ -243,4 +244,5 @@ struct BREAKWATER_API FBWMatchOptions
 	UPROPERTY() float TimeLimit = 600.f;
 	UPROPERTY() float RespawnDelay = 3.f;
 	UPROPERTY() EBWDifficulty Difficulty = EBWDifficulty::Regular;
+	UPROPERTY() int32 Mission = 0;				// story only
 };

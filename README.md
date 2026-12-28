@@ -5,6 +5,7 @@ A first person shooter against bots, for Unreal Engine 5.9. Everyone comes back 
 **Modes**, picked in the main menu:
 - **Free for all.** You against 7 bots, first to 30 kills, or the most kills after ten minutes.
 - **Team deathmatch.** Four against four, first team to 50. You are with the Wardens in olive, the Raiders wear black. Team mates cannot hurt each other.
+- **Story.** Eight missions, one on each map, called *Lantern*. See below.
 
 **Maps**, picked in the main menu:
 - **Terminal 4.** A container yard. Close, lots of corners.
@@ -28,6 +29,19 @@ A first person shooter against bots, for Unreal Engine 5.9. Everyone comes back 
 - **Flash grenade.** Blinds anyone looking towards it, you included.
 - **Stun grenade.** Slows people down, feet and hands both.
 - **Stim.** Heals you at once and quickens your step for five seconds.
+
+## The story
+
+Pick **Story** under Mode in the main menu. Finishing a mission opens the next one.
+
+You are Tern, one of the Wardens, a small crew who recover things for ports and insurers. Somebody has closed a harbour to look for a single crate, and it isn't guns inside. The missions run through all eight maps, from the container yard at dawn to a yacht at sunset.
+
+- The orange diamond marks where to go. Hold **F** (D-pad up) for anything you have to do by hand.
+- Dying puts you back at the last checkpoint. "Last checkpoint" in the pause menu does the same.
+- You keep the guns and equipment picked in the menu, and Bot skill sets how hard it is.
+- What people say appears as subtitles. There are no voices.
+
+All of it lives in `Content\UI\Story.json`: lines, objectives, places, and how many Raiders turn up. Change it in Notepad and start the game again, no building needed. `STORY.md` has the plot in full, so leave it until you have played.
 
 ## Already set up? Getting an update
 
@@ -127,6 +141,7 @@ Turn on "Show frame rate" to see the effect of each.
 - The models were checked against what Unreal's importer reads.
 - All the maps were checked with the same walking rules the bots use: every spawn point, every open building and every vehicle can be reached.
 - The quad bike's handling was tested on its own, outside the engine.
+- Every place in the story was checked the same way: you can get there, and there is room for everyone who turns up.
 - The map pictures in the menu are renders of the models, not screenshots of the game.
 
 I have not run any of this inside Unreal. Frame rates and the quality levels above are estimates that nobody has measured yet. Expect the first run to turn up something to fix.

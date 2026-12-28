@@ -246,6 +246,7 @@ const FBWModeInfo& FBWData::Mode(EBWMode Mode)
 	static const FBWModeInfo Table[] = {
 		{ TEXT("FREE-FOR-ALL"), TEXT("Everyone is an enemy. Most eliminations wins.") },
 		{ TEXT("TEAM DEATHMATCH"), TEXT("Two sides, one shared score. You can't hurt your own team.") },
+		{ TEXT("STORY"), TEXT("Eight missions with the Wardens, one on each map.") },
 	};
 	return Table[FMath::Clamp<int32>((int32)Mode, 0, UE_ARRAY_COUNT(Table) - 1)];
 }

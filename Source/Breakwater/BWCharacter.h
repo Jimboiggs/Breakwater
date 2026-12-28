@@ -119,6 +119,8 @@ public:
 
 	/** Changes how much damage this character deals (bot difficulty). */
 	float DamageScale = 1.f;
+	/** Damage taken is divided by this. */
+	float Toughness = 1.f;
 	int32 OutfitIndex = 0;
 
 protected:

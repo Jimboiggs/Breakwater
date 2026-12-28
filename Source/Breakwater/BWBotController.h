@@ -35,6 +35,19 @@ public:
 	virtual void UpdateControlRotation(float DeltaTime, bool bUpdatePawn = true) override {}	// we aim ourselves
 
 	void SetSkill(EBWDifficulty InDifficulty) { Difficulty = InDifficulty; }
+	// ---- What to do when there is nobody to fight. Left alone, a bot roams the whole map.
+	/** Stay around one place. */
+	void SetPost(const FVector& Place, float Radius)
+	{
+		Duty = EDuty::Guard;
+		Post = Place;
+		PostRadius = Radius;
+	}
+	/** Go and find the player. */
+	void SetHunter() { Duty = EDuty::Hunt; }
+	/** Stay with the player. */
+	void SetFollower() { Duty = EDuty::Follow; }
+	bool IsFollower() const { return Duty == EDuty::Follow; }
 	void OnNoise(ABWCharacter* Source, const FVector& Location);
 	void OnShotBy(ABWCharacter* Attacker);
 	/** Blinded or stunned. */
@@ -56,6 +69,14 @@ private:
 		Hunt
 	};
 
+	enum class EDuty : uint8
+	{
+		Free,
+		Guard,
+		Hunt,
+		Follow
+	};
+
 	struct FSighting
 	{
 		TWeakObjectPtr<ABWCharacter> Who;
@@ -73,6 +94,8 @@ private:
 	void ChooseTarget();
 	void Think();
 	void SetPlan(EPlan NewPlan);
+	/** Moves according to our duty, if we have one. */
+	bool DoDuty();
 	void GoTo(const FVector& Place, bool bSprint);
 	bool FindCover(const FVector& Threat, FVector& OutPlace) const;
 	bool FindFightingSpot(const FVector& Threat, FVector& OutPlace) const;
@@ -92,6 +115,9 @@ private:
 	TArray<FSighting> Memory;
 	EBWDifficulty Difficulty = EBWDifficulty::Regular;
 	EPlan Plan = EPlan::Roam;
+	EDuty Duty = EDuty::Free;
+	FVector Post = FVector::ZeroVector;
+	float PostRadius = 500.f;
 
 	TArray<FVector> Path;
 	int32 PathIndex = 0;

@@ -131,6 +131,7 @@ void UBWAssets::Initialize(FSubsystemCollectionBase& Collection)
 	MineTrip = Sound(TEXT("S_MineTrip"));
 	Stim = Sound(TEXT("S_Stim"));
 	LoadSet(Splashes, TEXT("S_Splash"), 2);
+	LoadSet(Radio, TEXT("S_Radio"), 3);
 	LoadSet(Explosions, TEXT("S_Explosion"), 3);
 	LoadSet(GrenadeBounce, TEXT("S_GrenadeBounce"), 3);
 	ExplosionFar = Sound(TEXT("S_ExplosionFar"));

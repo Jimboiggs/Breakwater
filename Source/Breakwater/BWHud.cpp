@@ -6,6 +6,7 @@
 #include "BWPlayerController.h"
 #include "BWQuad.h"
 #include "BWSettings.h"
+#include "BWStory.h"
 #include "BWYard.h"
 #include "Engine/World.h"
 #include "Misc/App.h"
@@ -52,17 +53,18 @@ int32 SBWHud::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry,
 	++LayerId;
 	PaintRadar(D, *Player);
 	++LayerId;
-	PaintScore(D, *Player);
+	if (Mode->IsStory()) { PaintStory(D, *Player); }
+	else { PaintScore(D, *Player); }
 	PaintFeed(D, *Player);
 	if (Player->GetFeed().bDead && !Fighter) { PaintDeath(D, *Player); }
 
-	if (Mode->GetPhase() == EBWMatchPhase::Countdown)
+	if (Mode->GetPhase() == EBWMatchPhase::Countdown && !Mode->IsStory())
 	{
 		D.Text(FBWData::Mode(Mode->GetOptions().Mode).Name, D.Width * 0.5f, 296.f, 54.f, White, 0.5f);
 		D.Text(Mode->IsTeamGame() ? FString::Printf(TEXT("You are with the Wardens, in olive. First team to %d"), Mode->GetOptions().ScoreLimit) : FString::Printf(TEXT("First to %d eliminations"), Mode->GetOptions().ScoreLimit), D.Width * 0.5f, 366.f, 25.f, Dim, 0.5f, false);
 		D.Text(FString::FromInt(FMath::CeilToInt(Mode->GetCountdown())), D.Width * 0.5f, 410.f, 92.f, Accent, 0.5f);
 	}
-	if (Player->GetFeed().bScoreboard)
+	if (Player->GetFeed().bScoreboard && !Mode->IsStory())
 	{
 		++LayerId;
 		const float W = 860.f;
@@ -619,6 +621,120 @@ void SBWHud::PaintRiding(FBWDraw& D, const ABWPlayerController& Player) const
 	else if (const ABWQuad* Near = Player.GetQuadInReach())
 	{
 		D.Text(FString::Printf(TEXT("%s  %s"), bPad ? TEXT("D-PAD UP") : TEXT("F"), Near->GetKind() == EBWRide::Quad ? TEXT("RIDE") : TEXT("DRIVE")), D.Width * 0.5f, 632.f, 25.f, White, 0.5f);
+	}
+}
+
+void SBWHud::PaintStory(FBWDraw& D, const ABWPlayerController& Player) const
+{
+	const ABWGameMode* Mode = Player.GetWorld()->GetAuthGameMode<ABWGameMode>();
+	const ABWStory* Story = Mode->GetStory();
+	const FBWMission* Mission = Story ? Story->GetMission() : nullptr;
+	if (!Mission) { return; }
+	const float Middle = D.Width * 0.5f;
+	const FBWObjective* Goal = Story->GetObjective();
+
+	// The title comes up over black, then clears.
+	if (Mode->GetPhase() == EBWMatchPhase::Countdown)
+	{
+		const float Left = Mode->GetCountdown();
+		D.Rect(0.f, 0.f, D.Width, 1080.f, FLinearColor(0.f, 0.f, 0.f, FMath::Clamp(Left / 1.2f, 0.f, 1.f)));
+		++D.Layer;
+		D.Alpha = FMath::Clamp(Left / 0.6f, 0.f, 1.f);
+		D.Text(FString::Printf(TEXT("MISSION %d"), Story->GetMissionIndex() + 1), Middle, 392.f, 26.f, Accent, 0.5f);
+		D.Text(Mission->Title, Middle, 424.f, 96.f, White, 0.5f);
+		D.Text(Mission->Where, Middle, 552.f, 27.f, Dim, 0.5f, false);
+		D.Alpha = 1.f;
+		return;
+	}
+
+	// What to do, under the radar.
+	if (Goal && !Story->IsComplete())
+	{
+		const float X = 58.f;
+		float Y = 306.f;
+		const float Fresh = FMath::Clamp(1.f - Story->SinceObjective() / 1.6f, 0.f, 1.f);
+		const TArray<FString> Rows = D.Wrap(Goal->Text, 25.f, 330.f);
+		const float Progress = Story->GetProgress();
+		D.Gradient(0.f, Y - 8.f, 430.f, 44.f + Rows.Num() * 31.f + (Progress >= 0.f ? 20.f : 0.f), FLinearColor(0.f, 0.f, 0.f, 0.55f), FLinearColor(0.f, 0.f, 0.f, 0.f), true);
+		D.Rect(X - 14.f, Y, 4.f, 26.f + Rows.Num() * 31.f, FMath::Lerp(Accent, White, Fresh));
+		D.Text(TEXT("OBJECTIVE"), X, Y - 4.f, 18.f, Accent);
+		Y += 20.f;
+		for (const FString& Row : Rows)
+		{
+			D.Text(Row, X, Y, 25.f, White);
+			Y += 31.f;
+		}
+		if (Progress >= 0.f)
+		{
+			D.Rect(X, Y + 8.f, 260.f, 7.f, FLinearColor(1.f, 1.f, 1.f, 0.16f));
+			D.Rect(X, Y + 8.f, 260.f * Progress, 7.f, Accent);
+		}
+		else if (Goal->Goal == EBWGoal::Clear)
+		{
+			const int32 Left = Story->CountEnemies();
+			if (Left > 0 && Left <= 5) { D.Text(FString::Printf(TEXT("%d LEFT"), Left), X, Y + 1.f, 21.f, Dim); }
+		}
+	}
+	if (Story->SinceCheckpoint() < 2.6f)
+	{
+		const float Show = FMath::Clamp(2.6f - Story->SinceCheckpoint(), 0.f, 1.f);
+		D.Text(TEXT("CHECKPOINT"), Middle, 96.f, 26.f, FLinearColor(White.R, White.G, White.B, Show), 0.5f);
+	}
+
+	// Where to go. Markers for things off to the side wait at the edge of the screen.
+	TArray<FVector> Marks;
+	Story->GetMarkers(Marks);
+	const ABWPlayerCharacter* Me = Player.GetFighter();
+	if (Me && !Me->IsScopedIn() && Player.PlayerCameraManager)
+	{
+		const FVector Eye = Player.PlayerCameraManager->GetCameraLocation();
+		const FRotator View = Player.PlayerCameraManager->GetCameraRotation();
+		const float Focal = 960.f / FMath::Tan(FMath::DegreesToRadians(Player.PlayerCameraManager->GetFOVAngle() * 0.5f));
+		const FVector2D Centre(Middle, 540.f);
+		for (const FVector& Mark : Marks)
+		{
+			const FVector Local = View.UnrotateVector(Mark - Eye);
+			FVector2D At = Centre;
+			bool bEdge = false;
+			if (Local.X > 40.f) { At += FVector2D(Local.Y / Local.X * Focal, -Local.Z / Local.X * Focal); }
+			else
+			{
+				At += FVector2D(Local.Y >= 0.f ? 3000.f : -3000.f, 0.f);
+				bEdge = true;
+			}
+			const FVector2D Kept(FMath::Clamp(At.X, 90.0, D.Width - 90.0), FMath::Clamp(At.Y, 120.0, 860.0));
+			bEdge |= !Kept.Equals(At, 1.0);
+			At = Kept;
+			const bool bInTheWay = FVector2D::Distance(At, Centre) < 90.f;
+			const FLinearColor Ink(Accent.R, Accent.G, Accent.B, bInTheWay ? 0.35f : bEdge ? 0.7f : 0.95f);
+			const float R = 11.f;
+			D.Triangles({ At + FVector2D(0.f, -R), At + FVector2D(R, 0.f), At + FVector2D(0.f, R), At + FVector2D(0.f, -R), At + FVector2D(0.f, R), At + FVector2D(-R, 0.f) }, { Ink });
+			D.Text(FString::Printf(TEXT("%.0f M"), Local.Size() * 0.01f), At.X, At.Y + 14.f, 19.f, FLinearColor(White.R, White.G, White.B, Ink.A), 0.5f, false);
+		}
+	}
+
+	if (Goal && Story->CanUse())
+	{
+		const FString Prompt = FString::Printf(TEXT("HOLD %s  %s"), Player.IsUsingGamepad() ? TEXT("D-PAD UP") : TEXT("F"), Goal->Verb.IsEmpty() ? TEXT("USE") : *Goal->Verb.ToUpper());
+		D.Text(Prompt, Middle, 632.f, 27.f, White, 0.5f);
+		D.Rect(Middle - 130.f, 672.f, 260.f, 7.f, FLinearColor(0.f, 0.f, 0.f, 0.5f));
+		D.Rect(Middle - 130.f, 672.f, 260.f * FMath::Max(0.f, Story->GetProgress()), 7.f, Accent);
+	}
+
+	// Whoever is talking.
+	if (const FBWLine* Line = Story->GetLine())
+	{
+		const TArray<FString> Rows = D.Wrap(Line->Text, 28.f, 860.f, false);
+		float Y = 900.f - Rows.Num() * 35.f;
+		float Widest = D.Measure(Line->Who, 21.f).X;
+		for (const FString& Row : Rows) { Widest = FMath::Max(Widest, (float)D.Measure(Row, 28.f, false).X); }
+		D.Rect(Middle - Widest * 0.5f - 22.f, Y - 34.f, Widest + 44.f, Rows.Num() * 35.f + 44.f, FLinearColor(0.f, 0.f, 0.f, 0.52f));
+		D.Text(Line->Who, Middle, Y - 30.f, 21.f, Accent, 0.5f);
+		for (const FString& Row : Rows)
+		{
+			D.Text(Row, Middle, Y - 2.f, 28.f, White, 0.5f, false);
+			Y += 35.f;
+		}
 	}
 }
 

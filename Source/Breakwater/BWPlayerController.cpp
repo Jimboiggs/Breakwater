@@ -6,6 +6,7 @@
 #include "BWPlayerCharacter.h"
 #include "BWQuad.h"
 #include "BWSettings.h"
+#include "BWStory.h"
 #include "BWYard.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -371,6 +372,7 @@ void ABWPlayerController::OnInteract()
 		SetControlRotation(FRotator(0.f, GetControlRotation().Yaw, 0.f));
 		Fighter->SetAiming(bAimHeld);
 	}
+	else if (const ABWStory* Story = Mode->GetStory(); Story && Story->CanUse()) {}		// the button is busy, see ABWStory::Tick
 	else if (ABWQuad* Near = QuadInReach.Get())
 	{
 		Near->Mount(Fighter);
@@ -723,6 +725,11 @@ bool ABWPlayerController::IsMapBuilt(int32 Index)
 void ABWPlayerController::StartMatch()
 {
 	UBWSettings* Choice = UBWSettings::Get();
+	if (Choice && Choice->Mode == EBWMode::Story)
+	{
+		const int32 Where = FBWStoryBook::MapOf(Choice->Mission);
+		if (Where != INDEX_NONE) { Choice->Map = Where; }
+	}
 	if (Choice && GetCurrentMap() != Choice->Map && TravelIn == 0)
 	{
 		if (IsMapBuilt(Choice->Map))
@@ -750,6 +757,7 @@ void ABWPlayerController::StartMatch()
 	Options.TeamSize = Settings->TeamSize;
 	Options.ScoreLimit = Settings->Mode == EBWMode::TeamDeathmatch ? Settings->TeamScoreLimit : Settings->ScoreLimit;
 	Options.Difficulty = Settings->Difficulty;
+	Options.Mission = Settings->Mission;
 	Mode->StartMatch(Options);
 }
 
@@ -766,6 +774,24 @@ void ABWPlayerController::Resume()
 	SetPause(false);
 	HideMenu();
 	ApplyLoadout();
+}
+
+void ABWPlayerController::RetryStory()
+{
+	SetPause(false);
+	HideMenu();
+	Feed = FBWHudFeed();
+	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
+	if (ABWStory* Story = Mode ? Mode->GetStory() : nullptr) { Story->Retry(); }
+}
+
+void ABWPlayerController::NextMission()
+{
+	UBWSettings* Settings = UBWSettings::Get();
+	if (!Settings) { return; }
+	Settings->Mission = FMath::Clamp(Settings->Mission + 1, 0, FMath::Max(0, FBWStoryBook::Get().Missions.Num() - 1));
+	Settings->SaveSettings();
+	StartMatch();
 }
 
 void ABWPlayerController::QuitToMenu()

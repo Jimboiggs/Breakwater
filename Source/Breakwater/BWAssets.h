@@ -118,6 +118,7 @@ public:
 	UPROPERTY() TObjectPtr<USoundWave> MineTrip;
 	UPROPERTY() TObjectPtr<USoundWave> Stim;
 	UPROPERTY() TArray<TObjectPtr<USoundWave>> Splashes;
+	UPROPERTY() TArray<TObjectPtr<USoundWave>> Radio;
 	UPROPERTY() TArray<TObjectPtr<USoundWave>> Explosions;
 	UPROPERTY() TArray<TObjectPtr<USoundWave>> GrenadeBounce;
 	UPROPERTY() TObjectPtr<USoundWave> ExplosionFar;

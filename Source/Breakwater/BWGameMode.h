@@ -6,10 +6,12 @@
 #include "BWTypes.h"
 #include "BWGameMode.generated.h"
 
+class ABWBotController;
 class ABWCharacter;
 class ABWFire;
 class ABWGrenade;
 class ABWQuad;
+class ABWStory;
 class ABWYard;
 
 UCLASS()
@@ -57,7 +59,11 @@ public:
 	float GetCountdown() const;
 	float GetRespawnRemaining(const AController* Who) const;
 	const FBWMatchOptions& GetOptions() const { return Options; }
-	bool IsTeamGame() const { return Options.Mode == EBWMode::TeamDeathmatch; }
+	bool IsStory() const { return Options.Mode == EBWMode::Story; }
+	/** Two sides, in other words: true in the story as well. */
+	bool IsTeamGame() const { return Options.Mode != EBWMode::FreeForAll; }
+	/** The mission being played, if any. */
+	ABWStory* GetStory() const { return IsStory() ? Story.Get() : nullptr; }
 	int32 GetTeamScore(int32 Team) const { return Team == BWTeam::Home || Team == BWTeam::Away ? TeamScores[Team] : 0; }
 	/** 1 the player won, 0 a draw, -1 the player lost. */
 	int32 GetPlayerResult() const;
@@ -70,6 +76,13 @@ public:
 	const TArray<TObjectPtr<ABWGrenade>>& GetGrenades() const { return Grenades; }
 	/** Patches of burning petrol. */
 	const TArray<TObjectPtr<ABWFire>>& GetFires() const { return Fires; }
+
+	// ---- For the story, which decides for itself who turns up and where
+	ABWBotController* AddFighter(int32 Team, const FString& Name, const FVector& Floor, float Yaw, EBWDifficulty Skill, float Toughness);
+	void PutPlayer(const FVector& Floor, float Yaw);
+	void DropBot(ABWBotController* Bot);
+	void ClearFighters();
+	void CompleteStory();
 
 	// ---- Reports from characters
 	void ReportHit(ABWCharacter* Shooter, ABWCharacter* Victim, bool bKilled, bool bHeadshot);
@@ -90,16 +103,17 @@ private:
 
 	void SetPhase(EBWMatchPhase NewPhase, float Duration);
 	void FinishMatch();
-	void ClearFighters();
 	void SpawnBots();
 	void SpawnQuads();
 	void SpawnFighter(AController* Who);
+	ABWCharacter* SpawnFighterAt(AController* Who, const FTransform& Spot, EBWDifficulty Skill);
 	FTransform ChooseSpawn(const AController* Who);
 
 	UPROPERTY() FBWMatchOptions Options;
 	UPROPERTY() TArray<TObjectPtr<ABWCharacter>> Fighters;
 	UPROPERTY() TArray<TObjectPtr<AController>> Bots;
 	UPROPERTY() TObjectPtr<ABWYard> Yard;
+	UPROPERTY() TObjectPtr<ABWStory> Story;
 	UPROPERTY() TArray<TObjectPtr<ABWQuad>> Quads;
 	UPROPERTY() TArray<TObjectPtr<ABWGrenade>> Grenades;
 	UPROPERTY() TArray<TObjectPtr<ABWFire>> Fires;
