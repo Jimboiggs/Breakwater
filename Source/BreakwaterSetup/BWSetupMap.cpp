@@ -83,7 +83,21 @@ void FBWSetup::BuildMap(const FJson& Level)
 	int32 Placed = 0;
 	int32 Unknown = 0;
 	int32 Fuelled = 0;
-	auto MeshOf = [this](const FString& Name) { return Find<UStaticMesh>(TEXT("Environment"), Name); };
+	// Each model went into the folder the manifest gave it. Most are scenery, but the range has the real guns on its wall.
+	TMap<FString, FString> FolderOf;
+	for (const TSharedPtr<FJsonValue>& V : List(TEXT("meshes")))
+	{
+		const FJson Entry = V->AsObject();
+		FolderOf.Add(Entry->GetStringField(TEXT("name")), Entry->GetStringField(TEXT("folder")));
+	}
+	TArray<FString> Missing;
+	auto MeshOf = [&](const FString& Name)
+	{
+		const FString* Folder = FolderOf.Find(Name);
+		UStaticMesh* Mesh = Find<UStaticMesh>(Folder ? *Folder : FString(TEXT("Environment")), Name);
+		if (!Mesh) { Missing.AddUnique(Name); }
+		return Mesh;
+	};
 	auto Place = [&](UStaticMesh* Mesh, const FVector& At, float Yaw, const FString& Label, const TCHAR* Folder)
 	{
 		AStaticMeshActor* Actor = World->SpawnActor<AStaticMeshActor>(At, FRotator(0.f, Yaw, 0.f));
@@ -188,7 +202,7 @@ void FBWSetup::BuildMap(const FJson& Level)
 		C->AddInstances(Crowd.At, false);
 		Crowded += Crowd.At.Num();
 	}
-	Check(Unknown == 0, FString::Printf(TEXT("%d props placed, %d of them full of fuel, %d more in batches, %d unknown"), Placed, Fuelled, Crowded, Unknown));
+	Check(Unknown == 0, FString::Printf(TEXT("%d props placed, %d of them full of fuel, %d more in batches, %d unknown%s"), Placed, Fuelled, Crowded, Unknown, Missing.Num() ? *(TEXT(": ") + FString::Join(Missing, TEXT(", "))) : TEXT("")));
 
 	// Edges you can see over but not walk over. They stop people and nothing else.
 	const TArray<TSharedPtr<FJsonValue>>* Guards = nullptr;
