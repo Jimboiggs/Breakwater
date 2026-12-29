@@ -1278,6 +1278,13 @@ FTransform ABWCharacter::GetActionPose() const
 		const float Turned = FMath::Clamp(SecondsSinceShot() / 0.09f, 0.f, 1.f);
 		const float Gone = (float)(Spec.MagazineSize - GetAmmo()) - 1.f + Turned;
 		Pose.SetRotation(FQuat(FVector::ForwardVector, FMath::DegreesToRadians(-60.f * FMath::Max(0.f, Gone))));
+		if (bReloading)
+		{
+			// Swung out to the left on its arm while it is filled.
+			const float T = GetReloadAlpha();
+			const float Out = FMath::SmoothStep(0.10f, 0.24f, T) * (1.f - FMath::SmoothStep(0.70f, 0.82f, T));
+			Pose.AddToTranslation(FVector(0.f, -3.6f, -1.4f) * Out);
+		}
 	}
 	else if (Spec.Action == EBWAction::Bolt)
 	{
@@ -1298,6 +1305,7 @@ FTransform ABWCharacter::GetActionPose() const
 void ABWCharacter::UpdateAction()
 {
 	const FBWWeaponSpec& Spec = GetSpec();
+	MagMesh->SetRelativeScale3D(FVector(ShowsMagazine() ? 1.f : 0.001f));
 	if (Spec.Action == EBWAction::None) { return; }
 	ActionMesh->SetRelativeTransform(GetActionPose());
 	const float Alpha = GetCycleAlpha();

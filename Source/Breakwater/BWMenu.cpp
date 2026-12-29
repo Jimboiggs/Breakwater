@@ -7,12 +7,15 @@
 #include "BWOnline.h"
 #include "BWPlayerController.h"
 #include "BWSettings.h"
+#include "BWSpeedTest.h"
 #include "BWStory.h"
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "HAL/PlatformMisc.h"
+#include "HAL/PlatformProcess.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Misc/Paths.h"
 
 using namespace BWColour;
 
@@ -54,6 +57,14 @@ void SBWMenu::Open(EBWMenuPage InPage)
 	Parent = InPage;
 	SetVisibility(EVisibility::Visible);
 	Go(InPage);
+	UBWSettings* S = UBWSettings::Get();
+	if (InPage == EBWMenuPage::Main && S && !S->bSeenBasics)
+	{
+		// Once, for somebody who has never played.
+		S->bSeenBasics = true;
+		bFirst = true;
+		Go(EBWMenuPage::Basics);
+	}
 }
 
 void SBWMenu::Close()
@@ -146,8 +157,9 @@ void SBWMenu::Back()
 		return;
 	}
 	if (UBWSettings* Settings = UBWSettings::Get()) { Settings->SaveSettings(); }
-	// On the front page these four live one level further down.
-	const bool bDeep = Parent == EBWMenuPage::Main && (Page == EBWMenuPage::Settings || Page == EBWMenuPage::Graphics || Page == EBWMenuPage::Display || Page == EBWMenuPage::Controls);
+	// On the front page these live one level further down.
+	const bool bDeep = Parent == EBWMenuPage::Main && !(bFirst && Page == EBWMenuPage::Basics) && (Page == EBWMenuPage::Settings || Page == EBWMenuPage::Graphics || Page == EBWMenuPage::Display || Page == EBWMenuPage::Controls || Page == EBWMenuPage::Basics || Page == EBWMenuPage::Speed);
+	bFirst = false;
 	Go(bDeep ? EBWMenuPage::Options : Parent, true);
 	Click(false);
 }
@@ -193,7 +205,7 @@ void SBWMenu::Build()
 		// You carry two different guns, so each row steps over whatever the other one holds.
 		auto Step = [](EBWWeapon& Mine, EBWWeapon Other, int32 Way)
 		{
-			const int32 Count = (int32)EBWWeapon::Count;
+			const int32 Count = BWGuns::Choice;
 			do { Mine = (EBWWeapon)(((int32)Mine + Way + Count) % Count); } while (Mine == Other);
 		};
 		Option(TEXT("Weapon"), TEXT(""), [S] { return FString(FBWData::Weapon(S->Loadout).DisplayName); }, [S, Step](int32 Way) { Step(S->Loadout, S->Sidearm, Way); });
@@ -206,7 +218,7 @@ void SBWMenu::Build()
 	const bool bOnline = Player->IsOnline() || Page == EBWMenuPage::Online;
 	auto ModeRow = [this, &Option, S, bOnline]
 	{
-		Option(TEXT("Mode"), bOnline ? TEXT("Free-for-all, team deathmatch, domination, gun game, or the firing range.") : TEXT("Free-for-all, team deathmatch, domination, gun game, the story, or the firing range."), [S] { return FString(FBWData::Mode(S->Mode).Name); }, [this, S, bOnline](int32 Way)
+		Option(TEXT("Mode"), TEXT(""), [S] { return FString(FBWData::Mode(S->Mode).Name); }, [this, S, bOnline](int32 Way)
 		{
 			do { S->Mode = FBWData::NextMode(S->Mode, Way); } while (bOnline && !FBWOnline::CanPlay(S->Mode));
 			// The range is a place of its own.
@@ -233,21 +245,25 @@ void SBWMenu::Build()
 	{
 		Option(TEXT("Bot skill"), TEXT("Changes how fast they react, how well they aim and how hard they hit."), [S] { return FString(FBWData::Skill(S->Difficulty).Name); }, [S](int32 Way) { S->Difficulty = (EBWDifficulty)FMath::Clamp((int32)S->Difficulty + Way, 0, (int32)EBWDifficulty::Count - 1); });
 	};
-	auto SizeRows = [&Option, S, bOnline]
+	const bool bTwoSides = S->Mode == EBWMode::TeamDeathmatch || S->Mode == EBWMode::Domination || S->Mode == EBWMode::Hardpoint || S->Mode == EBWMode::Search;
+	auto SizeRows = [&Option, S, bOnline, bTwoSides]
 	{
-		if (S->Mode == EBWMode::TeamDeathmatch || S->Mode == EBWMode::Domination)
+		if (S->Mode == EBWMode::Survival) { Option(TEXT("Squad"), bOnline ? TEXT("How many of you there are, friends included. Bots fill the rest. The waves grow to match.") : TEXT("How many of you there are, counting you. Bots fill the rest. The waves grow to match."), [S] { return FString::FromInt(S->SquadSize); }, [S](int32 Way) { S->SquadSize = FMath::Clamp(S->SquadSize + Way, 1, 6); }); }
+		if (bTwoSides)
 		{
 			Option(TEXT("Team size"), bOnline ? TEXT("Players on each side, friends included. Bots fill the rest.") : TEXT("Players on each side, counting you. Bots fill the rest. Fewer is easier on a laptop."), [S] { const int32 Size = FBWData::Map(S->Map).bBig ? S->BigTeamSize : S->TeamSize; return FString::Printf(TEXT("%d V %d"), Size, Size); }, [S](int32 Way)
 			{
 				if (FBWData::Map(S->Map).bBig) { S->BigTeamSize = FMath::Clamp(S->BigTeamSize + Way, 2, 12); }
 				else { S->TeamSize = FMath::Clamp(S->TeamSize + Way, 2, 6); }
 			});
-			if (S->Mode == EBWMode::Domination) { Option(TEXT("Score to win"), TEXT("One for each place you hold, every four seconds. The match also ends after ten minutes."), [S] { return FString::FromInt(S->PointScoreLimit); }, [S](int32 Way) { S->PointScoreLimit = FMath::Clamp(S->PointScoreLimit + Way * 25, 50, 300); }); }
+			if (S->Mode == EBWMode::Hardpoint) { Option(TEXT("Score to win"), TEXT("One for every second your side has the place to itself. The match also ends after ten minutes."), [S] { return FString::FromInt(S->ZoneScoreLimit); }, [S](int32 Way) { S->ZoneScoreLimit = FMath::Clamp(S->ZoneScoreLimit + Way * 25, 50, 300); }); }
+			else if (S->Mode == EBWMode::Search) { Option(TEXT("Rounds to win"), TEXT("The two sides swap over every two rounds."), [S] { return FString::FromInt(S->RoundLimit); }, [S](int32 Way) { S->RoundLimit = FMath::Clamp(S->RoundLimit + Way, 2, 6); }); }
+			else if (S->Mode == EBWMode::Domination) { Option(TEXT("Score to win"), TEXT("One for each place you hold, every four seconds. The match also ends after ten minutes."), [S] { return FString::FromInt(S->PointScoreLimit); }, [S](int32 Way) { S->PointScoreLimit = FMath::Clamp(S->PointScoreLimit + Way * 25, 50, 300); }); }
 			else { Option(TEXT("Score to win"), TEXT("Team eliminations. The match also ends after ten minutes."), [S] { return FString::FromInt(S->TeamScoreLimit); }, [S](int32 Way) { S->TeamScoreLimit = FMath::Clamp(S->TeamScoreLimit + Way * 5, 10, 150); }); }
 		}
-		else if (S->Mode == EBWMode::FreeForAll || S->Mode == EBWMode::GunGame)
+		else if (S->Mode == EBWMode::FreeForAll || S->Mode == EBWMode::GunGame || S->Mode == EBWMode::Infected)
 		{
-			Option(TEXT("Opponents"), bOnline ? TEXT("Everybody you are up against. Each friend who joins takes the place of a bot.") : TEXT("Bots in the match. Fewer is easier on a laptop."), [S] { return FString::FromInt(FBWData::Map(S->Map).bBig ? S->BigBotCount : S->BotCount); }, [S](int32 Way)
+			Option(TEXT("Opponents"), S->Mode == EBWMode::Infected ? TEXT("Everybody else in the match. One of you turns first, and it spreads from there.") : bOnline ? TEXT("Everybody you are up against. Each friend who joins takes the place of a bot.") : TEXT("Bots in the match. Fewer is easier on a laptop."), [S] { return FString::FromInt(FBWData::Map(S->Map).bBig ? S->BigBotCount : S->BotCount); }, [S](int32 Way)
 			{
 				if (FBWData::Map(S->Map).bBig) { S->BigBotCount = FMath::Clamp(S->BigBotCount + Way, 1, 23); }
 				else { S->BotCount = FMath::Clamp(S->BotCount + Way, 1, 11); }
@@ -255,13 +271,19 @@ void SBWMenu::Build()
 			if (S->Mode == EBWMode::FreeForAll) { Option(TEXT("Score to win"), TEXT("The match also ends after ten minutes."), [S] { return FString::FromInt(S->ScoreLimit); }, [S](int32 Way) { S->ScoreLimit = FMath::Clamp(S->ScoreLimit + Way * 5, 5, 100); }); }
 		}
 	};
-	auto SidesRow = [&Option, S]
+	auto SidesRow = [&Option, S, bTwoSides]
 	{
-		if (S->Mode == EBWMode::TeamDeathmatch || S->Mode == EBWMode::Domination) { Option(TEXT("Friends"), TEXT("All on one side against bots, or shared out between the two."), [S] { return FString(S->bSplitFriends ? TEXT("SPLIT UP") : TEXT("ON ONE SIDE")); }, [S](int32) { S->bSplitFriends = !S->bSplitFriends; }); }
+		if (bTwoSides) { Option(TEXT("Friends"), TEXT("All on one side against bots, or shared out between the two."), [S] { return FString(S->bSplitFriends ? TEXT("SPLIT UP") : TEXT("ON ONE SIDE")); }, [S](int32) { S->bSplitFriends = !S->bSplitFriends; }); }
 	};
 	auto RewardsRow = [&Toggle, S]
 	{
-		if (S->Mode == EBWMode::FreeForAll || S->Mode == EBWMode::TeamDeathmatch || S->Mode == EBWMode::Domination) { Toggle(TEXT("Killstreaks"), TEXT("3 in a row earns a UAV, 5 an airstrike, 7 a set of hunter drones. Bots earn them too."), &S->bRewards); }
+		if (S->Mode == EBWMode::Survival) { Toggle(TEXT("Killstreaks"), TEXT("The usual rewards, for three times as many in a row."), &S->bRewards); }
+		else if (S->Mode == EBWMode::FreeForAll || S->Mode == EBWMode::TeamDeathmatch || S->Mode == EBWMode::Domination || S->Mode == EBWMode::Hardpoint) { Toggle(TEXT("Killstreaks"), TEXT("3 in a row earns a UAV, 5 an airstrike, 7 a set of hunter drones. Bots earn them too."), &S->bRewards); }
+	};
+	auto SkyRow = [&Option, S]
+	{
+		if (S->Mode == EBWMode::Story || S->Mode == EBWMode::Range) { return; }
+		Option(TEXT("Conditions"), TEXT("The map as it was made, or at night, in the rain, or both. Bots see less in the dark too. Rain is more work for the graphics card."), [S] { return FString(FBWData::SkyName(S->Sky)); }, [S](int32 Way) { S->Sky = (EBWSky)(((int32)S->Sky + Way + (int32)EBWSky::Count) % (int32)EBWSky::Count); });
 	};
 	auto Typed = [this](const TCHAR* Label, const TCHAR* Hint, FString* Text, int32 Longest)
 	{
@@ -292,6 +314,7 @@ void SBWMenu::Build()
 				[S, Open](int32 Way) { S->Mission = (S->Mission + Way + Open) % Open; });
 		}
 		else if (S->Mode != EBWMode::Range) { MapRow(); }
+		SkyRow();
 		if (S->Mode != EBWMode::GunGame) { Guns(); }
 		if (S->Mode != EBWMode::Range) { SkillRow(); }
 		SizeRows();
@@ -314,6 +337,7 @@ void SBWMenu::Build()
 		if (S->Mode != EBWMode::Range)
 		{
 			MapRow();
+			SkyRow();
 			SidesRow();
 			SizeRows();
 			SkillRow();
@@ -354,7 +378,22 @@ void SBWMenu::Build()
 		Button(TEXT("Display"), TEXT("Screen resolution and shape, window, frame rate, brightness."), [this] { Go(EBWMenuPage::Display); });
 		Button(TEXT("Settings"), TEXT("Sensitivity, field of view, aim, sound."), [this] { Go(EBWMenuPage::Settings); });
 		Button(TEXT("Controls"), TEXT("Every button, for keyboard and controller."), [this] { Go(EBWMenuPage::Controls); });
+		Button(TEXT("How to play"), TEXT("The basics on one page."), [this] { Go(EBWMenuPage::Basics); });
+		if (!Player->IsOnline())
+		{
+			Button(TEXT("Frame rate test"), TEXT("Watches bots fight on the map you have picked, at each quality level, and writes the numbers down. About two minutes. Plug a laptop in first."), [Player] { Player->StartTest(); });
+			if (FBWSpeedTest::Last().Rows.Num()) { Button(TEXT("Last test"), TEXT("What it found last time."), [this] { Go(EBWMenuPage::Speed); }); }
+		}
 		Button(TEXT("Back"), TEXT(""), [this] { Back(); });
+		break;
+
+	case EBWMenuPage::Basics:
+		Button(bFirst ? TEXT("Got it") : TEXT("Back"), bFirst ? TEXT("This page is under Options whenever you want it again.") : TEXT(""), [this] { Back(); });
+		break;
+
+	case EBWMenuPage::Speed:
+		Button(TEXT("Back"), TEXT(""), [this] { Back(); });
+		if (!FBWSpeedTest::Last().File.IsEmpty()) { Button(TEXT("Open the folder"), TEXT("Shows FrameRates.txt in Windows Explorer."), [] { FPlatformProcess::ExploreFolder(*FBWSpeedTest::Last().File); }); }
 		break;
 
 	case EBWMenuPage::Graphics:
@@ -458,6 +497,9 @@ void SBWMenu::Build()
 		Toggle(TEXT("Invert look"), TEXT("Push up to look down."), &S->bInvertLook);
 		Toggle(TEXT("Aim assist"), TEXT("Controller only: slows the view slightly over an enemy."), &S->bAimAssist);
 		Toggle(TEXT("Vibration"), TEXT("Controller only."), &S->bVibration);
+		Toggle(TEXT("Kill cam"), TEXT("Shows how it happened, from their side, after somebody gets you. Jump skips it."), &S->bKillCam);
+		Option(TEXT("Team colours"), TEXT("Your side, then theirs. The second suits red-green colour blindness and the third blue-yellow. Enemies are also diamonds on the map."),
+			[S] { return FString(Pairs[FMath::Clamp(S->TeamColours, 0, (int32)UE_ARRAY_COUNT(Pairs) - 1)].Name); }, [S](int32 Way) { constexpr int32 Count = UE_ARRAY_COUNT(Pairs); S->TeamColours = (S->TeamColours + Way + Count) % Count; });
 		Toggle(TEXT("Toggle aim"), TEXT("Keyboard and mouse: click once to aim instead of holding."), &S->bToggleAim);
 		Slider(TEXT("Volume"), TEXT(""), &S->MasterVolume, 0.f, 1.f, 0.05f, TEXT("%"), [S, Player] { S->ApplyVolume(Player); });
 		Button(TEXT("Back"), TEXT(""), [this] { Back(); });
@@ -469,7 +511,7 @@ void SBWMenu::Build()
 
 	case EBWMenuPage::Pause:
 		Button(TEXT("Resume"), TEXT(""), [Player] { Player->Resume(); });
-		if (Playing != EBWMode::GunGame) { Guns(); }
+		if (!Match || !Match->GetOptions().HasFixedGun(SBWHud::MySide(*Player))) { Guns(); }
 		Button(TEXT("Graphics"), TEXT("Quality, ray tracing and everything that decides how fast it runs."), [this] { Go(EBWMenuPage::Graphics); });
 		Button(TEXT("Display"), TEXT("Screen resolution and shape, window, frame rate, brightness."), [this] { Go(EBWMenuPage::Display); });
 		Button(TEXT("Settings"), TEXT("Sensitivity, field of view, aim, sound."), [this] { Go(EBWMenuPage::Settings); });
@@ -707,7 +749,7 @@ void SBWMenu::PaintControls(FBWDraw& D) const
 		{ TEXT("Aim"), TEXT("Right mouse"), TEXT("LT") },
 		{ TEXT("Reload"), TEXT("R"), TEXT("X") },
 		{ TEXT("Swap between your two guns"), TEXT("Q or mouse wheel"), TEXT("Y") },
-		{ TEXT("Pick any gun"), TEXT("1 to 8"), TEXT("In the pause menu") },
+		{ TEXT("Pick any gun"), TEXT("1 to 9, and 0"), TEXT("In the pause menu") },
 		{ TEXT("Lethal: hold a frag to cook it"), TEXT("G"), TEXT("RB") },
 		{ TEXT("Tactical"), TEXT("E"), TEXT("LB") },
 		{ TEXT("Sprint"), TEXT("Left Shift (hold)"), TEXT("Click left stick") },
@@ -716,7 +758,10 @@ void SBWMenu::PaintControls(FBWDraw& D) const
 		{ TEXT("Climb over a wall or through a window"), TEXT("Space, facing it"), TEXT("A, facing it") },
 		{ TEXT("Melee"), TEXT("Click the mouse wheel"), TEXT("Click right stick") },
 		{ TEXT("UAV, airstrike, hunter drones"), TEXT("Z, X, V"), TEXT("D-pad right, left, down") },
+		{ TEXT("Point something out to your team"), TEXT("T"), TEXT("D-pad up") },
+		{ TEXT("Pick up a team mate, plant or defuse"), TEXT("F (hold)"), TEXT("D-pad up (hold)") },
 		{ TEXT("Get on or off a vehicle"), TEXT("F"), TEXT("D-pad up") },
+		{ TEXT("Passenger: take the wheel"), TEXT("C"), TEXT("B") },
 		{ TEXT("Drive and steer"), TEXT("W A S D"), TEXT("RT, LT and left stick") },
 		{ TEXT("Handbrake"), TEXT("Space"), TEXT("A") },
 		{ TEXT("Map, and zoom on it"), TEXT("M, mouse wheel"), TEXT("View, Y") },
@@ -726,16 +771,16 @@ void SBWMenu::PaintControls(FBWDraw& D) const
 	// Squarer screens are narrower than the table, so it moves over and then shrinks to fit.
 	const float X = FMath::Clamp(D.Width - 1120.f, 340.f, 660.f);
 	const float Fit = FMath::Min(1.f, (D.Width - X - 40.f) / 1080.f);
-	float Y = 176.f;
+	float Y = 158.f;
 	D.Text(TEXT("KEYBOARD AND MOUSE"), X + 480.f * Fit, Y - 34.f, 18.f * Fit, Dim, 0.f, false);
 	D.Text(TEXT("CONTROLLER"), X + 800.f * Fit, Y - 34.f, 18.f * Fit, Dim, 0.f, false);
 	for (const TCHAR* const (&Row)[3] : Rows)
 	{
-		D.Rect(X, Y, 1080.f * Fit, 34.f, FLinearColor(0.012f, 0.014f, 0.016f, 0.72f));
-		D.Text(Row[0], X + 18.f * Fit, Y + 3.f, 22.f * Fit, White, 0.f, false);
-		D.Text(Row[1], X + 480.f * Fit, Y + 3.f, 22.f * Fit, White);
-		D.Text(Row[2], X + 800.f * Fit, Y + 3.f, 22.f * Fit, White);
-		Y += 37.5f;
+		D.Rect(X, Y, 1080.f * Fit, 31.5f, FLinearColor(0.012f, 0.014f, 0.016f, 0.72f));
+		D.Text(Row[0], X + 18.f * Fit, Y + 2.5f, 21.f * Fit, White, 0.f, false);
+		D.Text(Row[1], X + 480.f * Fit, Y + 2.5f, 21.f * Fit, White);
+		D.Text(Row[2], X + 800.f * Fit, Y + 2.5f, 21.f * Fit, White);
+		Y += 34.2f;
 	}
 }
 
@@ -762,6 +807,7 @@ void SBWMenu::PaintCareer(FBWDraw& D) const
 		{ TEXT("Best streak"), FString::FromInt(C.BestStreak) },
 		{ TEXT("Matches won"), FString::Printf(TEXT("%d of %d"), C.Wins, C.Matches) },
 		{ TEXT("Places taken"), FString::FromInt(C.Captures) },
+		{ TEXT("Furthest wave"), C.BestWave ? FString::FromInt(C.BestWave) : FString(TEXT("-")) },
 		{ TEXT("Time played"), Minutes < 60 ? FString::Printf(TEXT("%d min"), Minutes) : FString::Printf(TEXT("%d h %02d min"), Minutes / 60, Minutes % 60) },
 	};
 	for (const TPair<const TCHAR*, FString>& Line : Totals)
@@ -809,7 +855,7 @@ void SBWMenu::PaintCareer(FBWDraw& D) const
 	D.Text(TEXT("HEADS"), X + 496.f * Fit, Y - 28.f, 18.f * Fit, Dim, 1.f, false);
 	Most = 1;
 	for (const FBWCareerRow& R : C.Guns) { Most = FMath::Max(Most, R.Kills); }
-	for (int32 i = 0; i < (int32)EBWWeapon::Count; ++i)
+	for (int32 i = 0; i < BWGuns::Choice; ++i)
 	{
 		const FBWCareerRow* R = C.FindGun((EBWWeapon)i);
 		const int32 Kills = R ? R->Kills : 0;
@@ -822,7 +868,7 @@ void SBWMenu::PaintCareer(FBWDraw& D) const
 	}
 	Y += 46.f * Fit;
 	D.Text(TEXT("ANYTHING ELSE"), X + 14.f * Fit, Y - 28.f * Fit, 18.f * Fit, Dim, 0.f, false);
-	const TPair<const TCHAR*, int32> Others[] = { { TEXT("Explosives and fire"), C.ExplosiveKills }, { TEXT("Vehicles"), C.VehicleKills }, { TEXT("Melee"), C.MeleeKills }, { TEXT("Airstrikes and drones"), C.RewardKills } };
+	const TPair<const TCHAR*, int32> Others[] = { { TEXT("Explosives and fire"), C.ExplosiveKills }, { TEXT("Vehicles"), C.VehicleKills }, { TEXT("Melee and knives"), C.MeleeKills }, { TEXT("Airstrikes and drones"), C.RewardKills } };
 	for (const TPair<const TCHAR*, int32>& Line : Others)
 	{
 		D.Rect(X, Y, 510.f * Fit, 34.f * Fit, Dark);
@@ -830,6 +876,75 @@ void SBWMenu::PaintCareer(FBWDraw& D) const
 		D.Text(FString::FromInt(Line.Value), X + 390.f * Fit, Y + 3.f * Fit, Letter, Line.Value ? White : Dim, 1.f);
 		Y += 38.f * Fit;
 	}
+}
+
+void SBWMenu::PaintBasics(FBWDraw& D, bool bPad) const
+{
+	struct FCard { const TCHAR* Title; const TCHAR* Keys; const TCHAR* Pad; };
+	static const FCard Cards[] = {
+		{ TEXT("GET ABOUT"), TEXT("W A S D moves and the mouse looks. Hold Shift to sprint. C crouches, or slides if you are sprinting. Space jumps, and climbs whatever you are facing."), TEXT("Left stick moves and right stick looks. Click the left stick to sprint. B crouches, or slides if you are sprinting. A jumps, and climbs whatever you are facing.") },
+		{ TEXT("SHOOT"), TEXT("Hold the right mouse button to aim and the left to fire. R reloads. Q swaps to your other gun, which is quicker than reloading."), TEXT("Hold LT to aim and RT to fire. X reloads. Y swaps to your other gun, which is quicker than reloading.") },
+		{ TEXT("THROW"), TEXT("G throws a lethal: hold a frag and it goes off sooner after it lands. E throws a flash, stun or smoke, or uses a stim."), TEXT("RB throws a lethal: hold a frag and it goes off sooner after it lands. LB throws a flash, stun or smoke, or uses a stim.") },
+		{ TEXT("STAY ALIVE"), TEXT("Red edges mean you are hurt. Get behind something for a few seconds and you mend by yourself. Running in the open is what gets people shot."), nullptr },
+		{ TEXT("FIND THEM"), TEXT("The radar shows your side, and enemies for a moment when they fire. M opens the whole map. T points at something for your team."), TEXT("The radar shows your side, and enemies for a moment when they fire. View opens the whole map. D-pad up points at something for your team.") },
+		{ TEXT("STREAKS"), TEXT("Three eliminations without dying earn a UAV on Z, five an airstrike on X, seven a set of hunter drones on V."), TEXT("Three eliminations without dying earn a UAV on D-pad right, five an airstrike on left, seven a set of hunter drones on down.") },
+		{ TEXT("VEHICLES AND TEAM MATES"), TEXT("F gets into anything with wheels, as the driver or behind them. Hold F to pick up a team mate who is down, or to plant and defuse the bomb."), TEXT("D-pad up gets into anything with wheels, as the driver or behind them. Hold it to pick up a team mate who is down, or to plant and defuse the bomb.") },
+		{ TEXT("WHERE TO START"), TEXT("Set the mode to Firing range to try every gun in peace. Then play Free-for-all with the bots on Recruit. Every button is listed under Options, Controls."), nullptr },
+	};
+	const float Gap = 22.f;
+	const float W = (FMath::Min(D.Width - ListLeft * 2.f, 1720.f) - Gap * 3.f) / 4.f;
+	const float H = 322.f;
+	const float Letter = FMath::Clamp(W / 409.f, 0.68f, 1.f) * 23.f;
+	int32 i = 0;
+	for (const FCard& Card : Cards)
+	{
+		const float X = ListLeft + (i % 4) * (W + Gap);
+		const float Y = 206.f + (i / 4) * (H + Gap);
+		D.Rect(X, Y, W, H, FLinearColor(0.012f, 0.014f, 0.016f, 0.82f));
+		D.Rect(X, Y, W, 3.f, Accent);
+		D.Text(Card.Title, X + 20.f, Y + 18.f, Letter * 1.2f, White);
+		float Line = Y + 26.f + Letter * 1.9f;
+		for (const FString& Text : D.Wrap(bPad && Card.Pad ? Card.Pad : Card.Keys, Letter, W - 40.f, false))
+		{
+			D.Text(Text, X + 20.f, Line, Letter, FLinearColor(0.80f, 0.82f, 0.82f, 1.f), 0.f, false);
+			Line += Letter * 1.38f;
+		}
+		++i;
+	}
+}
+
+void SBWMenu::PaintSpeed(FBWDraw& D) const
+{
+	const FBWSpeedTest::FReport& R = FBWSpeedTest::Last();
+	const float Fit = FMath::Min(1.f, (D.Width - ListLeft * 2.f) / 1500.f);
+	const float X = ListLeft;
+	float Y = 200.f;
+	for (const FString& Line : R.About)
+	{
+		D.Text(Line, X, Y, 23.f * Fit, Dim, 0.f, false);
+		Y += 31.f * Fit;
+	}
+	Y += 26.f;
+	static const float At[] = { 24.f, 560.f, 740.f, 920.f, 1100.f, 1160.f };
+	static const TCHAR* Heads[] = { TEXT("QUALITY"), TEXT("AVERAGE"), TEXT("1% LOW"), TEXT("SLOWEST"), TEXT(""), TEXT("HELD BACK BY") };
+	for (int32 i = 0; i < 6; ++i) { D.Text(Heads[i], X + At[i] * Fit, Y, 18.f * Fit, Dim, i > 0 && i < 5 ? 1.f : 0.f, false); }
+	Y += 30.f;
+	for (const FBWSpeedTest::FRow& Row : R.Rows)
+	{
+		D.Rect(X, Y, 1500.f * Fit, 50.f * Fit, FLinearColor(0.012f, 0.014f, 0.016f, 0.8f));
+		const float Size = 29.f * Fit;
+		const float High = Y + 6.f * Fit;
+		D.Text(Row.Name, X + At[0] * Fit, High, Size, White);
+		D.Text(FString::Printf(TEXT("%.0f"), Row.Average), X + At[1] * Fit, High, Size, Row.Average >= 60.f ? Accent : White, 1.f);
+		D.Text(FString::Printf(TEXT("%.0f"), Row.Low), X + At[2] * Fit, High, Size, White, 1.f, false);
+		D.Text(FString::Printf(TEXT("%.0f MS"), Row.Worst), X + At[3] * Fit, High, Size, White, 1.f, false);
+		D.Text(Row.HeldBack(), X + At[5] * Fit, High, Size, White, 0.f, false);
+		Y += 56.f * Fit;
+	}
+	Y += 18.f;
+	D.Text(R.Advice, X, Y, 25.f * Fit, White, 0.f, false);
+	Y += 38.f;
+	D.Text(R.File.IsEmpty() ? FString(TEXT("The text of this has been copied, so you can paste it anywhere.")) : TEXT("Copied, so you can paste it anywhere. Also in ") + R.File, X, Y, 20.f * Fit, Dim, 0.f, false);
 }
 
 void SBWMenu::PaintMapCard(FBWDraw& D, const ABWPlayerController& Player) const
@@ -998,10 +1113,12 @@ int32 SBWMenu::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry
 		const ABWStory* Story = Mode ? Mode->GetStory() : nullptr;
 		const ABWPlayerState* Mine = Player->GetPlayerState<ABWPlayerState>();
 		const bool bWatched = Mine && !Mine->bIn;		// joined after it was over
-		D.Text(Story ? TEXT("MISSION COMPLETE") : bWatched ? TEXT("MATCH OVER") : Result > 0 ? TEXT("VICTORY") : Result < 0 ? TEXT("DEFEAT") : TEXT("DRAW"), ListLeft, 84.f, 96.f, Result > 0 ? Accent : White);
+		D.Text(Story ? FString(TEXT("MISSION COMPLETE")) : Mode && Mode->Is(EBWMode::Survival) ? FString::Printf(TEXT("WAVE %d"), Mode->GetRound().Number) : FString(bWatched ? TEXT("MATCH OVER") : Result > 0 ? TEXT("VICTORY") : Result < 0 ? TEXT("DEFEAT") : TEXT("DRAW")), ListLeft, 84.f, 96.f, Result > 0 ? Accent : White);
 		FString Line;
 		if (Story) { Line = FString::Printf(TEXT("%d MINUTES   %d ELIMINATIONS   %d %s"), FMath::Max(1, FMath::RoundToInt32(Story->GetMinutes())), Story->GetKills(), Story->GetFalls(), Story->GetFalls() == 1 ? TEXT("DEATH") : TEXT("DEATHS")); }
-		else if (Mode && Mode->IsTeamGame()) { Line = FString::Printf(TEXT("%s %d   %s %d"), FBWData::TeamName(BWTeam::Home), Mode->GetTeamScore(BWTeam::Home), FBWData::TeamName(BWTeam::Away), Mode->GetTeamScore(BWTeam::Away)); }
+		else if (Mode && Mode->Is(EBWMode::Survival)) { Line = FString::Printf(TEXT("Nobody was left standing. The furthest you have been is wave %d."), FMath::Max(UBWCareer::Get().BestWave, Mode->GetRound().Number)); }
+		else if (Mode && Mode->Is(EBWMode::Infected)) { Line = Mode->GetTeamScore(BWTeam::Home) > 0 ? TEXT("Somebody was still themselves when the time ran out.") : TEXT("They got everybody."); }
+		else if (Mode && Mode->IsTeamGame()) { Line = FString::Printf(TEXT("%s %d   %s %d%s"), Mode->TeamName(BWTeam::Home), Mode->GetTeamScore(BWTeam::Home), Mode->TeamName(BWTeam::Away), Mode->GetTeamScore(BWTeam::Away), Mode->Is(EBWMode::Search) ? TEXT("   ROUNDS") : TEXT("")); }
 		else if (Result > 0) { Line = TEXT("Nobody else came close."); }
 		else if (Result == 0) { Line = TEXT("Level at the top."); }
 		else if (Table.Num()) { Line = Mode && Mode->IsGunGame() ? FString::Printf(TEXT("%s got through every gun first."), *Table[0]->GetPlayerName()) : FString::Printf(TEXT("%s took it with %d eliminations."), *Table[0]->GetPlayerName(), Table[0]->Kills); }
@@ -1022,9 +1139,9 @@ int32 SBWMenu::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry
 		}
 		else { SBWHud::PaintStandings(D, *Player, ListLeft, 256.f, 860.f, 520.f); }
 	}
-	else if (Page == EBWMenuPage::Settings || Page == EBWMenuPage::Graphics || Page == EBWMenuPage::Display || Page == EBWMenuPage::Controls || Page == EBWMenuPage::Options || Page == EBWMenuPage::Career || Page == EBWMenuPage::Online)
+	else if (Page == EBWMenuPage::Settings || Page == EBWMenuPage::Graphics || Page == EBWMenuPage::Display || Page == EBWMenuPage::Controls || Page == EBWMenuPage::Options || Page == EBWMenuPage::Career || Page == EBWMenuPage::Online || Page == EBWMenuPage::Basics || Page == EBWMenuPage::Speed)
 	{
-		D.Text(Page == EBWMenuPage::Online ? TEXT("PLAY WITH FRIENDS") : Page == EBWMenuPage::Options ? TEXT("OPTIONS") : Page == EBWMenuPage::Career ? TEXT("CAREER") : Page == EBWMenuPage::Settings ? TEXT("SETTINGS") : Page == EBWMenuPage::Graphics ? TEXT("GRAPHICS") : Page == EBWMenuPage::Display ? TEXT("DISPLAY") : TEXT("CONTROLS"), ListLeft, 96.f, 66.f, White);
+		D.Text(Page == EBWMenuPage::Basics ? TEXT("HOW TO PLAY") : Page == EBWMenuPage::Speed ? TEXT("FRAME RATES") : Page == EBWMenuPage::Online ? TEXT("PLAY WITH FRIENDS") : Page == EBWMenuPage::Options ? TEXT("OPTIONS") : Page == EBWMenuPage::Career ? TEXT("CAREER") : Page == EBWMenuPage::Settings ? TEXT("SETTINGS") : Page == EBWMenuPage::Graphics ? TEXT("GRAPHICS") : Page == EBWMenuPage::Display ? TEXT("DISPLAY") : TEXT("CONTROLS"), ListLeft, 96.f, 66.f, White);
 	}
 	else if (Page == EBWMenuPage::Keep)
 	{
@@ -1095,6 +1212,8 @@ int32 SBWMenu::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry
 
 	if (Page == EBWMenuPage::Controls) { PaintControls(D); }
 	if (Page == EBWMenuPage::Career) { PaintCareer(D); }
+	if (Page == EBWMenuPage::Basics) { PaintBasics(D, bGamepad || Player->IsUsingGamepad()); }
+	if (Page == EBWMenuPage::Speed) { PaintSpeed(D); }
 
 	// What the highlighted row does. The weapon row describes the gun instead.
 	if (Items.IsValidIndex(Selected))
@@ -1102,6 +1221,7 @@ int32 SBWMenu::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry
 		FString Hint = Items[Selected].Hint;
 		const UBWSettings* S = UBWSettings::Get();
 		if (S && Items[Selected].Label == TEXT("Weapon")) { Hint = FBWData::Weapon(S->Loadout).Description; }
+		else if (S && Items[Selected].Label == TEXT("Mode")) { Hint = FBWData::Mode(S->Mode).Description; }
 		else if (S && Items[Selected].Label == TEXT("Second weapon")) { Hint = FBWData::Weapon(S->Sidearm).Description; }
 		else if (S && Items[Selected].Label == TEXT("Lethal")) { Hint = FBWData::Gear(S->Lethal).Description; }
 		else if (S && Items[Selected].Label == TEXT("Tactical")) { Hint = FBWData::Gear(S->Tactical).Description; }

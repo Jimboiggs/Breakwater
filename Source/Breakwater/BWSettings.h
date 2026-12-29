@@ -139,4 +139,7 @@ public:
 
 	/** Set while a different map loads, so the match starts by itself once we get there. */
 	bool bStartOnLoad = false;
+
+	/** The next match is only there to time frames. */
+	bool bTestNext = false;
 };

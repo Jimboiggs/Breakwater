@@ -11,6 +11,7 @@ class ABWPlayerCharacter;
 class ABWPlayerState;
 class ABWQuad;
 class ABWReplay;
+class FBWSpeedTest;
 class SBWHud;
 class SBWMenu;
 class UInputAction;
@@ -151,6 +152,9 @@ public:
 	void RetryStory();
 	void NextMission();
 	void OpenPause();
+	/** Times frames at several quality levels while bots fight on the map that is picked. */
+	void StartTest();
+	const FBWSpeedTest* GetTest() const { return Test.Get(); }
 	bool IsMenuOpen() const { return bMenuOpen; }
 
 	// ---- Playing with friends
@@ -301,6 +305,7 @@ private:
 
 	TSharedPtr<SBWHud> Hud;
 	TSharedPtr<SBWMenu> Menu;
+	TSharedPtr<FBWSpeedTest> Test;
 	FBWHudFeed Feed;
 	TWeakObjectPtr<ABWCharacter> KillerPawn;
 	TWeakObjectPtr<ABWCharacter> DeadBody;

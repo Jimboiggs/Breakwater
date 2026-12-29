@@ -237,10 +237,12 @@ public:
 	/** One of your own knives, picked up again. Call it on the host. */
 	void TakeBack();
 	void SetAiming(bool bAim) { bWantsAim = bAim; }
-	bool IsAiming() const { return bWantsAim && !bSprinting && !IsClimbing() && !IsMeleeing() && !bReloading && !IsEquipping() && !IsThrowing() && GetCycleAlpha() < 0.f; }
+	bool IsAiming() const { return bWantsAim && !GetSpec().bBlade && !bSprinting && !IsClimbing() && !IsMeleeing() && !bReloading && !IsEquipping() && !IsThrowing() && GetCycleAlpha() < 0.f; }
 	bool IsEquipping() const;
 	void StartReload();
 	int32 GetAmmo() const { return Ammo[(int32)Weapon]; }
+	/** False for an empty rocket launcher, until the next rocket is out of the bag. */
+	bool ShowsMagazine() const { return GetSpec().RocketSpeed <= 0.f || GetAmmo() > 0 || (bReloading && GetReloadAlpha() > 0.45f); }
 	int32 GetReserve() const { return Reserve[(int32)Weapon]; }
 	float GetReloadAlpha() const;
 	virtual float GetSpread() const;

@@ -358,6 +358,7 @@ struct BREAKWATER_API FBWMatchOptions
 	UPROPERTY() bool bRoof = false;				// indoors, so no airstrikes
 	UPROPERTY() bool bSplit = false;			// friends on both sides, instead of all on one
 	UPROPERTY() EBWSky Sky = EBWSky::Usual;
+	UPROPERTY() bool bTest = false;				// the frame rate test: bots only, with nobody at the controls
 
 	/** Two sides, in other words: true in the story as well. */
 	bool IsTeamGame() const { return Mode != EBWMode::FreeForAll && Mode != EBWMode::GunGame && Mode != EBWMode::Range; }

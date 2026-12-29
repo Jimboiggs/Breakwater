@@ -373,6 +373,7 @@ void ABWPlayerCharacter::Tick(float DeltaSeconds)
 		if (Alpha >= 0.f && Assets->Weapon(Weapon).ArmsCycle) { Arms->SetPosition(Alpha * Assets->Weapon(Weapon).ArmsCycle->GetPlayLength() * 0.999f, false); }
 		else if (Clock() > CycleStart + Spec.CycleTime) { RestArms(); }
 	}
+	ViewMag->SetRelativeScale3D(FVector(ShowsMagazine() ? 1.f : 0.001f));
 	const FTransform Action = GetActionPose();
 	ViewAction->SetRelativeTransform(Action);
 	if (Spec.Action == EBWAction::Slide) { /* the sight is on the slide */ ViewLens->SetRelativeLocation(Action.GetLocation() - Spec.ActionAt); }

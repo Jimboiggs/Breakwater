@@ -234,7 +234,7 @@ const FBWWeaponSpec& FBWData::Weapon(EBWWeapon Weapon)
 		Revolver.MagazineSize = 6;
 		Revolver.ReserveAmmo = 42;
 		Revolver.Action = EBWAction::Drum;
-		Revolver.ActionAt = FVector(3.2f, 0.f, 4.6f);
+		Revolver.ActionAt = FVector(3.4f, 0.f, 3.78f);
 		Revolver.DamageNear = 62.f;
 		Revolver.DamageFar = 38.f;
 		Revolver.RangeNear = 1500.f;

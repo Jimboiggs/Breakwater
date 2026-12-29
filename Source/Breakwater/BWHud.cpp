@@ -9,6 +9,7 @@
 #include "BWQuad.h"
 #include "BWRewards.h"
 #include "BWSettings.h"
+#include "BWSpeedTest.h"
 #include "BWStory.h"
 #include "BWYard.h"
 #include "Engine/World.h"
@@ -47,6 +48,13 @@ int32 SBWHud::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry,
 	}
 	if (Mode->GetPhase() == EBWMatchPhase::Menu || Mode->GetPhase() == EBWMatchPhase::Finished) { return LayerId + 1; }
 
+	if (const FBWSpeedTest* Test = Player->GetTest())
+	{
+		D.Rect(D.Width * 0.5f - 430.f, 948.f, 860.f, 84.f, FLinearColor(0.f, 0.f, 0.f, 0.6f));
+		D.Text(TEXT("FRAME RATE TEST"), D.Width * 0.5f, 954.f, 30.f, Accent, 0.5f);
+		D.Text(Test->GetLine(), D.Width * 0.5f, 994.f, 22.f, White, 0.5f, false);
+		return LayerId + 1;
+	}
 	const ABWPlayerCharacter* Fighter = Player->GetFighter();
 	if (Player->IsWatchingReplay())
 	{

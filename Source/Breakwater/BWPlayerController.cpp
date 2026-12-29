@@ -10,6 +10,7 @@
 #include "BWQuad.h"
 #include "BWReplay.h"
 #include "BWSettings.h"
+#include "BWSpeedTest.h"
 #include "BWStory.h"
 #include "BWYard.h"
 #include "Camera/CameraActor.h"
@@ -92,6 +93,7 @@ void ABWPlayerController::BeginPlay()
 
 void ABWPlayerController::EndPlay(const EEndPlayReason::Type Reason)
 {
+	Test.Reset();
 	if (!IsAway()) { KeepCareer(); }
 	if (UGameViewportClient* Viewport = GetWorld() ? GetWorld()->GetGameViewport() : nullptr)
 	{
@@ -1082,7 +1084,21 @@ void ABWPlayerController::PlayerTick(float DeltaTime)
 	if (Feed.bPointing && !GetFighter()) { StopPointing(false); }		// shot while reading the map
 	Feed.Blips.RemoveAll([Now](const FBWRadarBlip& B) { return !B.Who.IsValid() || Now - B.Time > 2.2; });
 
-	if (Mode->GetPhase() == EBWMatchPhase::Menu) { UpdateMenuCamera(DeltaTime); }
+	if (Test)
+	{
+		if (!Test->Tick())
+		{
+			Test.Reset();
+			QuitToMenu();
+			if (Menu) { Menu->Jump(EBWMenuPage::Speed); }
+			return;
+		}
+		FVector Location;
+		FRotator Rotation;
+		Test->GetView(Location, Rotation);
+		SetFreeCamera(Location, Rotation, 80.f);
+	}
+	else if (Mode->GetPhase() == EBWMatchPhase::Menu) { UpdateMenuCamera(DeltaTime); }
 	else if (Feed.bDead && !GetFighter())
 	{
 		if (IsWatchingReplay())
@@ -1175,7 +1191,8 @@ void ABWPlayerController::OnPhaseChanged(EBWMatchPhase Phase)
 	{
 		const ABWGameState* Match = ABWGameState::Get(this);
 		// Another round of the same match carries on from the last.
-		if (PlayedFrom <= 0.f || !Match || Match->GetRound().Number <= 1)
+		if (Match && Match->GetOptions().bTest) { PlayedFrom = 0.f; }
+		else if (PlayedFrom <= 0.f || !Match || Match->GetRound().Number <= 1)
 		{
 			PlayedFrom = GetWorld()->GetTimeSeconds();
 			MyStreak = 0;
@@ -1237,6 +1254,7 @@ void ABWPlayerController::OnFinished(int32 InResult)
 	}
 	Result = InResult;
 	const ABWGameState* Match = ABWGameState::Get(this);
+	if (Match && Match->Is(EBWMode::Survival)) { UBWCareer::Get().AddWave(Match->GetRound().Number); }
 	if (Match && !Match->IsStory() && !Match->IsRange()) { UBWCareer::Get().AddMatch(FName(*UGameplayStatics::GetCurrentLevelName(this, true)), Result); }
 	KeepCareer();
 }
@@ -1428,8 +1446,10 @@ void ABWPlayerController::StartMatch()
 {
 	UBWSettings* Choice = UBWSettings::Get();
 	if (IsGuest()) { return; }		// that is for the host to do
+	const bool bTesting = Choice && Choice->bTestNext && GetNetMode() == NM_Standalone;
+	const EBWMode Wanted = !Choice || bTesting ? EBWMode::FreeForAll : Choice->Mode;
 	if (Choice && (bOpenDoor || IsOnline()) && !FBWOnline::CanPlay(Choice->Mode)) { Choice->Mode = EBWMode::FreeForAll; }
-	if (Choice && Choice->Mode == EBWMode::Story)
+	if (Choice && Wanted == EBWMode::Story)
 	{
 		const int32 Where = FBWStoryBook::MapOf(Choice->Mission);
 		if (Where != INDEX_NONE) { Choice->Map = Where; }
@@ -1437,7 +1457,7 @@ void ABWPlayerController::StartMatch()
 	else if (Choice)
 	{
 		// The range is a place of its own, and nobody fights there.
-		const bool bWantsRange = Choice->Mode == EBWMode::Range;
+		const bool bWantsRange = Wanted == EBWMode::Range;
 		if (bWantsRange != FBWData::Map(Choice->Map).bRange) { Choice->Map = FBWData::Maps().IndexOfByPredicate([bWantsRange](const FBWMapInfo& M) { return M.bRange == bWantsRange; }); }
 	}
 	const bool bOpening = bOpenDoor && GetNetMode() == NM_Standalone;		// friends can only come in as a map loads
@@ -1466,7 +1486,8 @@ void ABWPlayerController::StartMatch()
 	if (!Settings || !Mode) { return; }
 	if (ABWPlayerState* State = GetPlayerState<ABWPlayerState>()) { State->Weapon = Settings->Loadout; }
 	FBWMatchOptions Options;
-	Options.Mode = Settings->Mode;
+	Options.Mode = bTesting ? EBWMode::FreeForAll : Settings->Mode;
+	Options.bTest = bTesting;
 	const bool bBig = FBWData::Map(Settings->Map).bBig;
 	Options.BotCount = bBig ? Settings->BigBotCount : Settings->BotCount;
 	Options.TeamSize = bBig ? Settings->BigTeamSize : Settings->TeamSize;
@@ -1479,13 +1500,19 @@ void ABWPlayerController::StartMatch()
 	case EBWMode::Survival: Options.TeamSize = Settings->SquadSize; break;
 	default: Options.ScoreLimit = Settings->ScoreLimit; break;
 	}
-	Options.Sky = Settings->Mode == EBWMode::Story ? EBWSky::Usual : Settings->Sky;
+	Options.Sky = Settings->Mode == EBWMode::Story || Settings->Mode == EBWMode::Range ? EBWSky::Usual : Settings->Sky;
 	Options.bRewards = Settings->bRewards;
 	Options.bRoof = FBWData::Map(Settings->Map).bRoof;
 	Options.Difficulty = Settings->Difficulty;
 	Options.Mission = Settings->Mission;
 	Options.bSplit = GetNetMode() != NM_Standalone && Settings->bSplitFriends;
 	Mode->StartMatch(Options);
+	if (bTesting)
+	{
+		Choice->bTestNext = false;
+		Test = MakeShared<FBWSpeedTest>(*this);
+		return;
+	}
 	if (GetNetMode() == NM_ListenServer)
 	{
 		const TArray<FBWOnline::FDoor> Doors = FBWOnline::Doors(GetWorld());
@@ -1560,9 +1587,22 @@ void ABWPlayerController::PreClientTravel(const FString& PendingURL, ETravelType
 
 // ---------------------------------------------------------------- pausing
 
+void ABWPlayerController::StartTest()
+{
+	UBWSettings* Settings = UBWSettings::Get();
+	if (!Settings || IsOnline()) { return; }
+	Settings->bTestNext = true;
+	StartMatch();
+}
+
 void ABWPlayerController::OpenPause()
 {
 	const ABWGameState* Mode = ABWGameState::Get(this);
+	if (Test)
+	{
+		QuitToMenu();		// seen enough
+		return;
+	}
 	if (bMenuOpen || !Mode || Mode->GetPhase() == EBWMatchPhase::Menu || Mode->GetPhase() == EBWMatchPhase::Finished) { return; }
 	if (Feed.bMap)
 	{
@@ -1610,6 +1650,7 @@ void ABWPlayerController::QuitToMenu()
 		LeaveMatch();
 		return;
 	}
+	Test.Reset();
 	KeepCareer();
 	StopReplay(false);
 	bWasShowing = false;

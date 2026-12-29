@@ -106,7 +106,7 @@ void ABWGameMode::StartMatch(const FBWMatchOptions& InOptions)
 	APlayerController* Player = GetWorld()->GetFirstPlayerController();
 	const TArray<ABWPlayerController*> Everybody = People();
 	for (const ABWPlayerController* Each : Everybody) { Each->GetPlayerState<ABWPlayerState>()->bIn = false; }
-	for (ABWPlayerController* Each : Everybody) { Enrol(Each); }
+	for (ABWPlayerController* Each : Everybody) { if (!Options.bTest) { Enrol(Each); } }
 	Names = FBWData::Callsigns();
 	for (int32 i = Names.Num() - 1; i > 0; --i) { Names.Swap(i, FMath::RandRange(0, i)); }
 	NextName = 0;
@@ -166,6 +166,14 @@ void ABWGameMode::StartMatch(const FBWMatchOptions& InOptions)
 	{
 		FitBots(false);
 		StartRound();
+		return;
+	}
+	if (Options.bTest)
+	{
+		Options.TimeLimit = 360000.f;
+		Options.ScoreLimit = 1000000;
+		SetPhase(EBWMatchPhase::Playing, Options.TimeLimit);
+		FitBots(true);
 		return;
 	}
 	SetPhase(EBWMatchPhase::Countdown, 3.f);

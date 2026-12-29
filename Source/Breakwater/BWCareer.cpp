@@ -31,7 +31,7 @@ void UBWCareer::Save()
 
 void UBWCareer::Forget()
 {
-	Kills = Deaths = Headshots = BestStreak = Matches = Wins = Captures = MeleeKills = VehicleKills = ExplosiveKills = RewardKills = 0;
+	Kills = Deaths = Headshots = BestStreak = Matches = Wins = Captures = BestWave = MeleeKills = VehicleKills = ExplosiveKills = RewardKills = 0;
 	SecondsPlayed = 0.f;
 	Maps.Reset();
 	Guns.Reset();
@@ -58,13 +58,15 @@ void UBWCareer::AddKill(FName Map, EBWWeapon Weapon, EBWCause Cause, bool bHeads
 	Here.Headshots += bHeadshot ? 1 : 0;
 	switch (Cause)
 	{
+	case EBWCause::Rocket:		// has a row of its own, like the guns
 	case EBWCause::Bullet:
 	{
-		FBWCareerRow& Gun = RowFor(Guns, FBWData::Weapon(Weapon).AssetName);
+		FBWCareerRow& Gun = RowFor(Guns, FBWData::Weapon(Cause == EBWCause::Rocket ? EBWWeapon::Launcher : Weapon).AssetName);		// they may have swapped guns while it flew
 		++Gun.Kills;
 		Gun.Headshots += bHeadshot ? 1 : 0;
 		break;
 	}
+	case EBWCause::Knife:
 	case EBWCause::Melee: ++MeleeKills; break;
 	case EBWCause::Quad: ++VehicleKills; break;
 	case EBWCause::Airstrike:
