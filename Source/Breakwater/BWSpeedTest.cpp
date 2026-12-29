@@ -14,34 +14,34 @@
 #include "RenderTimer.h"
 #include "ShaderCompiler.h"
 
-static FBWSpeedTest::FReport& Kept()
+static FBWSpeedTest::FReport& LastReport()
 {
 	static FBWSpeedTest::FReport Report;
 	return Report;
 }
 
-const FBWSpeedTest::FReport& FBWSpeedTest::Last() { return Kept(); }
+const FBWSpeedTest::FReport& FBWSpeedTest::Last() { return LastReport(); }
 
 FBWSpeedTest::FOwn FBWSpeedTest::Take(const UBWSettings& S)
 {
 	return { S.Preset, S.RayTracing, S.ResolutionScale, S.TargetRate, S.AntiAliasing, S.Textures, S.Shadows, S.Distance, S.Foliage, S.Effects, S.PostProcess, S.RateCap, S.bSync };
 }
 
-void FBWSpeedTest::Give(UBWSettings& S, const FOwn& Own)
+void FBWSpeedTest::Give(UBWSettings& S, const FOwn& Was)
 {
-	S.Preset = Own.Preset;
-	S.RayTracing = Own.RayTracing;
-	S.ResolutionScale = Own.ResolutionScale;
-	S.TargetRate = Own.TargetRate;
-	S.AntiAliasing = Own.AntiAliasing;
-	S.Textures = Own.Textures;
-	S.Shadows = Own.Shadows;
-	S.Distance = Own.Distance;
-	S.Foliage = Own.Foliage;
-	S.Effects = Own.Effects;
-	S.PostProcess = Own.PostProcess;
-	S.RateCap = Own.RateCap;
-	S.bSync = Own.bSync;
+	S.Preset = Was.Preset;
+	S.RayTracing = Was.RayTracing;
+	S.ResolutionScale = Was.ResolutionScale;
+	S.TargetRate = Was.TargetRate;
+	S.AntiAliasing = Was.AntiAliasing;
+	S.Textures = Was.Textures;
+	S.Shadows = Was.Shadows;
+	S.Distance = Was.Distance;
+	S.Foliage = Was.Foliage;
+	S.Effects = Was.Effects;
+	S.PostProcess = Was.PostProcess;
+	S.RateCap = Was.RateCap;
+	S.bSync = Was.bSync;
 	S.ApplyLook();
 	S.ApplyDisplay();
 }
@@ -181,7 +181,7 @@ FString FBWSpeedTest::GetLine() const
 
 void FBWSpeedTest::Finish()
 {
-	FReport& R = Kept();
+	FReport& R = LastReport();
 	R = FReport();
 	R.Rows = Rows;
 	const UBWSettings* S = UBWSettings::Get();

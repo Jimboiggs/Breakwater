@@ -29,7 +29,7 @@ static constexpr float ArrowRight = ListLeft + ListWidth - 40.f;
 static float ArrowLeft(bool bSlider) { return bSlider ? BarLeft + BarWidth + 26.f : BarLeft - 6.f; }
 
 /** The next number along in a list. It stops at the ends, so turning something down never brings back the most it can be. */
-static int32 Along(const TArray<int32>& Choices, int32 Now, int32 Way)
+static int32 NextAlong(const TArray<int32>& Choices, int32 Now, int32 Way)
 {
 	const int32 Here = FMath::Max(0, Choices.IndexOfByKey(Now));
 	return Choices[FMath::Clamp(Here + Way, 0, Choices.Num() - 1)];
@@ -425,7 +425,7 @@ void SBWMenu::Build()
 		Option(TEXT("Render resolution"), TEXT("The biggest lever for speed: a share of your screen's resolution, rebuilt to full size from previous frames."), [S] { return FString::Printf(TEXT("%d%%"), S->ResolutionScale); }, [S, Look](int32 Way) { S->ResolutionScale = FMath::Clamp(S->ResolutionScale + Way * 3, 34, 100); S->Preset = EBWPreset::Custom; Look(); });
 		Option(TEXT("Dynamic resolution"), TEXT("Drops the render resolution for a moment whenever a busy scene would fall below this frame rate."),
 			[S] { return S->TargetRate > 0 ? FString::Printf(TEXT("HOLD %d FPS"), S->TargetRate) : FString(TEXT("OFF")); },
-			[S, Look](int32 Way) { S->TargetRate = Along({ 0, 30, 45, 60, 90, 120, 144, 165, 180, 240 }, S->TargetRate, Way); Look(); });
+			[S, Look](int32 Way) { S->TargetRate = NextAlong({ 0, 30, 45, 60, 90, 120, 144, 165, 180, 240 }, S->TargetRate, Way); Look(); });
 		Level(TEXT("Smoothing"), TEXT("TSR is the sharpest and the most work. FXAA is the cheapest and looks best near 100% render resolution."), &S->AntiAliasing, { TEXT("FXAA"), TEXT("TAA"), TEXT("TSR"), TEXT("TSR HIGH") });
 		Level(TEXT("Textures"), TEXT("Uses video memory. High fits a 4 GB card, Ultra wants 8 GB or more."), &S->Textures, Four);
 		Level(TEXT("Shadows"), TEXT("Sun shadows are traced when ray tracing is on. This covers everything else."), &S->Shadows, Four);
@@ -472,7 +472,7 @@ void SBWMenu::Build()
 				}
 				Rates.AddUnique(-1);
 				Rates.Add(0);
-				S->RateCap = Along(Rates, S->RateCap, Way);
+				S->RateCap = NextAlong(Rates, S->RateCap, Way);
 				S->ApplyDisplay();
 			} });
 		Option(TEXT("Vertical sync"), TEXT("Stops tearing, at the cost of a little delay."), [S] { return FString(S->bSync ? TEXT("ON") : TEXT("OFF")); }, [S](int32) { S->bSync = !S->bSync; S->ApplyDisplay(); });

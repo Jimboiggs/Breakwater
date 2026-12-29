@@ -186,9 +186,9 @@ void ABWWeather::Apply(EBWSky Want)
 		}
 		if (Dome && Sky)
 		{
-			UMaterialInstanceDynamic* Dim = UMaterialInstanceDynamic::Create(Sky, this);
-			Dim->SetScalarParameterValue(TEXT("Brightness"), bWet ? 0.02f : 1.f);
-			Dome->SetMaterial(0, Dim);
+			UMaterialInstanceDynamic* Night = UMaterialInstanceDynamic::Create(Sky, this);
+			Night->SetScalarParameterValue(TEXT("Brightness"), bWet ? 0.02f : 1.f);
+			Dome->SetMaterial(0, Night);
 		}
 		if (Fog)
 		{
@@ -242,7 +242,7 @@ void ABWWeather::Apply(EBWSky Want)
 void ABWWeather::PutLamps()
 {
 	const ABWYard* Yard = ABWYard::Get(this);
-	UStaticMesh* Stand = Fetch<UStaticMesh>(TEXT("Environment"), TEXT("SM_WorkLight"));
+	UStaticMesh* Stand = Fetch<UStaticMesh>(TEXT("Effects"), TEXT("SM_WorkLight"));
 	if (!Yard || !Stand) { return; }
 	TArray<FVector> Taken;
 	for (TActorIterator<ASpotLight> It(GetWorld()); It; ++It) { Taken.Add(It->GetActorLocation()); }
@@ -428,7 +428,7 @@ void ABWWeather::FinishRoofs()
 		FallLook->SetScalarParameterValue(TEXT("Glow"), bNight ? 0.011f : 0.13f);
 		Falling = MakeMany(Drops, FallLook);
 		Falling->SetBoundsScale(1.3f);
-		for (int32 i = 0; i < 4; ++i) { Falling->AddInstance(FTransform::Identity, true); }
+		for (int32 i = 0; i < 8; ++i) { Falling->AddInstance(FTransform::Identity, true); }
 	}
 	UMaterialInstanceDynamic* RingLook = MakeWet(TEXT("M_RainRing"));
 	if (RingLook && Quad)
@@ -482,12 +482,16 @@ void ABWWeather::UpdateRain(float DeltaSeconds)
 
 	if (Falling)
 	{
-		// Four boxes of it side by side, always with us somewhere in the middle. Moving one by its own width changes nothing you can see.
-		const double X = FMath::FloorToDouble(Eye.X / Tile);
-		const double Y = FMath::FloorToDouble(Eye.Y / Tile);
+		// Four boxes of it side by side, always with us somewhere in the middle, and four more turned and shifted so that it is thicker. Moving one by its own width changes nothing you can see.
 		const float Base = (float)Eye.Z - FallHeight * 0.45f;
 		FallLook->SetScalarParameterValue(TEXT("Base"), Base);
-		for (int32 i = 0; i < 4; ++i) { Falling->UpdateInstanceTransform(i, FTransform(FVector((X + i % 2) * Tile, (Y + i / 2) * Tile, Base)), true, i == 3, true); }
+		for (int32 i = 0; i < 8; ++i)
+		{
+			const double Shift = i < 4 ? 0.0 : 0.5;
+			const double X = FMath::FloorToDouble(Eye.X / Tile - Shift) + Shift + i % 2;
+			const double Y = FMath::FloorToDouble(Eye.Y / Tile - Shift) + Shift + i / 2 % 2;
+			Falling->UpdateInstanceTransform(i, FTransform(FRotator(0.0, i < 4 ? 0.0 : 90.0, 0.0), FVector(X * Tile, Y * Tile, Base)), true, i == 7, true);
+		}
 	}
 	if (Rings)
 	{

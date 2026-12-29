@@ -6,7 +6,9 @@
 - [Playing with friends](#playing-with-friends)
 - [Modes](#modes)
 - [Maps](#maps)
+- [Night and rain](#night-and-rain)
 - [Guns and equipment](#guns-and-equipment)
+- [Kill cam and watching](#kill-cam-and-watching)
 - [Killstreak rewards](#killstreak-rewards)
 - [Climbing](#climbing)
 - [Vehicles](#vehicles)
@@ -24,7 +26,7 @@
 | Fire / aim | Left / right mouse | RT / LT |
 | Reload | R | X |
 | Swap between your two guns | Q or wheel | Y |
-| Pick any gun | 1 to 8 | Pause menu |
+| Pick any gun | 1 to 9, and 0 | Pause menu |
 | Lethal equipment: hold a frag to cook it | G | RB |
 | Tactical equipment | E | LB |
 | Sprint | Left Shift (hold) | Click left stick |
@@ -32,7 +34,10 @@
 | Jump, or climb what is in front of you | Space | A |
 | Melee | Click the mouse wheel | Click right stick |
 | UAV / airstrike / hunter drones | Z / X / V | D-pad right / left / down |
+| Point something out to your team | T | D-pad up |
+| Pick up a team mate, plant or defuse | F (hold) | D-pad up (hold) |
 | Get on or off a vehicle | F | D-pad up |
+| Skip the kill cam | Space | A |
 | Full-screen map | M | View (tap) |
 | Zoom the map while it is open | Wheel or Q | Y |
 | Scoreboard | Tab (hold) | View (hold) |
@@ -48,7 +53,11 @@ At the wheel or the handlebars:
 | Look around | Mouse | Right stick |
 | Get off | F or C | D-pad up or B |
 
+As a passenger you aim and shoot as usual. **C** (B on a controller) moves you to the wheel if nobody is driving, and **F** gets you off.
+
 You can switch between the two at any moment. Any controller Windows sees as an Xbox pad works. PlayStation pads work through Steam or DS4Windows.
+
+New to this? Options > How to play has the basics on one page, and it comes up by itself the first time.
 
 The match carries on while the map is open, and you can still move. Firing or aiming puts it away.
 
@@ -65,18 +74,22 @@ One of you hosts on their own PC and the others join it, up to eight people alto
 - **Everybody needs the same version of the game.** The easy way is for one person to run `Optional_MakeExe.bat`, zip up `Packaged\Windows` and send it round. The others don't need Unreal.
 - **To try it alone,** run `3_Play.bat` twice. Host in one, and in the other join `127.0.0.1`.
 
-Everything works with friends except the story: free-for-all, team deathmatch, domination, gun game and the firing range, with all the equipment, killstreaks and vehicles. In team deathmatch and domination, **Friends** puts you all on one side or shares you out. On the range you can't hurt each other. When a match ends the host picks what is next and everybody goes along. If the host leaves, the match ends for everyone.
+Everything works with friends except the story, with all the equipment, killstreaks and vehicles. In the modes with two sides, **Friends** puts you all on one side or shares you out. In survival you are always together. On the range you can't hurt each other. When a match ends the host picks what is next and everybody goes along. If the host leaves, the match ends for everyone.
 
 Your own PC decides what your shots and your vehicle hit, so they land where you saw them land. The host decides what grenades, bombs, drones and fire do.
 
 ## Modes
 
-Picked in the main menu. Everyone comes back about three seconds after dying.
+Picked in the main menu. Everyone comes back about three seconds after dying, except where it says otherwise.
 
 - **Free for all.** You against 7 bots (17 on Privolye), first to 30 kills, or the most kills after ten minutes.
 - **Team deathmatch.** Four against four (nine against nine on Privolye), first team to 50. You are with the Wardens in olive, the Raiders wear black. Team mates cannot hurt each other.
 - **Domination.** Two teams and three places, A, B and C, on every map. Stand at one to take it. Each place you hold earns a point every four seconds, first team to 150. Several of you take it faster, and nobody takes it while both sides are there.
-- **Gun game.** Everyone for themselves, with a new gun after every elimination. Get through all eight, then finish it with an empty gun, up close. A melee kill also sets the other person back one gun.
+- **Hardpoint.** Two teams and one zone, which moves every minute. Your side earns a point a second for having it to itself, and nobody does while both are in it. First to 150.
+- **Search and destroy.** One life a round. One side carries a bomb to plant at A or B, and the other has to stop it. Planting takes four seconds, then it goes off after 40, and defusing takes six. Wipe out the other side and you win the round too, unless there is a bomb to deal with first. The sides swap every two rounds, and the first to four wins. Dying means watching a team mate until the next round.
+- **Infected.** One of you turns after a few seconds, and everybody they kill joins them. They have a knife, throwing knives and quick feet. The rest have guns. If anybody is left after three and a half minutes, the survivors win.
+- **Survival.** You and up to five others, friends or bots, against waves that get bigger and better. Machine gunners join in from the fourth, and every fifth is all knives. Anyone who goes down has 35 seconds to be picked up: hold **F** beside them. There is a break between waves, when everybody comes back and ammunition is refilled. It ends when nobody is standing, and Career remembers your furthest wave.
+- **Gun game.** Everyone for themselves, with a new gun after every elimination. Get through all nine, then finish it with an empty gun, up close. A melee kill also sets the other person back one gun.
 - **Firing range.** Nobody shooting back. [More below](#the-firing-range).
 - **Story.** Eight missions, each on a different map, called *Lantern*. [More below](#the-story).
 
@@ -100,14 +113,21 @@ Picked in the main menu.
 - **The Showroom.** Vanterre, an invented car maker's dealership at dusk: a double-height glass hall with cars on turntables, a gallery and offices above, a workshop with cars up on lifts, a forecourt of used cars and the street. Cars in the hall blow up like any other. You can shoot through the big windows but not walk through them. Three quad bikes, two 4x4s and a truck.
 - **Ashgrove Works.** The factory where those cars are built: a press shop, robots welding bodies, a paint booth you can walk through, an assembly line with bodies carried overhead, a control room, a T-shaped catwalk over the middle, and a yard full of new cars. Two quad bikes, three tugs, two 4x4s and a truck.
 
+## Night and rain
+
+**Conditions** in the main menu plays any map as it was made, at night, in the rain, or both, in every mode but the story and the range. At night the lamps matter, floodlights stand at the places worth fighting over and vehicles use their headlights. In the rain the ground gets wet, it stops at the edge of a roof, and it sounds different once you are under one. Bots see less far in both. Rain is more work for the graphics card.
+
+Callow Street, Sable Point and the Showroom are dark to begin with, so night changes nothing there.
+
 ## Guns and equipment
 
-**Guns.** BR-4 carbine, KR-76 rifle, VK-9 submachine gun, M-20 marksman rifle, HX-60 machine gun, SG-12 pump shotgun, LR-338 bolt-action sniper and P-17 pistol. You carry two, picked in the main menu. All the names are made up.
+**Guns.** BR-4 carbine, KR-76 rifle, VK-9 submachine gun, M-20 marksman rifle, HX-60 machine gun, SG-12 pump shotgun, LR-338 bolt-action sniper, P-17 pistol, R-44 Bittern revolver and TL-7 Heron rocket launcher. The launcher holds one rocket, with three more in the bag, and one is enough for most vehicles. You carry two, picked in the main menu. All the names are made up.
 
 **Lethal equipment** (G), one kind at a time, picked in the menu:
 - **Frag grenade.** Hold to cook it, let go to throw.
 - **Semtex.** Sticks to walls, vehicles and people, then goes off.
 - **Molotov.** Breaks on impact and burns for seven seconds.
+- **Throwing knife.** Silent, and one is enough. Pick it up again from where it landed.
 - **Proximity mine.** Drop it and it waits. Two out at once. Creep past an enemy one and it stays asleep, or shoot it.
 
 **Tactical equipment** (E), picked separately:
@@ -118,9 +138,13 @@ Picked in the main menu.
 
 **Melee** (click the mouse wheel, or the right stick). A blow with the butt of the gun, with a short lunge if somebody is just out of reach.
 
+## Kill cam and watching
+
+When somebody gets you, the last few seconds play back from their side. Jump skips it, and Options > Settings turns it off. After that, in any team mode where you are out for a while, you watch over a team mate's shoulder. Fire and aim change who.
+
 ## Killstreak rewards
 
-They work in free for all, team deathmatch and domination. Earn one by getting kills without dying, and keep it until you use it. Kills made by a reward don't count towards the next. Bots earn them too, and Killstreaks in the main menu turns them off for everyone.
+They work in free for all, team deathmatch, domination, hardpoint and survival, where they cost three times as many. Earn one by getting kills without dying, and keep it until you use it. Kills made by a reward don't count towards the next. Bots earn them too, and Killstreaks in the main menu turns them off for everyone.
 
 | Kills in a row | Reward | What it does |
 |---|---|---|
@@ -136,11 +160,13 @@ Face a wall and press jump. You go over anything up to about two metres, on to c
 
 ## Vehicles
 
-Quad bikes wait on Saltwell, Upper Fennick, Halden Field, Hazel Avenue, Aldermoor, Skerry, Longacre, Privolye, the Showroom and Ashgrove. Baggage tugs are at Halden Field, Aldermoor, Skerry, Longacre and Ashgrove. Privolye, the Showroom and Ashgrove also have 4x4s, which are the fastest thing here, and trucks, which are slow to get going and hardly notice what they hit. Walk up to one and press F. You cannot shoot while riding, but anyone you hit at speed dies and it counts as your kill. Slow bumps only push people. You are easy to hit on one, and hitting a wall costs you most of your speed. A bike left alone for a while goes back to where it started.
+Quad bikes wait on Saltwell, Upper Fennick, Halden Field, Hazel Avenue, Aldermoor, Skerry, Longacre, Privolye, the Showroom and Ashgrove. Baggage tugs are at Halden Field, Aldermoor, Skerry, Longacre and Ashgrove. Privolye, the Showroom and Ashgrove also have 4x4s, which are the fastest thing here, and trucks, which are slow to get going and hardly notice what they hit. Walk up to one and press F. The driver cannot shoot, but anyone you hit at speed dies and it counts as your kill. Slow bumps only push people. You are easy to hit on one, and hitting a wall costs you most of your speed. A bike left alone for a while goes back to where it started.
+
+**Passengers** can shoot. A quad bike or a tug takes one behind the driver, a 4x4 two on its running boards, and a truck four in the back. Press F at something your side is driving to get on. Bots get on with you, and stop for you to get on with them.
 
 Bots drive too. A few at a time will walk to a free vehicle, drive about in it and try to run people over, then get out if they are hurt, stuck or have had enough. On foot, they run clear when a vehicle comes at them, and they shoot the driver.
 
-Anything with fuel in it can be destroyed, including the parked cars, trucks and tankers. Shoot it or throw a grenade. It smokes, catches fire and then explodes, killing people close by and setting off other vehicles. The fuel tankers at Halden Field make the biggest blast. Bikes and tugs come back after a while.
+Anything with fuel in it can be destroyed, including the parked cars, trucks and tankers. Shoot it, throw a grenade or fire a rocket. It smokes, catches fire and then explodes, killing people close by and setting off other vehicles. The fuel tankers at Halden Field make the biggest blast. Bikes and tugs come back after a while.
 
 ## The story
 
@@ -157,7 +183,7 @@ All of it lives in `Content\UI\Story.json`: lines, objectives, places, and how m
 
 ## The firing range
 
-Pick **Firing range** under Mode. Targets stand at 10, 25, 50, 75 and 100 metres, some of them moving, and each hit shows its damage and distance. Keys 1 to 8, or the wheel, pick up any gun, and ammunition and grenades never run out. Behind the line are a plywood house to clear, walls to climb at five heights, a pit for throwing things into, and a quad bike and a 4x4.
+Pick **Firing range** under Mode. Targets stand at 10, 25, 50, 75 and 100 metres, some of them moving, and each hit shows its damage and distance. Keys 1 to 9 and 0, or the wheel, pick up any gun, and ammunition and grenades never run out. Behind the line are a plywood house to clear, walls to climb at five heights, a pit for throwing things into, and a quad bike and a 4x4.
 
 Change your sensitivity while you shoot: **[** and **]** for the mouse, **-** and **=** for aiming. On a controller, D-pad left and right change it and D-pad down switches between the two. It is saved as you go.
 
@@ -173,6 +199,8 @@ Change your sensitivity while you shoot: **[** and **]** for the mouse, **-** an
   - Move to a monitor of a different size and the game switches to that monitor's own resolution the next time a map loads.
 - **Ultrawide:** you see more at the sides, and nothing is cut off at the top and bottom. HUD width keeps the radar and ammo closer to the middle.
 - **Refresh rate** follows Windows, so set the monitor to its full rate in Windows' advanced display settings first. "Match screen" under Frame rate cap then holds the game to that number.
+
+- **Team colours** under Options > Settings has four pairs: blue and red, blue and orange for red-green colour blindness, teal and pink for blue-yellow, and white and yellow. Enemies are also diamonds on the radar and map, whatever the colour.
 
 ## If it runs slowly
 
@@ -192,3 +220,5 @@ Plug the laptop in and set Windows to its best performance mode first. Then open
 - **Dynamic resolution** lowers the resolution by itself in busy moments to hold the frame rate you pick.
 
 Turn on "Show frame rate" under Options > Display to see the effect of each.
+
+**Frame rate test** under Options does it properly. Bots fight on the map you have picked while the camera looks round the same four places at each quality level, which takes about two minutes. It shows the average, the slowest moments, and whether the graphics card or the processor is holding things back. The numbers are copied so you can paste them somewhere, and kept in `Saved\FrameRates.txt`. Esc stops it. The first run takes longer, while shaders are prepared.

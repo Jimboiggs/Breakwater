@@ -5,7 +5,7 @@
 
 static const TCHAR* const CareerSlot = TEXT("Career");
 
-static TStrongObjectPtr<UBWCareer>& Kept()
+static TStrongObjectPtr<UBWCareer>& TheCareer()
 {
 	static TStrongObjectPtr<UBWCareer> Only;
 	return Only;
@@ -13,7 +13,7 @@ static TStrongObjectPtr<UBWCareer>& Kept()
 
 UBWCareer& UBWCareer::Get()
 {
-	TStrongObjectPtr<UBWCareer>& Only = Kept();
+	TStrongObjectPtr<UBWCareer>& Only = TheCareer();
 	if (!Only.IsValid())
 	{
 		if (UGameplayStatics::DoesSaveGameExist(CareerSlot, 0)) { Only.Reset(Cast<UBWCareer>(UGameplayStatics::LoadGameFromSlot(CareerSlot, 0))); }

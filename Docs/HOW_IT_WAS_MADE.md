@@ -34,10 +34,11 @@ Claude can't run Unreal, so everything was checked outside it first, then built 
 - Climbing was tried at every wall of every map with the game's own code. Nowhere you can climb to leaves you stuck.
 - Every parked vehicle was checked for room around it and a way out.
 - Every place in the story was checked too: you can get there, and there is room for everyone who turns up.
-- Playing between PCs: the code that smooths out other players' movement, and vehicles changing drivers, was tested on its own with made-up connections, from the same room to bad Wi-Fi. Basic matches with guns have been played that way. Equipment, killstreaks, vehicles, domination, gun game and the range between PCs have only been compiled.
+- Playing between PCs: the code that smooths out other players' movement, and vehicles changing drivers, was tested on its own with made-up connections, from the same room to bad Wi-Fi. Basic matches with guns have been played that way. Everything added since has only been compiled: equipment, killstreaks, vehicles and the other modes between PCs.
+- Night and rain, survival, hardpoint, search and destroy, infected, passengers, pings, the kill cam, the revolver, the rocket launcher and the throwing knife have not been played by anybody yet, alone or together.
 - Building the content ends with about 600 checks inside Unreal, saved as `SetupReport.txt`.
 
-Nobody has measured frame rates or compared the quality levels yet. Privolye will be the heaviest map.
+Nobody has measured frame rates or compared the quality levels yet. The game now has a test for that under Options. Privolye will be the heaviest map.
 
 ## The pictures
 

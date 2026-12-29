@@ -57,7 +57,7 @@ private:
 		bool bSync;
 	};
 	static FOwn Take(const UBWSettings& S);
-	static void Give(UBWSettings& S, const FOwn& Own);
+	static void Give(UBWSettings& S, const FOwn& Was);
 
 	static constexpr double SettleTime = 6.0;
 	static constexpr double ViewTime = 6.0;
