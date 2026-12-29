@@ -429,6 +429,12 @@ void FBWSetup::BuildMap(const FJson& Level)
 		L->SetInnerConeAngle(Extra(6, 68.f) * 0.45f);
 		L->SetCastShadows(Extra(7, 0.f) > 0.5f);
 		L->SetSourceRadius(6.f);
+		if (Level->HasField(TEXT("lampmaps")))
+		{
+			// Dozens of shadowed lamps in view at once is too many to trace. These use shadow maps, which are kept from frame to frame because neither lamps nor walls move.
+			L->CastRaytracedShadow = ECastRayTracedShadow::Disabled;
+			L->ShadowResolutionScale = 0.5f;
+		}
 		if (L3.Num() > 5)
 		{
 			// Small lights in small rooms: no need to work on them from across the map.
