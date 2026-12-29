@@ -83,7 +83,7 @@ These are renders too. Every place, company and car here is invented. [What is o
 
 ## Getting it
 
-**There is no download yet.** When there is one, it will be under [Releases](../../releases). Until then you can [build it yourself](Docs/BUILDING.md): install Unreal Engine 5.9 and Visual Studio, both free, then run three scripts.
+**There is no download yet.** When there is one, it will be under [Releases](../../releases), with short [terms for players](Docs/TERMS.txt). Until then you can [build it yourself](Docs/BUILDING.md): install Unreal Engine 5.9 and Visual Studio, both free, then run three scripts.
 
 You need Windows and a graphics card that supports DirectX 12 with Shader Model 6. Ray tracing is optional.
 

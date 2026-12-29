@@ -1,0 +1,43 @@
+BREAKWATER: TERMS FOR PLAYERS
+
+This is the end user licence agreement for the finished game. By playing
+Breakwater you agree to it. If you don't agree, delete the game.
+"The developer" is Jimboiggs on GitHub.
+
+1. WHAT YOU MAY DO
+   You may install and play Breakwater for free, alone or with other people,
+   and share videos and pictures of it. You may not sell it, or pass it off as
+   your own.
+
+2. UNREAL ENGINE
+   Breakwater contains parts of Unreal Engine, which belongs to Epic Games. You
+   may use those parts only as far as you need them to play Breakwater. You may
+   not take them out or use them for anything else.
+
+   Breakwater uses Unreal(R) Engine. Unreal(R) is a trademark or registered
+   trademark of Epic Games, Inc. in the United States of America and elsewhere.
+   Unreal(R) Engine, Copyright 1998 - 2026, Epic Games, Inc. All rights
+   reserved.
+
+3. NO WARRANTY
+   To the fullest extent the law allows, Breakwater and the parts of Unreal
+   Engine in it are provided "as is", and you use them at your own risk. The
+   developer, and Epic Games and its affiliates, licensors and service
+   providers, make no representations and give no warranties or conditions about
+   them of any kind, express or implied. That includes any about quality,
+   merchantability, fitness for a particular purpose, title and
+   non-infringement.
+
+4. NO LIABILITY
+   To the fullest extent the law allows, the developer, and Epic Games and its
+   affiliates, licensors and service providers, are not liable for any loss or
+   damage that comes from Breakwater or the parts of Unreal Engine in it, or
+   from using them or not being able to.
+
+5. YOUR RIGHTS IN LAW
+   Nothing here takes away a right, or limits a liability, that the law does not
+   allow to be taken away or limited.
+
+6. OTHER PEOPLE'S WORK
+   Credits.md lists it, and the Licences folder has the licences that come with
+   it. Those licences come first for the parts they cover.

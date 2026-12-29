@@ -29,7 +29,9 @@ Run `git pull` in the Breakwater folder, then `1_BuildGame.bat`, `2_BuildContent
 
 ## Making a standalone .exe
 
-Run `Optional_MakeExe.bat`. The finished game goes in `Packaged\Windows`, and whoever you give that folder to doesn't need Unreal. If it stops, the reason is in `PackageLog.txt`.
+Run `Optional_MakeExe.bat`. The finished game goes in `Packaged\Windows`, and whoever you give that folder to doesn't need Unreal. It also makes `Packaged\Breakwater-0.1.0.zip`, which has the game, the credits and the [terms for players](TERMS.txt) in it, ready to give to people.
+
+The number comes from `ProjectVersion` in `Config\DefaultGame.ini`. Change it for each release. Everybody in an online match needs the same one. If it stops, the reason is in `PackageLog.txt`.
 
 ## Changing things
 
