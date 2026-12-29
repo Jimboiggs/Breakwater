@@ -38,7 +38,7 @@ Claude can't run Unreal, so everything was checked outside it first, then built 
 - Night and rain, survival, hardpoint, search and destroy, infected, passengers, pings, the kill cam, the revolver, the rocket launcher and the throwing knife have not been played by anybody yet, alone or together.
 - Building the content ends with about 600 checks inside Unreal, saved as `SetupReport.txt`.
 
-Nobody has measured frame rates or compared the quality levels yet. The game now has a test for that under Options. Privolye will be the heaviest map.
+Nobody has measured frame rates or compared the quality levels yet. The game now has a test for that under Options > Graphics. Privolye will be the heaviest map.
 
 ## The pictures
 

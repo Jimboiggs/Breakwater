@@ -157,11 +157,26 @@ void SBWMenu::Back()
 		return;
 	}
 	if (UBWSettings* Settings = UBWSettings::Get()) { Settings->SaveSettings(); }
-	// On the front page these live one level further down.
-	const bool bDeep = Parent == EBWMenuPage::Main && !(bFirst && Page == EBWMenuPage::Basics) && (Page == EBWMenuPage::Settings || Page == EBWMenuPage::Graphics || Page == EBWMenuPage::Display || Page == EBWMenuPage::Controls || Page == EBWMenuPage::Basics || Page == EBWMenuPage::Speed);
+	const EBWMenuPage Up = Above();
 	bFirst = false;
-	Go(bDeep ? EBWMenuPage::Options : Parent, true);
+	Go(Up, true);
 	Click(false);
+}
+
+EBWMenuPage SBWMenu::Above() const
+{
+	switch (Page)
+	{
+	case EBWMenuPage::Buttons: return EBWMenuPage::Controls;
+	case EBWMenuPage::Speed: return EBWMenuPage::Graphics;
+	case EBWMenuPage::Basics: return bFirst ? Parent : EBWMenuPage::Options;
+	case EBWMenuPage::Gameplay:
+	case EBWMenuPage::Controls:
+	case EBWMenuPage::Graphics:
+	case EBWMenuPage::Display:
+	case EBWMenuPage::Audio: return EBWMenuPage::Options;
+	default: return Parent;
+	}
 }
 
 void SBWMenu::Rebuild()
@@ -323,7 +338,7 @@ void SBWMenu::Build()
 		if (Player->IsOnline()) { Button(TEXT("Stop hosting"), TEXT("Closes the match to friends and sends anybody who has joined home."), [Player] { Player->StopHosting(); }); }
 		else { Button(TEXT("Play with friends"), TEXT("Host a match for them, or join theirs."), [this] { Go(EBWMenuPage::Online); }); }
 		Button(TEXT("Career"), TEXT("Your eliminations so far, on each map and with each gun."), [this] { Go(EBWMenuPage::Career); });
-		Button(TEXT("Options"), TEXT("Graphics, display, sensitivity, sound and controls."), [this] { Go(EBWMenuPage::Options); });
+		Button(TEXT("Options"), TEXT("Gameplay, controls, graphics, display and audio."), [this] { Go(EBWMenuPage::Options); });
 		Button(TEXT("Quit"), TEXT("Back to the desktop."), [Player] { UKismetSystemLibrary::QuitGame(Player, Player, EQuitPreference::Quit, false); });
 		break;
 
@@ -356,9 +371,7 @@ void SBWMenu::Build()
 
 	case EBWMenuPage::Waiting:
 		Guns();
-		Button(TEXT("Graphics"), TEXT("Quality, ray tracing and everything that decides how fast it runs."), [this] { Go(EBWMenuPage::Graphics); });
-		Button(TEXT("Settings"), TEXT("Sensitivity, field of view, aim, sound."), [this] { Go(EBWMenuPage::Settings); });
-		Button(TEXT("Controls"), TEXT("Every button, for keyboard and controller."), [this] { Go(EBWMenuPage::Controls); });
+		Button(TEXT("Options"), TEXT("Gameplay, controls, graphics, display and audio."), [this] { Go(EBWMenuPage::Options); });
 		Button(TEXT("Leave"), TEXT("Back to your own menu."), [Player] { Player->LeaveMatch(); });
 		break;
 
@@ -374,16 +387,12 @@ void SBWMenu::Build()
 		break;
 
 	case EBWMenuPage::Options:
+		Button(TEXT("Gameplay"), TEXT("Field of view, kill cam, team colours, and what is on the screen while you play."), [this] { Go(EBWMenuPage::Gameplay); });
+		Button(TEXT("Controls"), TEXT("Sensitivity, aiming, vibration, and a list of every button."), [this] { Go(EBWMenuPage::Controls); });
 		Button(TEXT("Graphics"), TEXT("Quality, ray tracing and everything that decides how fast it runs."), [this] { Go(EBWMenuPage::Graphics); });
-		Button(TEXT("Display"), TEXT("Screen resolution and shape, window, frame rate, brightness."), [this] { Go(EBWMenuPage::Display); });
-		Button(TEXT("Settings"), TEXT("Sensitivity, field of view, aim, sound."), [this] { Go(EBWMenuPage::Settings); });
-		Button(TEXT("Controls"), TEXT("Every button, for keyboard and controller."), [this] { Go(EBWMenuPage::Controls); });
+		Button(TEXT("Display"), TEXT("Resolution, window, frame rate cap, vertical sync and brightness."), [this] { Go(EBWMenuPage::Display); });
+		Button(TEXT("Audio"), TEXT("How loud it is."), [this] { Go(EBWMenuPage::Audio); });
 		Button(TEXT("How to play"), TEXT("The basics on one page."), [this] { Go(EBWMenuPage::Basics); });
-		if (!Player->IsOnline())
-		{
-			Button(TEXT("Frame rate test"), TEXT("Watches bots fight on the map you have picked, at each quality level, and writes the numbers down. About two minutes. Plug a laptop in first."), [Player] { Player->StartTest(); });
-			if (FBWSpeedTest::Last().Rows.Num()) { Button(TEXT("Last test"), TEXT("What it found last time."), [this] { Go(EBWMenuPage::Speed); }); }
-		}
 		Button(TEXT("Back"), TEXT(""), [this] { Back(); });
 		break;
 
@@ -435,6 +444,11 @@ void SBWMenu::Build()
 		Level(TEXT("Post-processing"), TEXT("Glow, soft corners and lens quality."), &S->PostProcess, Four);
 		Option(TEXT("Motion blur"), TEXT(""), [S] { return FString(S->bMotionBlur ? TEXT("ON") : TEXT("OFF")); }, [S, Look](int32) { S->bMotionBlur = !S->bMotionBlur; Look(); });
 		Button(TEXT("Pick for me"), TEXT("Tests this PC and chooses a quality level. The screen may freeze for a moment."), [S, Look] { S->DetectPreset(); Look(); });
+		if (Parent == EBWMenuPage::Main && !Player->IsOnline())		// it starts a match of its own, so not from inside one
+		{
+			Button(TEXT("Frame rate test"), TEXT("Watches bots fight on the map you have picked, at each quality level. About two minutes. Plug a laptop in first."), [Player] { Player->StartTest(); });
+			if (FBWSpeedTest::Last().Rows.Num()) { Button(TEXT("Last test"), TEXT("What it found last time."), [this] { Go(EBWMenuPage::Speed); }); }
+		}
 		Button(TEXT("Back"), TEXT(""), [this] { Back(); });
 		break;
 	}
@@ -476,10 +490,7 @@ void SBWMenu::Build()
 				S->ApplyDisplay();
 			} });
 		Option(TEXT("Vertical sync"), TEXT("Stops tearing, at the cost of a little delay."), [S] { return FString(S->bSync ? TEXT("ON") : TEXT("OFF")); }, [S](int32) { S->bSync = !S->bSync; S->ApplyDisplay(); });
-		Option(TEXT("HUD width"), TEXT("For ultrawide screens: keeps the radar and ammo closer to the middle."),
-			[S] { static const TCHAR* Names[] = { TEXT("WHOLE SCREEN"), TEXT("21:9"), TEXT("16:9") }; return FString(Names[FMath::Clamp(S->HudWidth, 0, 2)]); }, [S](int32 Way) { S->HudWidth = FMath::Clamp(S->HudWidth + Way, 0, 2); });
 		Slider(TEXT("Brightness"), TEXT(""), &S->Brightness, 0.7f, 1.3f, 0.05f, TEXT("%"), [S] { S->ApplyBrightness(); });
-		Toggle(TEXT("Show frame rate"), TEXT(""), &S->bShowFps);
 		Button(TEXT("Back"), TEXT(""), [this] { Back(); });
 		break;
 	}
@@ -489,33 +500,42 @@ void SBWMenu::Build()
 		Button(TEXT("Go back"), TEXT(""), [this] { KeepScreen(false); });
 		break;
 
-	case EBWMenuPage::Settings:
+	case EBWMenuPage::Gameplay:
 		Slider(TEXT("Field of view"), TEXT("For a 16:9 screen. Wider screens see more at the sides on top of this."), &S->FieldOfView, 70.f, 115.f, 1.f, TEXT("d"));
-		Slider(TEXT("Mouse sensitivity"), TEXT("Drag the bar, or use Left and Right for small steps. If 20 is still slow, raise the DPI on the mouse itself."), &S->MouseSensitivity, 0.1f, 20.f, 0.05f, TEXT("f"));
-		Slider(TEXT("Controller sensitivity"), TEXT(""), &S->PadSensitivity, 0.3f, 3.f, 0.05f, TEXT("f"));
-		Slider(TEXT("Aiming sensitivity"), TEXT("Applied on top while aiming down sights."), &S->AimSensitivity, 0.3f, 2.f, 0.05f, TEXT("f"));
-		Toggle(TEXT("Invert look"), TEXT("Push up to look down."), &S->bInvertLook);
-		Toggle(TEXT("Aim assist"), TEXT("Controller only: slows the view slightly over an enemy."), &S->bAimAssist);
-		Toggle(TEXT("Vibration"), TEXT("Controller only."), &S->bVibration);
 		Toggle(TEXT("Kill cam"), TEXT("Shows how it happened, from their side, after somebody gets you. Jump skips it."), &S->bKillCam);
 		Option(TEXT("Team colours"), TEXT("Your side, then theirs. The second suits red-green colour blindness and the third blue-yellow. Enemies are also diamonds on the map."),
 			[S] { return FString(Pairs[FMath::Clamp(S->TeamColours, 0, (int32)UE_ARRAY_COUNT(Pairs) - 1)].Name); }, [S](int32 Way) { constexpr int32 Count = UE_ARRAY_COUNT(Pairs); S->TeamColours = (S->TeamColours + Way + Count) % Count; });
-		Toggle(TEXT("Toggle aim"), TEXT("Keyboard and mouse: click once to aim instead of holding."), &S->bToggleAim);
-		Slider(TEXT("Volume"), TEXT(""), &S->MasterVolume, 0.f, 1.f, 0.05f, TEXT("%"), [S, Player] { S->ApplyVolume(Player); });
+		Option(TEXT("HUD width"), TEXT("For ultrawide screens: keeps the radar and ammo closer to the middle."),
+			[S] { static const TCHAR* Names[] = { TEXT("WHOLE SCREEN"), TEXT("21:9"), TEXT("16:9") }; return FString(Names[FMath::Clamp(S->HudWidth, 0, 2)]); }, [S](int32 Way) { S->HudWidth = FMath::Clamp(S->HudWidth + Way, 0, 2); });
+		Toggle(TEXT("Show frame rate"), TEXT("In the top right corner, all the time."), &S->bShowFps);
 		Button(TEXT("Back"), TEXT(""), [this] { Back(); });
 		break;
 
 	case EBWMenuPage::Controls:
+		Slider(TEXT("Mouse sensitivity"), TEXT("Drag the bar, or use Left and Right for small steps. If 20 is still slow, raise the DPI on the mouse itself."), &S->MouseSensitivity, 0.1f, 20.f, 0.05f, TEXT("f"));
+		Slider(TEXT("Controller sensitivity"), TEXT(""), &S->PadSensitivity, 0.3f, 3.f, 0.05f, TEXT("f"));
+		Slider(TEXT("Aiming sensitivity"), TEXT("Applied on top while aiming down sights."), &S->AimSensitivity, 0.3f, 2.f, 0.05f, TEXT("f"));
+		Toggle(TEXT("Toggle aim"), TEXT("Keyboard and mouse: click once to aim instead of holding."), &S->bToggleAim);
+		Toggle(TEXT("Invert look"), TEXT("Push up to look down."), &S->bInvertLook);
+		Toggle(TEXT("Aim assist"), TEXT("Controller only: slows the view slightly over an enemy."), &S->bAimAssist);
+		Toggle(TEXT("Vibration"), TEXT("Controller only."), &S->bVibration);
+		Button(TEXT("Every button"), TEXT("What each one does, on the keyboard and on a controller."), [this] { Go(EBWMenuPage::Buttons); });
+		Button(TEXT("Back"), TEXT(""), [this] { Back(); });
+		break;
+
+	case EBWMenuPage::Audio:
+		Slider(TEXT("Volume"), TEXT("Everything together."), &S->MasterVolume, 0.f, 1.f, 0.05f, TEXT("%"), [S, Player] { S->ApplyVolume(Player); });
+		Button(TEXT("Back"), TEXT(""), [this] { Back(); });
+		break;
+
+	case EBWMenuPage::Buttons:
 		Button(TEXT("Back"), TEXT(""), [this] { Back(); });
 		break;
 
 	case EBWMenuPage::Pause:
 		Button(TEXT("Resume"), TEXT(""), [Player] { Player->Resume(); });
 		if (!Match || !Match->GetOptions().HasFixedGun(SBWHud::MySide(*Player))) { Guns(); }
-		Button(TEXT("Graphics"), TEXT("Quality, ray tracing and everything that decides how fast it runs."), [this] { Go(EBWMenuPage::Graphics); });
-		Button(TEXT("Display"), TEXT("Screen resolution and shape, window, frame rate, brightness."), [this] { Go(EBWMenuPage::Display); });
-		Button(TEXT("Settings"), TEXT("Sensitivity, field of view, aim, sound."), [this] { Go(EBWMenuPage::Settings); });
-		Button(TEXT("Controls"), TEXT("Every button, for keyboard and controller."), [this] { Go(EBWMenuPage::Controls); });
+		Button(TEXT("Options"), TEXT("Gameplay, controls, graphics, display and audio."), [this] { Go(EBWMenuPage::Options); });
 		if (Playing == EBWMode::Story)
 		{
 			Button(TEXT("Last checkpoint"), TEXT("Back to where this objective started."), [Player] { Player->RetryStory(); });
@@ -889,7 +909,7 @@ void SBWMenu::PaintBasics(FBWDraw& D, bool bPad) const
 		{ TEXT("FIND THEM"), TEXT("The radar shows your side, and enemies for a moment when they fire. M opens the whole map. T points at something for your team."), TEXT("The radar shows your side, and enemies for a moment when they fire. View opens the whole map. D-pad up points at something for your team.") },
 		{ TEXT("STREAKS"), TEXT("Three eliminations without dying earn a UAV on Z, five an airstrike on X, seven a set of hunter drones on V."), TEXT("Three eliminations without dying earn a UAV on D-pad right, five an airstrike on left, seven a set of hunter drones on down.") },
 		{ TEXT("VEHICLES AND TEAM MATES"), TEXT("F gets into anything with wheels, as the driver or behind them. Hold F to pick up a team mate who is down, or to plant and defuse the bomb."), TEXT("D-pad up gets into anything with wheels, as the driver or behind them. Hold it to pick up a team mate who is down, or to plant and defuse the bomb.") },
-		{ TEXT("WHERE TO START"), TEXT("Set the mode to Firing range to try every gun in peace. Then play Free-for-all with the bots on Recruit. Every button is listed under Options, Controls."), nullptr },
+		{ TEXT("WHERE TO START"), TEXT("Set the mode to Firing range to try every gun in peace. Then play Free-for-all with the bots on Recruit. Every button is listed in Options, under Controls."), nullptr },
 	};
 	const float Gap = 22.f;
 	const float W = (FMath::Min(D.Width - ListLeft * 2.f, 1720.f) - Gap * 3.f) / 4.f;
@@ -1139,9 +1159,9 @@ int32 SBWMenu::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry
 		}
 		else { SBWHud::PaintStandings(D, *Player, ListLeft, 256.f, 860.f, 520.f); }
 	}
-	else if (Page == EBWMenuPage::Settings || Page == EBWMenuPage::Graphics || Page == EBWMenuPage::Display || Page == EBWMenuPage::Controls || Page == EBWMenuPage::Options || Page == EBWMenuPage::Career || Page == EBWMenuPage::Online || Page == EBWMenuPage::Basics || Page == EBWMenuPage::Speed)
+	else if (Page == EBWMenuPage::Gameplay || Page == EBWMenuPage::Audio || Page == EBWMenuPage::Buttons || Page == EBWMenuPage::Graphics || Page == EBWMenuPage::Display || Page == EBWMenuPage::Controls || Page == EBWMenuPage::Options || Page == EBWMenuPage::Career || Page == EBWMenuPage::Online || Page == EBWMenuPage::Basics || Page == EBWMenuPage::Speed)
 	{
-		D.Text(Page == EBWMenuPage::Basics ? TEXT("HOW TO PLAY") : Page == EBWMenuPage::Speed ? TEXT("FRAME RATES") : Page == EBWMenuPage::Online ? TEXT("PLAY WITH FRIENDS") : Page == EBWMenuPage::Options ? TEXT("OPTIONS") : Page == EBWMenuPage::Career ? TEXT("CAREER") : Page == EBWMenuPage::Settings ? TEXT("SETTINGS") : Page == EBWMenuPage::Graphics ? TEXT("GRAPHICS") : Page == EBWMenuPage::Display ? TEXT("DISPLAY") : TEXT("CONTROLS"), ListLeft, 96.f, 66.f, White);
+		D.Text(Page == EBWMenuPage::Basics ? TEXT("HOW TO PLAY") : Page == EBWMenuPage::Speed ? TEXT("FRAME RATES") : Page == EBWMenuPage::Online ? TEXT("PLAY WITH FRIENDS") : Page == EBWMenuPage::Options ? TEXT("OPTIONS") : Page == EBWMenuPage::Career ? TEXT("CAREER") : Page == EBWMenuPage::Gameplay ? TEXT("GAMEPLAY") : Page == EBWMenuPage::Audio ? TEXT("AUDIO") : Page == EBWMenuPage::Buttons ? TEXT("EVERY BUTTON") : Page == EBWMenuPage::Graphics ? TEXT("GRAPHICS") : Page == EBWMenuPage::Display ? TEXT("DISPLAY") : TEXT("CONTROLS"), ListLeft, 96.f, 66.f, White);
 	}
 	else if (Page == EBWMenuPage::Keep)
 	{
@@ -1210,7 +1230,7 @@ int32 SBWMenu::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry
 		}
 	}
 
-	if (Page == EBWMenuPage::Controls) { PaintControls(D); }
+	if (Page == EBWMenuPage::Buttons) { PaintControls(D); }
 	if (Page == EBWMenuPage::Career) { PaintCareer(D); }
 	if (Page == EBWMenuPage::Basics) { PaintBasics(D, bGamepad || Player->IsUsingGamepad()); }
 	if (Page == EBWMenuPage::Speed) { PaintSpeed(D); }

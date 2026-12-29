@@ -13,11 +13,13 @@ enum class EBWMenuPage : uint8
 	Match,
 	Options,
 	Career,
-	Settings,
+	Gameplay,		// this and the next four are what is under Options
+	Controls,
 	Graphics,
 	Display,
+	Audio,
 	Keep,			// "is this readable?" after changing the screen
-	Controls,
+	Buttons,		// every one of them, under Controls
 	Pause,
 	Results,
 	Loading,
@@ -79,6 +81,8 @@ private:
 	/** Going back up puts the highlight where it was. */
 	void Go(EBWMenuPage InPage, bool bUp = false);
 	void Back();
+	/** The page that Back leads to. */
+	EBWMenuPage Above() const;
 	void Move(int32 Direction);
 	void Activate();
 	void Adjust(int32 Direction);
@@ -93,7 +97,7 @@ private:
 	FIntPoint NearestSize() const;
 	bool IsFront() const { return Page == EBWMenuPage::Main || Page == EBWMenuPage::Match; }
 	float RowHeight() const { return IsFront() ? FMath::Min(38.8f, 586.f / FMath::Max(1, Items.Num())) : 46.f; }
-	float ListTop() const { return Page == EBWMenuPage::Results ? 800.f : Page == EBWMenuPage::Career ? 852.f : Page == EBWMenuPage::Basics ? 880.f : Page == EBWMenuPage::Speed ? 800.f : Page == EBWMenuPage::Options ? 236.f : Page == EBWMenuPage::Graphics ? 206.f : Page == EBWMenuPage::Settings || Page == EBWMenuPage::Display || Page == EBWMenuPage::Online ? 236.f : IsFront() ? 368.f : 380.f; }
+	float ListTop() const { return Page == EBWMenuPage::Results ? 800.f : Page == EBWMenuPage::Career ? 852.f : Page == EBWMenuPage::Basics ? 880.f : Page == EBWMenuPage::Speed ? 800.f : Page == EBWMenuPage::Options ? 236.f : Page == EBWMenuPage::Graphics ? 206.f : Page == EBWMenuPage::Gameplay || Page == EBWMenuPage::Controls || Page == EBWMenuPage::Audio || Page == EBWMenuPage::Display || Page == EBWMenuPage::Online ? 236.f : IsFront() ? 368.f : 380.f; }
 	void PaintControls(FBWDraw& D) const;
 	void PaintCareer(FBWDraw& D) const;
 	void PaintBasics(FBWDraw& D, bool bPad) const;

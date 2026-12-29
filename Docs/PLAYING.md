@@ -140,7 +140,7 @@ Callow Street, Sable Point and the Showroom are dark to begin with, so night cha
 
 ## Kill cam and watching
 
-When somebody gets you, the last few seconds play back from their side. Jump skips it, and Options > Settings turns it off. After that, in any team mode where you are out for a while, you watch over a team mate's shoulder. Fire and aim change who.
+When somebody gets you, the last few seconds play back from their side. Jump skips it, and Options > Gameplay turns it off. After that, in any team mode where you are out for a while, you watch over a team mate's shoulder. Fire and aim change who.
 
 ## Killstreak rewards
 
@@ -193,14 +193,16 @@ Change your sensitivity while you shoot: **[** and **]** for the mouse, **-** an
 
 ## Your screen and mouse
 
-- **Mouse sensitivity** is under Options > Settings and goes from 0.1 to 20. Drag the bar, or use the arrow keys for small steps.
+Options has five sections: **Gameplay**, **Controls**, **Graphics**, **Display** and **Audio**. The pause menu has the same ones.
+
+- **Mouse sensitivity** is under Options > Controls and goes from 0.1 to 20. Drag the bar, or use the arrow keys for small steps.
 - **Window mode and resolution** are under Options > Display. Pick what you want and press Apply. If you don't confirm within 15 seconds, it goes back to how it was.
   - Borderless always uses the monitor's own size. Full screen offers every resolution the monitor reports. A window can be any common shape from 5:4 to 32:9.
   - Move to a monitor of a different size and the game switches to that monitor's own resolution the next time a map loads.
-- **Ultrawide:** you see more at the sides, and nothing is cut off at the top and bottom. HUD width keeps the radar and ammo closer to the middle.
+- **Ultrawide:** you see more at the sides, and nothing is cut off at the top and bottom. HUD width, under Options > Gameplay, keeps the radar and ammo closer to the middle.
 - **Refresh rate** follows Windows, so set the monitor to its full rate in Windows' advanced display settings first. "Match screen" under Frame rate cap then holds the game to that number.
 
-- **Team colours** under Options > Settings has four pairs: blue and red, blue and orange for red-green colour blindness, teal and pink for blue-yellow, and white and yellow. Enemies are also diamonds on the radar and map, whatever the colour.
+- **Team colours** under Options > Gameplay has four pairs: blue and red, blue and orange for red-green colour blindness, teal and pink for blue-yellow, and white and yellow. Enemies are also diamonds on the radar and map, whatever the colour.
 
 ## If it runs slowly
 
@@ -219,6 +221,6 @@ Plug the laptop in and set Windows to its best performance mode first. Then open
 - If it is still slow, lower these in order: Render resolution, Lighting, Shadows, Grass. Fewer bots (main menu) helps the processor, most of all on Privolye.
 - **Dynamic resolution** lowers the resolution by itself in busy moments to hold the frame rate you pick.
 
-Turn on "Show frame rate" under Options > Display to see the effect of each.
+Turn on "Show frame rate" under Options > Gameplay to see the effect of each.
 
-**Frame rate test** under Options does it properly. Bots fight on the map you have picked while the camera looks round the same four places at each quality level, which takes about two minutes. It shows the average, the slowest moments, and whether the graphics card or the processor is holding things back. The numbers are copied so you can paste them somewhere, and kept in `Saved\FrameRates.txt`. Esc stops it. The first run takes longer, while shaders are prepared.
+**Frame rate test** under Options > Graphics in the main menu does it properly. Bots fight on the map you have picked while the camera looks round the same four places at each quality level, which takes about two minutes. It shows the average, the slowest moments, and whether the graphics card or the processor is holding things back. The numbers are copied so you can paste them somewhere, and kept in `Saved\FrameRates.txt`. Esc stops it. The first run takes longer, while shaders are prepared.
