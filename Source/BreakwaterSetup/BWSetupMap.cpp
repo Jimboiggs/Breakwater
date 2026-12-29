@@ -405,7 +405,8 @@ void FBWSetup::BuildMap(const FJson& Level)
 		F->SetDirectionalInscatteringStartDistance(1500.f);
 		F->SetStartDistance(Air->GetNumberField(TEXT("start")));
 		F->SetFogMaxOpacity(Air->GetNumberField(TEXT("opacity")));
-		F->SetVolumetricFog(true);				// only on the top effects setting
+		// Mist that light shines through, on the top effects setting. Not where the haze only starts far away: indoors, every lamp would glow through the walls.
+		F->SetVolumetricFog(Air->GetNumberField(TEXT("start")) < 2500.0);
 		F->VolumetricFogScatteringDistribution = 0.55f;
 		F->VolumetricFogDistance = 5000.f;
 		F->SetFogCutoffDistance(Level->HasField(TEXT("dome")) ? Number(TEXT("dome")) * 90.f : 70000.f);		// leaves the sky photograph alone
