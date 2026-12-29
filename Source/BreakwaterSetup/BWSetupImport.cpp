@@ -245,6 +245,7 @@ void FBWSetup::ImportMeshes()
 			else if (Name == TEXT("SM_Casing")) { Want = TEXT("MI_Brass"); }
 			else if (Name == TEXT("SM_FxTracer")) { Want = TEXT("M_FxTracer"); }
 			else if (Name == TEXT("SM_FxQuad")) { Want = TEXT("M_FxSmoke"); }
+			else if (Name == TEXT("SM_FxRain")) { Want = TEXT("M_RainFall"); }
 			else if (Name.EndsWith(TEXT("Lens"))) { Want = TEXT("MI_Lens") + Name.Mid(3).LeftChop(4); }
 			UMaterialInterface* Look = Material(Want);
 			if (Look) { Slot.MaterialInterface = Look; }

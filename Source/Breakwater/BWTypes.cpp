@@ -285,7 +285,7 @@ const FBWWeaponSpec& FBWData::Weapon(EBWWeapon Weapon)
 		Launcher.RecoilYaw = 0.4f;
 		Launcher.KickBack = 7.f;
 		Launcher.MoveSpeedScale = 0.88f;
-		Launcher.HipOffset = FVector(4.f, 11.f, -8.5f);
+		Launcher.HipOffset = FVector(3.f, 4.5f, -5.f);
 		Launcher.NoiseRadius = 8000.f;
 		Launcher.BotRange = 1900.f;
 		Launcher.BotShare = 0.04f;
@@ -304,7 +304,7 @@ const FBWWeaponSpec& FBWData::Weapon(EBWWeapon Weapon)
 		Blade.HipSpread = 1.2f;
 		Blade.MoveSpread = 0.f;
 		Blade.MoveSpeedScale = 1.15f;
-		Blade.HipOffset = FVector(-1.f, 8.f, -7.f);
+		Blade.HipOffset = FVector::ZeroVector;
 		Blade.NoiseRadius = 0.f;
 		Blade.BotRange = 100.f;
 		Blade.BotShare = 0.f;
