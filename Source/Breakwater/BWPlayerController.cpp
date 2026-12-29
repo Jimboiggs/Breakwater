@@ -261,7 +261,7 @@ void ABWPlayerController::OnMove(const FInputActionValue& Value)
 	const FVector2D Stick = Value.Get<FVector2D>();
 	const ABWGameState* Mode = ABWGameState::Get(this);
 	ABWPlayerCharacter* Fighter = GetFighter();
-	if (!Fighter || !Mode || !Mode->IsPlaying() || Fighter->IsRiding()) { return; }
+	if (!Fighter || !Mode || !Mode->IsPlaying() || Fighter->IsSeated()) { return; }
 	if (bGamepad && Stick.Size() < 0.2f) { return; }
 	const FRotator Facing(0.f, GetControlRotation().Yaw, 0.f);
 	Fighter->AddMovementInput(Facing.Vector(), Stick.Y);
@@ -434,6 +434,7 @@ void ABWPlayerController::OnCrouch()
 	if (ABWPlayerCharacter* Fighter = GetFighter())
 	{
 		if (Fighter->IsRiding()) { OnInteract(FInputActionValue(true)); }
+		else if (Fighter->IsAboard()) { Fighter->GetQuad()->TakeWheel(Fighter); }
 		else { Fighter->PressCrouch(); }
 	}
 }
@@ -491,7 +492,9 @@ void ABWPlayerController::OnInteract(const FInputActionValue& Value)
 	}
 	if (ABWQuad* Quad = Fighter->GetQuad())
 	{
-		Quad->Dismount();
+		const bool bDrove = Fighter->IsRiding();
+		Quad->Alight(Fighter);
+		if (!bDrove) { return; }
 		SetControlRotation(FRotator(0.f, GetControlRotation().Yaw, 0.f));
 		Fighter->SetAiming(bAimHeld);
 	}
@@ -646,7 +649,7 @@ void ABWPlayerController::UpdateWatching(float DeltaTime)
 	}
 	const FVector Focus = Who->GetActorLocation() + FVector(0.f, 0.f, 62.f);
 	FHitResult Hit;
-	const float Wanted = Who->IsRiding() ? 560.f : 260.f;
+	const float Wanted = Who->IsSeated() ? 560.f : 260.f;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(BWWatch), false, Who);
 	if (Who->GetQuad()) { Params.AddIgnoredActor(Who->GetQuad()); }
 	const FVector Back = Focus - View.Vector() * Wanted + FRotationMatrix(View).GetUnitAxis(EAxis::Y) * 34.f;
@@ -674,7 +677,7 @@ void ABWPlayerController::DriveQuad(float DeltaTime)
 		float Best = TNumericLimits<float>::Max();
 		for (ABWQuad* Other : Mode->GetQuads())
 		{
-			if (!Other || !Other->CanMount(Fighter)) { continue; }
+			if (!Other || (!Other->CanMount(Fighter) && !Other->CanBoard(Fighter))) { continue; }
 			const FVector To = Other->GetActorLocation() - Fighter->GetActorLocation();
 			if (To.Size2D() < Best && (To.GetSafeNormal2D().Dot(FRotator(0.f, GetControlRotation().Yaw, 0.f).Vector()) > 0.2f || To.Size2D() < 120.f))
 			{
@@ -684,6 +687,7 @@ void ABWPlayerController::DriveQuad(float DeltaTime)
 		}
 		return;
 	}
+	if (!Fighter->IsRiding()) { return; }		// somebody else has the wheel
 
 	// Read directly rather than through actions: throttle wants the trigger's travel, not just pressed or not.
 	auto Held = [this](const FKey& Key) { return IsInputKeyDown(Key) ? 1.f : 0.f; };

@@ -181,10 +181,19 @@ public:
 	UPROPERTY(Replicated) int32 Team = BWTeam::None;
 	bool IsEnemyOf(const ABWCharacter* Other) const { return Other && Other != this && (Team == BWTeam::None || Team != Other->Team); }
 
-	// ---- Quad bikes. Call these on the bike (Mount, Dismount); it calls back here.
-	bool IsRiding() const { return Quad != nullptr; }
+	// ---- Vehicles. Call these on the vehicle (Mount, Dismount); it calls back here.
+	/** At the wheel, so with no hands free. */
+	bool IsRiding() const { return Quad != nullptr && Place == 0; }
+	/** Along for the ride, with a gun in your hands. */
+	bool IsAboard() const { return Quad != nullptr && Place > 0; }
+	/** Either of those. */
+	bool IsSeated() const { return Quad != nullptr; }
+	int32 GetPlace() const { return Place; }
 	ABWQuad* GetQuad() const { return Quad; }
-	virtual void EnterQuad(ABWQuad* InQuad);
+	/** How fast they are going on their own feet. */
+	FVector GetWalking() const { return IsSeated() ? FVector::ZeroVector : GetVelocity(); }
+	/** Place 0 is the wheel, and the rest are for passengers. */
+	virtual void EnterQuad(ABWQuad* InQuad, int32 InPlace);
 	virtual void LeaveQuad(const FVector& Carry);
 
 	// ---- Movement
@@ -409,6 +418,7 @@ protected:
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> HandGrenade;
 	UPROPERTY() TObjectPtr<const UBWAssets> Assets;
 	UPROPERTY() TObjectPtr<ABWQuad> Quad;
+	int32 Place = 0;
 
 	static constexpr float MaxHealth = 100.f;
 	static constexpr float RegenDelay = 4.5f;

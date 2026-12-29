@@ -18,7 +18,7 @@ public:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult) override;
-	virtual void EnterQuad(ABWQuad* InQuad) override;
+	virtual void EnterQuad(ABWQuad* InQuad, int32 InPlace) override;
 	virtual void LeaveQuad(const FVector& Carry) override;
 	virtual void PawnClientRestart() override;
 

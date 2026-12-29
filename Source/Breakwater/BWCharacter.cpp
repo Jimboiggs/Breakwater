@@ -137,7 +137,7 @@ void ABWCharacter::BeginPlay()
 
 void ABWCharacter::EndPlay(const EEndPlayReason::Type Reason)
 {
-	if (Quad && Reason == EEndPlayReason::Destroyed) { Quad->Dismount(); }		// left the match at the wheel
+	if (Quad && Reason == EEndPlayReason::Destroyed) { Quad->Alight(this); }		// left the match at the wheel
 	if (ABWGameState* Match = ABWGameState::Get(this)) { Match->DropFighter(this); }
 	if (ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>()) { Mode->ForgetBody(this); }
 	Super::EndPlay(Reason);
@@ -196,7 +196,7 @@ void ABWCharacter::Tick(float DeltaSeconds)
 		MimeThrow();
 		CueReload();
 		UpdateAction();
-		if (!IsRiding()) { UpdateFootsteps(DeltaSeconds); }
+		if (!IsSeated()) { UpdateFootsteps(DeltaSeconds); }
 	}
 	else if (!IsRiding())
 	{
@@ -344,7 +344,8 @@ void ABWCharacter::FollowTrail()
 		if (bLow) { Move->Crouch(true); }
 		else { Move->UnCrouch(true); }
 	}
-	if (!IsRiding())		// the vehicle carries them if they are
+	if (IsAboard()) { SetActorRotation(FRotator(0.f, Now.Yaw, 0.f)); }		// carried, but looking wherever they like
+	else if (!IsRiding())		// the vehicle carries them if they are
 	{
 		SetActorLocationAndRotation(Now.Feet + FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight()), FRotator(0.f, Now.Yaw, 0.f));
 		Move->Velocity = Now.Velocity;
@@ -461,12 +462,12 @@ void ABWCharacter::BeKnocked(const FVector& Velocity)
 {
 	if (!bAlive) { return; }
 	if (IsPuppet()) { ClientKnocked(Velocity); }
-	else if (!IsRiding()) { LaunchCharacter(Velocity, true, true); }
+	else if (!IsSeated()) { LaunchCharacter(Velocity, true, true); }
 }
 
 void ABWCharacter::ClientKnocked_Implementation(FVector_NetQuantize Velocity)
 {
-	if (bAlive && !IsRiding()) { LaunchCharacter(Velocity, true, true); }
+	if (bAlive && !IsSeated()) { LaunchCharacter(Velocity, true, true); }
 }
 
 void ABWCharacter::ServerKnock_Implementation(ABWCharacter* Victim, FVector_NetQuantize Velocity)
@@ -566,6 +567,7 @@ void ABWCharacter::ShowShot(EBWWeapon Gun, const TArray<FVector_NetQuantize>& En
 	const FVector Eye = GetEyeLocation();
 	const FVector Barrel = GetMuzzleTransform().GetLocation();
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(BWShownShot), true, this);
+	if (Quad) { Params.AddIgnoredActor(Quad); }
 	for (int32 i = 0; i < Ends.Num(); ++i)
 	{
 		const FVector End = Ends[i];
@@ -589,11 +591,32 @@ FVector ABWCharacter::GetVelocity() const
 	return Quad ? Quad->GetVelocity() : Super::GetVelocity();
 }
 
-void ABWCharacter::EnterQuad(ABWQuad* InQuad)
+void ABWCharacter::EnterQuad(ABWQuad* InQuad, int32 InPlace)
 {
 	StopSlide();
 	ClimbStart = -1.f;
 	MeleeStart = -100.f;
+	Place = InPlace;
+	if (InPlace > 0)
+	{
+		// The gun stays up. Only the legs have nothing to do.
+		const bool bLow = InQuad->GetSpec().Places[InPlace - 1].bLow;
+		UCharacterMovementComponent* Move = GetCharacterMovement();
+		if (bLow != IsCrouched())
+		{
+			SetIsCrouched(bLow);
+			if (bLow) { Move->Crouch(true); }
+			else { Move->UnCrouch(true); }
+		}
+		SetTrigger(false);
+		bSprinting = false;
+		Quad = InQuad;
+		Move->StopMovementImmediately();
+		Move->DisableMovement();
+		GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		AddTickPrerequisiteActor(InQuad);
+		return;
+	}
 	UnCrouch();
 	SetTrigger(false);
 	bWantsAim = false;
@@ -611,14 +634,17 @@ void ABWCharacter::EnterQuad(ABWQuad* InQuad)
 
 void ABWCharacter::LeaveQuad(const FVector& Carry)
 {
+	const bool bDrove = IsRiding();
 	if (Quad) { RemoveTickPrerequisiteActor(Quad); }
 	Quad = nullptr;
+	Place = 0;
 	if (!bAlive) { return; }
 	bUseControllerRotationYaw = true;
+	if (!bDrove && !IsPuppet()) { UnCrouch(); }
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	GetCharacterMovement()->SetMovementMode(IsPuppet() ? MOVE_Walking : MOVE_Falling);
 	GetCharacterMovement()->Velocity = Carry * 0.55f;
-	EquipEndTime = GetWorld()->GetTimeSeconds() + EquipTime;		// the gun comes back off your shoulder
+	if (bDrove) { EquipEndTime = GetWorld()->GetTimeSeconds() + EquipTime; }		// the gun comes back off your shoulder
 }
 
 // ---------------------------------------------------------------- movement
@@ -651,7 +677,7 @@ void ABWCharacter::UpdateMovement(float DeltaSeconds)
 
 void ABWCharacter::PressCrouch()
 {
-	if (!bAlive || IsBusy() || IsRiding() || IsClimbing()) { return; }
+	if (!bAlive || IsBusy() || IsSeated() || IsClimbing()) { return; }
 	UCharacterMovementComponent* Move = GetCharacterMovement();
 	const float Now = GetWorld()->GetTimeSeconds();
 	if (bSliding)
@@ -691,7 +717,7 @@ void ABWCharacter::StopSlide()
 
 void ABWCharacter::PressJump()
 {
-	if (!bAlive || IsBusy() || IsRiding() || IsClimbing()) { return; }
+	if (!bAlive || IsBusy() || IsSeated() || IsClimbing()) { return; }
 	const FVector Pushing = GetCharacterMovement()->GetCurrentAcceleration().GetSafeNormal2D();
 	const FVector Facing = GetActorForwardVector();
 	// Straight ahead, or wherever you are heading if that is more or less ahead.
@@ -732,7 +758,7 @@ bool ABWCharacter::TryClimb(const FVector& Way)
 {
 	UCharacterMovementComponent* Move = GetCharacterMovement();
 	const FVector Level = Way.GetSafeNormal2D();
-	if (!bAlive || IsBusy() || IsRiding() || IsClimbing() || IsThrowing() || IsMeleeing() || GetStun() > 0.6f || Level.IsNearlyZero()) { return false; }
+	if (!bAlive || IsBusy() || IsSeated() || IsClimbing() || IsThrowing() || IsMeleeing() || GetStun() > 0.6f || Level.IsNearlyZero()) { return false; }
 	const FVector Feet = GetActorLocation() - FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
 	// As high as you can get your hands. A hop first doesn't add to it, or people would end up on every roof.
 	const float Highest = 212.f - FMath::Max(0.f, (float)Feet.Z - FloorBelow);
@@ -783,7 +809,7 @@ void ABWCharacter::UpdateClimb()
 
 void ABWCharacter::PressMelee()
 {
-	if (!bAlive || IsBusy() || IsRiding() || IsClimbing() || IsThrowing() || Clock() - MeleeStart < MeleeTime + (GetSpec().bBlade ? 0.f : 0.12f)) { return; }
+	if (!bAlive || IsBusy() || IsSeated() || IsClimbing() || IsThrowing() || Clock() - MeleeStart < MeleeTime + (GetSpec().bBlade ? 0.f : 0.12f)) { return; }
 	const ABWGameState* Mode = ABWGameState::Get(this);
 	if (!Mode || !Mode->IsPlaying()) { return; }
 	MeleeStart = Clock();
@@ -837,7 +863,7 @@ void ABWCharacter::UpdateMelee()
 	{
 		for (ABWCharacter* Other : Mode->GetFighters())
 		{
-			if (!Other || Other == this || !Other->IsAlive() || Other->IsRiding() || !Other->IsEnemyOf(this)) { continue; }
+			if (!Other || Other == this || !Other->IsAlive() || Other->IsSeated() || !Other->IsEnemyOf(this)) { continue; }
 			// Measured to the nearest point of an upright body, so tall, short and crouching people are all fair game.
 			const FVector Middle = Other->GetActorLocation();
 			const float Tall = Other->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - 20.f;
@@ -964,7 +990,7 @@ float ABWCharacter::GetSpread() const
 {
 	const FBWWeaponSpec& Spec = GetSpec();
 	const float Speed = GetVelocity().Size2D();
-	const float Moving = FMath::Clamp(Speed / WalkSpeed, 0.f, 1.3f);
+	const float Moving = IsAboard() ? FMath::Clamp(Speed / 1500.f, 0.f, 0.8f) : FMath::Clamp(Speed / WalkSpeed, 0.f, 1.3f);
 	if (IsAiming()) { return Spec.AimSpread + Spec.PelletSpread + Moving * 0.12f; }
 	float Spread = Spec.HipSpread + Spec.PelletSpread + Spec.MoveSpread * Moving + Bloom;
 	if (IsCrouched() && !bSliding) { Spread *= 0.75f; }
@@ -1101,6 +1127,7 @@ void ABWCharacter::FireShot()
 		return;
 	}
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(BWShot), true, this);	// true: test real triangles, so shots pass under trailers and between pallets
+	if (Quad) { Params.AddIgnoredActor(Quad); }		// over the side of it, not through it
 	ABWEffects* Effects = ABWEffects::Get(this);
 	FVector ImpactPoint = Origin + Rotation.Vector() * 20000.f;
 
@@ -1592,7 +1619,7 @@ void ABWCharacter::Collapse(FName HitBone, const FVector& Direction, EBWCause Ca
 	ClimbStart = -1.f;
 	StopSlide();
 	const FVector Carry = GetVelocity();
-	if (Quad) { Quad->Dismount(); }
+	if (Quad) { Quad->Alight(this); }
 	EndThrow();
 
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);

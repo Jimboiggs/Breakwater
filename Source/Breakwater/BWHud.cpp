@@ -1029,7 +1029,13 @@ void SBWHud::PaintRiding(FBWDraw& D, const ABWPlayerController& Player) const
 {
 	const ABWPlayerCharacter* Fighter = Player.GetFighter();
 	const bool bPad = Player.IsUsingGamepad();
-	if (const ABWQuad* Quad = Fighter->GetQuad())
+	if (Fighter->IsAboard())
+	{
+		// The gun has the corner, so this goes under the middle.
+		const bool bFree = !Fighter->GetQuad()->GetDriver();
+		D.Text(bPad ? (bFree ? TEXT("D-PAD UP  GET OFF      B  TAKE THE WHEEL") : TEXT("D-PAD UP  GET OFF")) : (bFree ? TEXT("F  GET OFF      C  TAKE THE WHEEL") : TEXT("F  GET OFF")), D.Width * 0.5f, 1022.f, 20.f, Dim, 0.5f, false);
+	}
+	else if (const ABWQuad* Quad = Fighter->GetQuad())
 	{
 		const float Right = D.Right - 58.f;
 		const float Fast = FMath::Clamp(Quad->GetSpeed() / Quad->GetTopSpeed(), 0.f, 1.f);
@@ -1040,9 +1046,9 @@ void SBWHud::PaintRiding(FBWDraw& D, const ABWPlayerController& Player) const
 		D.Rect(Right - 230.f, 1010.f, 230.f * Fast, 5.f, Quad->GetSpeed() > 680.f ? Danger : White);		// red once it is fast enough to kill
 		D.Text(bPad ? TEXT("D-PAD UP  GET OFF") : TEXT("F  GET OFF"), Right, 1022.f, 18.f, Dim, 1.f, false);
 	}
-	else if (const ABWQuad* Near = Player.GetQuadInReach())
+	else if (const ABWQuad* Near = Player.GetFeed().Use == EBWUse::None ? Player.GetQuadInReach() : nullptr)
 	{
-		D.Text(FString::Printf(TEXT("%s  %s"), bPad ? TEXT("D-PAD UP") : TEXT("F"), Near->GetSpec().bAstride ? TEXT("RIDE") : TEXT("DRIVE")), D.Width * 0.5f, 632.f, 25.f, White, 0.5f);
+		D.Text(FString::Printf(TEXT("%s  %s"), bPad ? TEXT("D-PAD UP") : TEXT("F"), Near->GetDriver() ? TEXT("RIDE ALONG") : Near->GetSpec().bAstride ? TEXT("RIDE") : TEXT("DRIVE")), D.Width * 0.5f, 632.f, 25.f, White, 0.5f);
 	}
 }
 

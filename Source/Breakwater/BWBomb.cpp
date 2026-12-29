@@ -183,7 +183,7 @@ void ABWBomb::Tick(float DeltaSeconds)
 	{
 		for (ABWCharacter* Who : Mode->GetFighters())
 		{
-			if (!Who || !Who->IsAlive() || Who->Team != Mode->GetRound().Attackers || Who->IsRiding()) { continue; }
+			if (!Who || !Who->IsAlive() || Who->Team != Mode->GetRound().Attackers || Who->IsSeated()) { continue; }
 			const FVector To = Who->GetActorLocation() - FVector(State.At);
 			if (To.Size2D() > 105.0 || To.Z < -40.0 || To.Z > 190.0) { continue; }
 			GiveTo(Who);

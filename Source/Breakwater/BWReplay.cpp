@@ -67,7 +67,7 @@ void ABWReplay::Film()
 		FFrame& New = Mine.Frames.AddDefaulted_GetRef();
 		New.Time = Now;
 		New.Pose = Who->MakePose();
-		New.bRiding = Who->IsRiding();
+		New.bRiding = Who->IsSeated();
 	}
 	for (FFilm& Each : Films)
 	{

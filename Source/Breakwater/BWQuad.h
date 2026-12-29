@@ -12,6 +12,13 @@ class UAudioComponent;
 class UBoxComponent;
 class UStaticMeshComponent;
 
+/** Somewhere for a passenger to stand. */
+struct FBWPlaceSpec
+{
+	FVector Feet = FVector::ZeroVector;		// from the ground under the middle
+	bool bLow = false;						// crouching
+};
+
 /** The shape and feel of one kind of vehicle. The table is in BWQuad.cpp. */
 struct FBWRideSpec
 {
@@ -39,6 +46,7 @@ struct FBWRideSpec
 	float Lethal = 640.f;			// anyone hit faster than this is dead
 	FVector Heart = FVector(5.f, 0.f, 70.f);
 	FBWQuadMotion Motion;
+	TArray<FBWPlaceSpec> Places;	// for passengers
 };
 
 /** Who is driving. The turn goes up with every change, so that getting off and straight back on isn't missed. */
@@ -107,6 +115,18 @@ public:
 	void Dismount();
 	ABWCharacter* GetDriver() const { return Driver.Get(); }
 
+	// ---- Passengers. They stand on it with their guns up and go where it goes.
+	static constexpr int32 MostPlaces = 4;
+	/** Room for one more? Only behind somebody on your own side, or with nobody at the wheel. */
+	bool CanBoard(const ABWCharacter* Who) const;
+	/** The first free place, or -1. */
+	int32 FreePlace() const;
+	ABWCharacter* GetPassenger(int32 Which) const { return Which >= 0 && Which < MostPlaces ? Aboard[Which].Get() : nullptr; }
+	/** Gets one person off, whether they drive or not. */
+	void Alight(ABWCharacter* Who);
+	/** Passenger to driver, if nobody is driving. */
+	void TakeWheel(ABWCharacter* Who);
+
 	// ---- Between PCs
 	/** This PC is the one that moves it at the moment. */
 	bool MovesHere() const;
@@ -130,6 +150,15 @@ protected:
 
 private:
 	void Dress();
+	/** Host only: puts a passenger in one of the places, or nobody. */
+	void SetPlace(int32 Which, ABWCharacter* Who);
+	/** Gets the passengers on this PC in line with Riders. */
+	void TakePlaces();
+	void PutAboard(int32 Which, ABWCharacter* Who);
+	void PutAshore(int32 Which);
+	void CarryPlaces(float YawBefore);
+	bool IsNear(const ABWCharacter* Who, float Times) const;
+	UFUNCTION() void OnRep_Riders();
 	/** Host only: puts somebody at the wheel, or nobody. */
 	void SetSeat(ABWCharacter* Who);
 	/** Gets the people on this PC in line with Seat. */
@@ -150,7 +179,7 @@ private:
 	bool Overlaps(const ABWQuad& Other, FVector2D& OutAway, float& OutDepth) const;
 	void UpdateWheels(float DeltaSeconds);
 	void UpdateSound(float DeltaSeconds);
-	bool FindExit(FVector& OutPlace) const;
+	bool FindExit(const ABWCharacter* Who, bool bRightFirst, FVector& OutPlace) const;
 
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UBoxComponent> Hull;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Body;
@@ -162,6 +191,9 @@ private:
 	UPROPERTY(ReplicatedUsing = OnRep_Look) EBWRide Kind = EBWRide::Quad;
 	UPROPERTY(ReplicatedUsing = OnRep_Look) int32 Paint = 0;
 	UPROPERTY(ReplicatedUsing = OnRep_Seat) FBWSeat Seat;
+	UPROPERTY(ReplicatedUsing = OnRep_Riders) TObjectPtr<ABWCharacter> Riders[4] = {};		// a plain number, because the header tool needs one
+	static_assert(MostPlaces == 4, "one entry in Riders for each place");
+	TWeakObjectPtr<ABWCharacter> Aboard[MostPlaces];
 	UPROPERTY(ReplicatedUsing = OnRep_Pose) FBWRidePose LatestPose;
 	FBWRidePose LastHeard;
 	FBWFollow Follow;

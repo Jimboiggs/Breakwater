@@ -99,7 +99,7 @@ void ABWPoint::Decide(float DeltaSeconds)
 	if (!Mode || !Mode->IsPlaying() || Kind == EBWPlace::Site) { return; }
 	for (const ABWCharacter* Who : Mode->GetFighters())
 	{
-		if (Who && (Who->Team == BWTeam::Home || Who->Team == BWTeam::Away) && !Who->IsRiding() && Covers(Who)) { ++There[Who->Team]; }
+		if (Who && (Who->Team == BWTeam::Home || Who->Team == BWTeam::Away) && !Who->IsSeated() && Covers(Who)) { ++There[Who->Team]; }
 	}
 	bContested = There[0] > 0 && There[1] > 0;
 	if (bContested) { return; }

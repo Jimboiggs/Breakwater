@@ -141,6 +141,9 @@ private:
 	/** Hits whoever is close enough to hit. */
 	bool TryMelee();
 	bool TryRide();
+	/** Hops on behind somebody on our side who has pulled up. */
+	bool TryBoard();
+	void ThinkAboard();
 	void ThinkRide();
 	void Drive(float DeltaSeconds);
 	void LeaveRide(float NotBefore);
@@ -176,6 +179,7 @@ private:
 	float NextMelee = 0.f;
 	float RewardAt = -1.f;
 	float NextRide = 0.f;
+	float ParkedSince = 0.f;
 	float NextRoute = 0.f;
 	int32 DeadEnds = 0;
 	int32 Site = 0;

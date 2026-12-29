@@ -79,7 +79,7 @@ float ABWPlayerCharacter::GetCurrentFOV() const
 {
 	const UBWSettings* Settings = UBWSettings::Get();
 	const float Base = Settings ? Settings->FieldOfView : 90.f;
-	if (Quad) { return Base + 9.f * FMath::Clamp(Quad->GetSpeed() / Quad->GetTopSpeed(), 0.f, 1.f); }
+	if (IsRiding()) { return Base + 9.f * FMath::Clamp(Quad->GetSpeed() / Quad->GetTopSpeed(), 0.f, 1.f); }
 	// Weapon zoom is authored for a 90 degree view; keep the same magnification at other settings.
 	const float Zoomed = 2.f * FMath::RadiansToDegrees(FMath::Atan(FMath::Tan(FMath::DegreesToRadians(GetSpec().AimFOV * 0.5f)) * FMath::Tan(FMath::DegreesToRadians(Base * 0.5f))));
 	return FMath::Lerp(Base + SprintAlpha * 3.f + SlideAlpha * 4.f, Zoomed, AimAlpha);
@@ -296,9 +296,10 @@ void ABWPlayerCharacter::OnDied(ABWCharacter* Killer)
 	ShowOwnBody(true);		// for the death camera
 }
 
-void ABWPlayerCharacter::EnterQuad(ABWQuad* InQuad)
+void ABWPlayerCharacter::EnterQuad(ABWQuad* InQuad, int32 InPlace)
 {
-	Super::EnterQuad(InQuad);
+	Super::EnterQuad(InQuad, InPlace);
+	if (InPlace > 0) { return; }		// still through your own eyes
 	ShowOwnBody(true);
 	ChaseDistance = 220.f;
 	AimAlpha = SprintAlpha = SlideAlpha = 0.f;
@@ -308,8 +309,9 @@ void ABWPlayerCharacter::EnterQuad(ABWQuad* InQuad)
 
 void ABWPlayerCharacter::LeaveQuad(const FVector& Carry)
 {
+	const bool bDrove = IsRiding();
 	Super::LeaveQuad(Carry);
-	if (!IsAlive()) { return; }
+	if (!IsAlive() || !bDrove) { return; }
 	ShowOwnBody(IsPuppet());
 	EquipAlpha = 0.f;
 }
@@ -350,7 +352,7 @@ void ABWPlayerCharacter::Tick(float DeltaSeconds)
 	const float AimStep = DeltaSeconds / Spec.AimTime;
 	AimAlpha = FMath::Clamp(AimAlpha + (IsAiming() ? AimStep : -AimStep * 1.15f), 0.f, 1.f);
 	SprintAlpha = FMath::FInterpConstantTo(SprintAlpha, IsSprinting() ? 1.f : 0.f, DeltaSeconds, 1.f / FMath::Max(Spec.SprintToFireTime * 1.15f, 0.05f));
-	SlideAlpha = FMath::FInterpConstantTo(SlideAlpha, IsSliding() ? 1.f : 0.f, DeltaSeconds, 6.f);
+	SlideAlpha = FMath::FInterpConstantTo(SlideAlpha, IsSliding() || IsDown() ? 1.f : 0.f, DeltaSeconds, 6.f);
 	EquipAlpha = FMath::FInterpConstantTo(EquipAlpha, 1.f, DeltaSeconds, 2.4f);
 	DamageFlash = FMath::FInterpTo(DamageFlash, 0.f, DeltaSeconds, 3.f);
 	StimFlash = FMath::FInterpTo(StimFlash, 0.f, DeltaSeconds, 1.6f);
@@ -397,13 +399,13 @@ void ABWPlayerCharacter::UpdateCamera(float DeltaSeconds)
 {
 	// Measured from the feet, so crouching glides instead of snapping with the capsule.
 	const float HalfHeight = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
-	const float FeetToEye = FMath::Min(IsSliding() ? 78.f : IsCrouched() ? 104.f : 164.f, 164.f - GetClimbTuck());
+	const float FeetToEye = FMath::Min(IsDown() ? 58.f : IsSliding() ? 78.f : IsCrouched() ? 104.f : 164.f, 164.f - GetClimbTuck());
 	EyeHeight = FMath::FInterpTo(EyeHeight, FeetToEye, DeltaSeconds, IsClimbing() ? 30.f : 13.f);
 
 	LandVelocity += (-LandDip * 170.f - LandVelocity * 17.f) * DeltaSeconds;
 	LandDip += LandVelocity * DeltaSeconds;
 
-	const float Speed = GetVelocity().Size2D();
+	const float Speed = GetWalking().Size2D();
 	const bool bGrounded = GetCharacterMovement()->IsMovingOnGround() && !IsSliding();
 	BobAmount = FMath::FInterpTo(BobAmount, bGrounded ? FMath::Clamp(Speed / WalkSpeed, 0.f, 1.35f) : 0.f, DeltaSeconds, 8.f);
 	BobPhase += DeltaSeconds * FMath::Lerp(7.5f, 10.8f, SprintAlpha) * FMath::Clamp(Speed / WalkSpeed, 0.4f, 1.2f);
@@ -420,7 +422,7 @@ void ABWPlayerCharacter::UpdateCamera(float DeltaSeconds)
 void ABWPlayerCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
 {
 	Super::CalcCamera(DeltaTime, OutResult);
-	if (Quad)
+	if (IsRiding())
 	{
 		// Chase camera: behind and above, pulled in when something is in the way.
 		const FRotator View = GetController() ? GetController()->GetControlRotation() : Quad->GetActorRotation();
@@ -439,9 +441,9 @@ void ABWPlayerCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult
 		return;
 	}
 	// Shakes are visual only. Bullets still follow the control rotation.
-	const float Strafe = GetVelocity().Dot(GetActorRightVector()) / WalkSpeed;
+	const float Strafe = GetWalking().Dot(GetActorRightVector()) / WalkSpeed;
 	const float Steady = FMath::Lerp(1.f, 0.3f, AimAlpha);
-	FRotator Extra(ViewPunch.Pitch * 0.35f * Steady + FMath::Sin(BobPhase * 2.f) * 0.12f * BobAmount * SprintAlpha, 0.f, ViewPunch.Roll * Steady + Strafe * 0.7f * Steady + SlideAlpha * -3.2f + FMath::Cos(BobPhase) * 0.35f * BobAmount * SprintAlpha);
+	FRotator Extra(ViewPunch.Pitch * 0.35f * Steady + FMath::Sin(BobPhase * 2.f) * 0.12f * BobAmount * SprintAlpha, 0.f, ViewPunch.Roll * Steady + Strafe * 0.7f * Steady + SlideAlpha * (IsDown() ? -9.f : -3.2f) + FMath::Cos(BobPhase) * 0.35f * BobAmount * SprintAlpha);
 	if (Trauma > 0.f)
 	{
 		const float T = GetWorld()->GetTimeSeconds() * 21.f;
@@ -479,7 +481,7 @@ void ABWPlayerCharacter::UpdateViewmodel(float DeltaSeconds)
 	Turn += FRotator(FMath::Sin(Now * 1.1f) * 0.12f, FMath::Sin(Now * 0.73f) * 0.10f, 0.f) * FMath::Lerp(1.f, 0.35f, Aim);
 
 	// Strafing leans the gun, airborne it floats up.
-	const float Strafe = GetVelocity().Dot(GetActorRightVector()) / WalkSpeed;
+	const float Strafe = GetWalking().Dot(GetActorRightVector()) / WalkSpeed;
 	Turn.Roll += Strafe * 2.6f * Loose;
 	Offset.Z += FMath::Clamp(-GetCharacterMovement()->Velocity.Z * 0.0035f, -1.6f, 1.8f) * (GetCharacterMovement()->IsFalling() ? 1.f : 0.f) * FMath::Lerp(1.f, 0.3f, Aim) + LandDip * 0.22f;
 

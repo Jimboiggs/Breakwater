@@ -738,6 +738,51 @@ bool ABWBotController::TryRide()
 	return true;
 }
 
+bool ABWBotController::TryBoard()
+{
+	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
+	if (!Mode || !Mode->IsTeamGame() || Mode->IsStory() || !Mode->GetOptions().HasRides()) { return false; }
+	const FVector Me = Body->GetActorLocation();
+	for (ABWQuad* Quad : Mode->GetQuads())
+	{
+		// Only behind people. Bots drive to run others over, and nobody wants to be along for that.
+		const ABWCharacter* At = Quad ? Quad->GetDriver() : nullptr;
+		if (!At || !At->IsPlayerControlled() || At->IsEnemyOf(Body) || Quad->GetSpeed() > 160.f || Quad->IsBurning() || Quad->FreePlace() < 0 || FVector::Dist(Quad->GetActorLocation(), Me) > 1500.0) { continue; }
+		if (Quad->CanBoard(Body))
+		{
+			Path.Reset();
+			Quad->Mount(Body);
+			ParkedSince = GetWorld()->GetTimeSeconds();
+			return true;
+		}
+		const FVector Side = Quad->GetActorRightVector() * (Quad->GetSpec().HullHalf.Y + 60.0);
+		const FVector To = Quad->GetActorLocation() + ((Me - Quad->GetActorLocation()).Dot(Side) >= 0.0 ? Side : -Side);
+		if (Path.Num() == 0 || FVector::Dist2D(Path.Last(), To) > 260.0) { GoTo(To, true); }
+		return Path.Num() > 0;
+	}
+	return false;
+}
+
+void ABWBotController::ThinkAboard()
+{
+	const float Now = GetWorld()->GetTimeSeconds();
+	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
+	ABWQuad* Quad = Body->GetQuad();
+	Path.Reset();
+	if (Quad->GetSpeed() > 80.f) { ParkedSince = Now; }
+	const float Parked = Now - ParkedSince;
+	bool bWork = false;		// something to do on foot, right here
+	for (const ABWPoint* Point : Mode->GetPoints()) { bWork |= Point && Point->GetHolder() != Body->Team && FVector::Dist2D(Point->GetActorLocation(), Body->GetActorLocation()) < 800.0; }
+	const bool bLeft = !Quad->GetDriver() || Quad->GetDriver()->IsEnemyOf(Body);
+	if (Quad->IsBurning() || Quad->IsWrecked() || (Quad->GetSpeed() < 300.f && ((bLeft && Parked > 1.5f) || (bWork && Parked > 1.2f) || Parked > 9.f)))
+	{
+		Quad->Alight(Body);
+		SetPlan(Target.IsValid() ? EPlan::Fight : EPlan::Roam);
+		return;
+	}
+	if (Plan != EPlan::Roam && !Target.IsValid()) { SetPlan(EPlan::Roam); }
+}
+
 void ABWBotController::LeaveRide(float NotBefore)
 {
 	if (Body->IsRiding()) { Body->GetQuad()->Dismount(); }
@@ -958,6 +1003,11 @@ void ABWBotController::Think()
 	if (!Grid || !Yard) { return; }
 	ChooseTarget();
 	TryReward();
+	if (Body->IsAboard())
+	{
+		ThinkAboard();
+		return;
+	}
 	if (Plan == EPlan::Ride)
 	{
 		ThinkRide();
@@ -1090,7 +1140,7 @@ void ABWBotController::Think()
 			SetPlan(EPlan::Fight);
 			break;
 		}
-		if (DoBomb() || DoDuty() || TryRide() || DoPoints()) { break; }
+		if (DoBomb() || TryBoard() || DoDuty() || TryRide() || DoPoints()) { break; }
 		if (Path.Num() == 0 && Now >= PauseUntil)
 		{
 			// Prefer places a fight is likely, but not the one we're standing in, and not where a crowd already is.
@@ -1459,7 +1509,7 @@ void ABWBotController::Tick(float DeltaSeconds)
 		else { Drive(DeltaSeconds); }
 		return;
 	}
-	Steer(DeltaSeconds);
+	if (!Body->IsAboard()) { Steer(DeltaSeconds); }
 	Aim(DeltaSeconds);
 	Shoot(DeltaSeconds);
 }

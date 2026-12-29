@@ -69,7 +69,7 @@ void ABWRocket::Tick(float DeltaSeconds)
 	if (Shooter.IsValid())
 	{
 		Params.AddIgnoredActor(Shooter.Get());
-		if (Shooter->IsRiding()) { Params.AddIgnoredActor(Shooter->GetQuad()); }
+		if (Shooter->IsSeated()) { Params.AddIgnoredActor(Shooter->GetQuad()); }
 	}
 	if (GetWorld()->SweepSingleByChannel(Hit, Spot, To, FQuat::Identity, ECC_BWBullet, FCollisionShape::MakeSphere(4.f), Params))
 	{

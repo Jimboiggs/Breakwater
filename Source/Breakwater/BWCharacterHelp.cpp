@@ -27,7 +27,7 @@ float ABWCharacter::GetTimeToHelp() const
 
 void ABWCharacter::GoDown(ABWCharacter* By)
 {
-	if (Quad) { Quad->Dismount(); }
+	if (Quad) { Quad->Alight(this); }
 	Health = DownHealth;
 	DownUntil = Clock() + BleedTime;
 	Using = FBWUsing();
@@ -63,7 +63,7 @@ void ABWCharacter::ShowDown()
 			// Whatever you had is out of reach. The pistol isn't.
 			StoodWith = Weapon;
 			ClimbStart = -1.f;
-			if (GetCharacterMovement()->MovementMode == MOVE_None && !IsRiding()) { GetCharacterMovement()->SetMovementMode(MOVE_Falling); }
+			if (GetCharacterMovement()->MovementMode == MOVE_None && !IsSeated()) { GetCharacterMovement()->SetMovementMode(MOVE_Falling); }
 			Crouch();
 			Ammo[(int32)EBWWeapon::Pistol] = FMath::Max(Ammo[(int32)EBWWeapon::Pistol], FBWData::Weapon(EBWWeapon::Pistol).MagazineSize);
 			Reserve[(int32)EBWWeapon::Pistol] = FMath::Max(Reserve[(int32)EBWWeapon::Pistol], FBWData::Weapon(EBWWeapon::Pistol).MagazineSize * 2);
@@ -94,7 +94,7 @@ float ABWCharacter::GetUseAlpha() const
 bool ABWCharacter::CanUse(EBWUse What, const ABWCharacter* Whom) const
 {
 	const ABWGameState* Match = ABWGameState::Get(this);
-	if (!bAlive || !Match || !Match->IsPlaying() || IsDown() || IsRiding() || IsClimbing() || IsMeleeing()) { return false; }
+	if (!bAlive || !Match || !Match->IsPlaying() || IsDown() || IsSeated() || IsClimbing() || IsMeleeing()) { return false; }
 	switch (What)
 	{
 	case EBWUse::Revive: return Whom && Whom != this && Whom->IsDown() && !Whom->IsEnemyOf(this) && FVector::Dist(Whom->GetActorLocation(), GetActorLocation()) < PickUpReach;

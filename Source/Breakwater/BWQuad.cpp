@@ -10,6 +10,7 @@
 #include "CollisionShape.h"
 #include "Components/AudioComponent.h"
 #include "Components/BoxComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -24,6 +25,7 @@ const FBWRideSpec& ABWQuad::SpecOf(EBWRide Which)
 	{
 		TArray<FBWRideSpec> T;
 		T.AddDefaulted();		// the quad bike is what the defaults describe
+		T[0].Places = { { FVector(-54.f, 0.f, 84.f), true } };						// squatting on the rack
 
 		FBWRideSpec Tug;
 		Tug.Name = TEXT("BAGGAGE TUG");
@@ -59,6 +61,7 @@ const FBWRideSpec& ABWQuad::SpecOf(EBWRide Which)
 		Tug.Motion.DriftGrip = 3.f;
 		Tug.Motion.TightestTurn = 260.f;
 		Tug.Motion.Cornering = 900.f;
+		Tug.Places = { { FVector(-122.f, 0.f, 82.f), false } };						// on the back, behind the seat
 		T.Add(Tug);
 
 		FBWRideSpec Suv;
@@ -96,6 +99,7 @@ const FBWRideSpec& ABWQuad::SpecOf(EBWRide Which)
 		Suv.Motion.DriftGrip = 1.7f;
 		Suv.Motion.TightestTurn = 420.f;
 		Suv.Motion.Cornering = 1200.f;
+		Suv.Places = { { FVector(-30.f, 108.f, 46.f), false }, { FVector(-30.f, -108.f, 46.f), false } };		// on the running boards
 		T.Add(Suv);
 
 		FBWRideSpec Truck;
@@ -133,6 +137,7 @@ const FBWRideSpec& ABWQuad::SpecOf(EBWRide Which)
 		Truck.Motion.DriftGrip = 2.6f;
 		Truck.Motion.TightestTurn = 640.f;
 		Truck.Motion.Cornering = 760.f;
+		Truck.Places = { { FVector(-150.f, 55.f, 128.f), false }, { FVector(-150.f, -55.f, 128.f), false }, { FVector(-262.f, 45.f, 128.f), false }, { FVector(-262.f, -45.f, 128.f), false } };		// in the open half of the bed
 		T.Add(Truck);
 		return T;
 	}();
@@ -212,6 +217,7 @@ void ABWQuad::BeginPlay()
 	Blacken();
 	TakePose(LatestPose);
 	TakeSeats();
+	TakePlaces();
 }
 
 void ABWQuad::EndPlay(const EEndPlayReason::Type Reason)
@@ -259,6 +265,10 @@ void ABWQuad::Dress()
 void ABWQuad::GoHome()
 {
 	if (Driver.IsValid()) { Dismount(); }
+	for (int32 i = 0; i < MostPlaces; ++i)
+	{
+		if (Riders[i]) { SetPlace(i, nullptr); }
+	}
 	LastDriver = nullptr;
 	LeftAt = -100.f;
 	Struck.Reset();
@@ -293,6 +303,10 @@ void ABWQuad::OnBlown()
 		Dismount();
 		if (Rider->IsAlive() && !Rider->IsPuppet()) { Rider->LaunchCharacter(FVector(0.f, 0.f, 380.f), true, true); }
 	}
+	for (int32 i = 0; i < MostPlaces; ++i)
+	{
+		if (Riders[i]) { SetPlace(i, nullptr); }
+	}
 	Throttle = SteerInput = 0.f;
 	Motion.VX *= 0.4f;
 	Motion.VY *= 0.4f;
@@ -318,24 +332,171 @@ void ABWQuad::SetControls(float InThrottle, float InSteer, bool bInHandbrake)
 
 // ---------------------------------------------------------------- getting on and off
 
+bool ABWQuad::IsNear(const ABWCharacter* Who, float Times) const
+{
+	return FVector::Dist2D(Who->GetActorLocation(), GetActorLocation()) < GetSpec().Reach * Times && FMath::Abs(Who->GetActorLocation().Z - 91.f - GetActorLocation().Z) < 120.f * Times;
+}
+
 bool ABWQuad::CanMount(const ABWCharacter* Who) const
 {
-	return Who && Who->IsAlive() && !Who->IsRiding() && !Who->IsThrowing() && !Who->IsClimbing() && !Driver.IsValid() && !IsWrecked() && GetSpeed() < 450.f && FVector::Dist2D(Who->GetActorLocation(), GetActorLocation()) < GetSpec().Reach
-		&& FMath::Abs(Who->GetActorLocation().Z - 91.f - GetActorLocation().Z) < 120.f;
+	const ABWGameState* Match = ABWGameState::Get(this);
+	if (!Who || !Who->IsAlive() || Who->IsSeated() || Who->IsBusy() || Who->IsThrowing() || Who->IsClimbing() || IsWrecked() || GetSpeed() >= 450.f || !IsNear(Who, 1.f)) { return false; }
+	if (Match && !Match->GetOptions().HasRides()) { return false; }
+	// Not while somebody from the other side is standing on it.
+	for (const TWeakObjectPtr<ABWCharacter>& Each : Aboard)
+	{
+		if (Each.IsValid() && Each->IsEnemyOf(Who)) { return false; }
+	}
+	return !Driver.IsValid();
+}
+
+int32 ABWQuad::FreePlace() const
+{
+	for (int32 i = 0; i < FMath::Min(GetSpec().Places.Num(), MostPlaces); ++i)
+	{
+		if (!Aboard[i].IsValid()) { return i; }
+	}
+	return -1;
+}
+
+bool ABWQuad::CanBoard(const ABWCharacter* Who) const
+{
+	const ABWCharacter* At = Driver.Get();
+	if (!Who || !At || At->IsEnemyOf(Who) || Who->Team == BWTeam::None || !Who->IsAlive() || Who->IsSeated() || Who->IsBusy() || Who->IsThrowing() || Who->IsClimbing()) { return false; }
+	return !IsWrecked() && GetSpeed() < 450.f && FreePlace() >= 0 && IsNear(Who, 1.f);
 }
 
 void ABWQuad::Mount(ABWCharacter* Who)
 {
-	if (!CanMount(Who)) { return; }
-	if (HasAuthority()) { SetSeat(Who); }
+	if (!CanMount(Who) && !CanBoard(Who)) { return; }
+	if (HasAuthority()) { AskedToMount(Who); }
 	else { Who->ServerMount(this); }
 }
 
 void ABWQuad::AskedToMount(ABWCharacter* Who)
 {
 	// They could see that it was free and near enough. All that matters here is that nobody else got there first.
-	const bool bNear = Who && FVector::Dist2D(Who->GetActorLocation(), GetActorLocation()) < GetSpec().Reach * 2.f;
-	if (bNear && Who->IsAlive() && !Who->IsRiding() && !Driver.IsValid() && !IsWrecked()) { SetSeat(Who); }
+	if (!Who || !Who->IsAlive() || IsWrecked()) { return; }
+	if (Who->IsAboard() && Who->GetQuad() == this)
+	{
+		TakeWheel(Who);
+		return;
+	}
+	if (Who->IsSeated() || !IsNear(Who, 2.f)) { return; }
+	if (!Driver.IsValid()) { SetSeat(Who); }
+	else if (const int32 Free = FreePlace(); Free >= 0 && !Driver->IsEnemyOf(Who)) { SetPlace(Free, Who); }
+}
+
+void ABWQuad::TakeWheel(ABWCharacter* Who)
+{
+	if (!Who || Driver.IsValid() || !Who->IsAboard() || Who->GetQuad() != this) { return; }
+	if (!HasAuthority())
+	{
+		Who->ServerMount(this);
+		return;
+	}
+	SetPlace(Who->GetPlace() - 1, nullptr);
+	SetSeat(Who);
+}
+
+void ABWQuad::Alight(ABWCharacter* Who)
+{
+	if (!Who || Who->GetQuad() != this) { return; }
+	if (Who->IsRiding())
+	{
+		Dismount();
+		return;
+	}
+	const int32 Which = Who->GetPlace() - 1;
+	if (HasAuthority())
+	{
+		SetPlace(Which, nullptr);
+		return;
+	}
+	if (Who->IsMine() && Who->IsAlive() && !Who->IsActorBeingDestroyed()) { Who->ServerDismount(this, MakePose()); }
+	PutAshore(Which);
+}
+
+// ---------------------------------------------------------------- passengers
+
+void ABWQuad::SetPlace(int32 Which, ABWCharacter* Who)
+{
+	Riders[Which] = Who;
+	TakePlaces();
+	ForceNetUpdate();
+}
+
+void ABWQuad::TakePlaces()
+{
+	for (int32 i = 0; i < MostPlaces; ++i)
+	{
+		ABWCharacter* Who = Riders[i];
+		if (Aboard[i].Get() == Who) { continue; }
+		if (Aboard[i].IsValid()) { PutAshore(i); }
+		if (!Who || !Who->IsAlive()) { continue; }
+		// News of somebody else getting on can cross with ours of getting off.
+		const float* Off = Struck.Find(Who);
+		if (!HasAuthority() && Who->IsMine() && Off && GetWorld()->GetTimeSeconds() < *Off) { continue; }
+		PutAboard(i, Who);
+	}
+}
+
+void ABWQuad::PutAboard(int32 Which, ABWCharacter* Who)
+{
+	if (!GetSpec().Places.IsValidIndex(Which)) { return; }
+	if (ABWQuad* Other = Who->GetQuad())
+	{
+		if (Who->IsRiding()) { Other->PutOff(); }
+		else { Other->PutAshore(Who->GetPlace() - 1); }
+	}
+	Aboard[Which] = Who;
+	bResting = false;
+	Who->EnterQuad(this, Which + 1);
+	Who->AttachToComponent(Hull, FAttachmentTransformRules::KeepWorldTransform);
+	CarryPlaces((float)GetActorRotation().Yaw);
+	if (const UBWAssets* Assets = UBWAssets::Get(this)) { Assets->PlayAt(this, Assets->Land, Who->GetActorLocation(), 0.6f, 1.1f); }
+}
+
+void ABWQuad::PutAshore(int32 Which)
+{
+	ABWCharacter* Who = Aboard[Which].Get();
+	Aboard[Which] = nullptr;
+	if (!Who) { return; }
+	const bool bPlace = Who->IsAlive() && !Who->IsPuppet() && !Who->IsActorBeingDestroyed();
+	FVector Spot = Who->GetActorLocation();
+	if (bPlace) { FindExit(Who, Who->GetActorRightVector().Dot(GetActorRightVector()) != 0.f && GetActorTransform().InverseTransformPosition(Spot).Y > 0.0, Spot); }
+	Struck.Add(Who, GetWorld()->GetTimeSeconds() + 1.f);		// so that it doesn't run them over as they step off
+	Who->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+	const float Yaw = Who->GetController() ? (float)Who->GetController()->GetControlRotation().Yaw : (float)Who->GetActorRotation().Yaw;
+	if (bPlace) { Who->SetActorLocationAndRotation(Spot, FRotator(0.f, Yaw, 0.f), false, nullptr, ETeleportType::TeleportPhysics); }
+	Who->LeaveQuad(GetVelocity());
+}
+
+/** Keeps passengers on their feet and in their places, and turns them as it turns. */
+void ABWQuad::CarryPlaces(float YawBefore)
+{
+	const float Turned = FRotator::NormalizeAxis((float)GetActorRotation().Yaw - YawBefore);
+	for (int32 i = 0; i < MostPlaces; ++i)
+	{
+		ABWCharacter* Who = Aboard[i].Get();
+		if (!Who || !Who->IsAlive() || !GetSpec().Places.IsValidIndex(i)) { continue; }
+		const FVector Feet = GetActorTransform().TransformPosition(GetSpec().Places[i].Feet);
+		float Yaw = (float)Who->GetActorRotation().Yaw;
+		if (!Who->IsPuppet() && Who->GetController())
+		{
+			// What they are looking at swings round with them, or every corner would throw their aim off.
+			FRotator View = Who->GetController()->GetControlRotation();
+			View.Yaw += Turned;
+			Who->GetController()->SetControlRotation(View);
+			Yaw = (float)View.Yaw;
+		}
+		Who->SetActorLocationAndRotation(Feet + FVector(0.f, 0.f, Who->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()), FRotator(0.f, Yaw, 0.f), false, nullptr, ETeleportType::None);
+	}
+}
+
+void ABWQuad::OnRep_Riders()
+{
+	if (HasActorBegunPlay()) { TakePlaces(); }
 }
 
 void ABWQuad::SetSeat(ABWCharacter* Who)
@@ -356,13 +517,17 @@ void ABWQuad::TakeSeats()
 
 void ABWQuad::PutOn(ABWCharacter* Who)
 {
-	if (ABWQuad* Other = Who->GetQuad(); Other && Other != this) { Other->PutOff(); }
+	if (ABWQuad* Other = Who->GetQuad())
+	{
+		if (Who->IsAboard()) { Other->PutAshore(Who->GetPlace() - 1); }
+		else if (Other != this) { Other->PutOff(); }
+	}
 	Driver = Who;
 	LastDriver = Who;
 	bResting = false;
 	CoastUntil = 0.f;
 	OwnTurn = MovesHere() ? Seat.Turn : -1;
-	Who->EnterQuad(this);
+	Who->EnterQuad(this, 0);
 	Who->AttachToComponent(Hull, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
 	Who->SetActorRelativeLocation(GetSpec().Seat);
 	Who->SetActorRelativeRotation(FRotator::ZeroRotator);
@@ -372,15 +537,14 @@ void ABWQuad::PutOn(ABWCharacter* Who)
 	if (const UBWAssets* Assets = UBWAssets::Get(this)) { Assets->PlayAt(this, Assets->QuadStart, GetActorLocation(), 0.8f); }
 }
 
-bool ABWQuad::FindExit(FVector& OutPlace) const
+bool ABWQuad::FindExit(const ABWCharacter* Who, bool bRightFirst, FVector& OutPlace) const
 {
-	const ABWCharacter* Who = Driver.Get();
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(BWQuadExit), false, this);
 	Params.AddIgnoredActor(Who);
 	const FCollisionObjectQueryParams Solid(ECC_TO_BITFIELD(ECC_WorldStatic) | ECC_TO_BITFIELD(ECC_WorldDynamic) | ECC_TO_BITFIELD(ECC_Vehicle) | ECC_TO_BITFIELD(ECC_Pawn));
 	const FCollisionShape Shape = FCollisionShape::MakeCapsule(36.f, 88.f);
 	const FVector Sat = GetActorLocation() + FVector(0.f, 0.f, 111.f);
-	const float Wide = GetSpec().HullHalf.Y + 55.f;
+	const float Wide = (GetSpec().HullHalf.Y + 55.f) * (bRightFirst ? -1.f : 1.f);
 	const float Long = GetSpec().HullHalf.X + 68.f;
 	const FRotator Level(0.f, GetActorRotation().Yaw, 0.f);
 	for (const FVector& Way : { FVector(-10.f, -Wide, 0.f), FVector(-10.f, Wide, 0.f), FVector(-Long, 0.f, 0.f), FVector(Long, 0.f, 0.f), FVector(-Long * 0.8f, -Wide, 0.f), FVector(-Long * 0.8f, Wide, 0.f), FVector(0.f, 0.f, 75.f) })
@@ -450,7 +614,7 @@ void ABWQuad::PutOff()
 	// Each PC finds a place for its own people to stand. The rest are told where they went.
 	const bool bPlace = Who->IsAlive() && !Who->IsPuppet() && !Who->IsActorBeingDestroyed();
 	FVector Place = Who->GetActorLocation();
-	if (bPlace) { FindExit(Place); }
+	if (bPlace) { FindExit(Who, false, Place); }
 	Driver = nullptr;
 	Who->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
 	if (bPlace) { Who->SetActorLocationAndRotation(Place, FRotator(0.f, GetActorRotation().Yaw, 0.f), false, nullptr, ETeleportType::TeleportPhysics); }
@@ -465,6 +629,7 @@ void ABWQuad::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeP
 	DOREPLIFETIME(ABWQuad, Kind);
 	DOREPLIFETIME(ABWQuad, Paint);
 	DOREPLIFETIME(ABWQuad, Seat);
+	DOREPLIFETIME(ABWQuad, Riders);
 	DOREPLIFETIME(ABWQuad, LatestPose);
 }
 
@@ -505,6 +670,7 @@ void ABWQuad::Moved(ABWCharacter* By, const FBWRidePose& New)
 
 void ABWQuad::Left(ABWCharacter* By, const FBWRidePose& Last)
 {
+	if (By && By->IsAboard() && By->GetQuad() == this) { SetPlace(By->GetPlace() - 1, nullptr); }
 	if (Driver.Get() != By) { return; }
 	if (Last.Turn == Seat.Turn) { LatestPose = Last; }
 	Dismount();
@@ -723,6 +889,15 @@ void ABWQuad::Tick(float DeltaSeconds)
 	TickFire(DeltaSeconds);
 	const ABWGameState* Match = ABWGameState::Get(this);
 	const bool bOurs = MovesHere();
+	const float YawBefore = (float)GetActorRotation().Yaw;
+	if (HasAuthority())
+	{
+		// Anybody who has died, or left the match, has let go of it.
+		for (int32 i = 0; i < MostPlaces; ++i)
+		{
+			if (Riders[i] && (!IsValid(Riders[i]) || !Riders[i]->IsAlive())) { SetPlace(i, nullptr); }
+		}
+	}
 	if (bOurs && Match && Match->GetPhase() == EBWMatchPhase::Finished) { SetControls(0.f, 0.f, true); }
 
 	auto Show = [this]
@@ -749,6 +924,7 @@ void ABWQuad::Tick(float DeltaSeconds)
 		bResting = !Driver.IsValid() && !Motion.bAirborne && Motion.Speed() < 2.f && FMath::Abs(Motion.VZ) < 5.f && Follow.Slip.Off.IsNearlyZero(0.5);
 		if (bResting && HasAuthority()) { LatestPose = MakePose(); }		// the last word until something moves it again
 	}
+	CarryPlaces(YawBefore);
 	UpdateWheels(DeltaSeconds);
 	UpdateSound(DeltaSeconds);
 
@@ -867,7 +1043,7 @@ void ABWQuad::RunPeopleOver()
 	const TArray<TObjectPtr<ABWCharacter>> Everyone = Match->GetFighters();
 	for (ABWCharacter* Who : Everyone)
 	{
-		if (!Who || !Who->IsAlive() || Who == Driver.Get() || Who->IsRiding() || (Who == LastDriver.Get() && Now - LeftAt < 1.5f)) { continue; }
+		if (!Who || !Who->IsAlive() || Who == Driver.Get() || Who->IsSeated() || (Who == LastDriver.Get() && Now - LeftAt < 1.5f)) { continue; }
 		const FVector Local = Me.InverseTransformPosition(Who->GetActorLocation() - FVector(0.f, 0.f, Who->GetSimpleCollisionHalfHeight()));
 		if (FMath::Abs(Local.X) > HullHalf.X + 36.f || FMath::Abs(Local.Y) > HullHalf.Y + 32.f || Local.Z < -150.f || Local.Z > 85.f) { continue; }
 

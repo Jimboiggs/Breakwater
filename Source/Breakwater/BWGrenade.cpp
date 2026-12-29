@@ -4,6 +4,7 @@
 #include "BWEffects.h"
 #include "BWExplosive.h"
 #include "BWGameMode.h"
+#include "BWQuad.h"
 #include "Breakwater.h"
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
@@ -413,7 +414,11 @@ void ABWGrenade::Fly(float DeltaSeconds)
 	const bool bBlade = Style == EBWGearStyle::Blade;
 	const bool bCatches = Style == EBWGearStyle::Sticky || Style == EBWGearStyle::Shatter || bBlade;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(BWGrenade), false, this);
-	if (Thrower.IsValid()) { Params.AddIgnoredActor(Thrower.Get()); }
+	if (Thrower.IsValid())
+	{
+		Params.AddIgnoredActor(Thrower.Get());
+		if (Thrower->GetQuad()) { Params.AddIgnoredActor(Thrower->GetQuad()); }		// thrown over the side
+	}
 	const FCollisionObjectQueryParams Solid(ECC_TO_BITFIELD(ECC_WorldStatic) | ECC_TO_BITFIELD(ECC_WorldDynamic) | ECC_TO_BITFIELD(ECC_Vehicle));
 	const FCollisionShape Ball = FCollisionShape::MakeSphere(Radius);
 	FVector At = Spot;
