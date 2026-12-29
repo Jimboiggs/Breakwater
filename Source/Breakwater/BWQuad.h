@@ -10,6 +10,7 @@
 class ABWCharacter;
 class UAudioComponent;
 class UBoxComponent;
+class USpotLightComponent;
 class UStaticMeshComponent;
 
 /** Somewhere for a passenger to stand. */
@@ -178,12 +179,14 @@ private:
 	void ShoveQuads();
 	bool Overlaps(const ABWQuad& Other, FVector2D& OutAway, float& OutDepth) const;
 	void UpdateWheels(float DeltaSeconds);
+	void UpdateBeam();
 	void UpdateSound(float DeltaSeconds);
 	bool FindExit(const ABWCharacter* Who, bool bRightFirst, FVector& OutPlace) const;
 
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UBoxComponent> Hull;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Body;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Bars;
+	UPROPERTY() TObjectPtr<USpotLightComponent> Beam;		// headlights, made the first time they are wanted
 	UPROPERTY(VisibleAnywhere) TArray<TObjectPtr<UStaticMeshComponent>> Wheels;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UAudioComponent> Engine;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UAudioComponent> Skid;

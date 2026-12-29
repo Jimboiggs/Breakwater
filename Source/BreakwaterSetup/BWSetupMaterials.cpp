@@ -10,6 +10,8 @@
 #include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialExpressionDepthFade.h"
 #include "Materials/MaterialExpressionMultiply.h"
+#include "Materials/MaterialExpressionPerInstanceRandom.h"
+#include "Materials/MaterialExpressionPixelDepth.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionTextureSampleParameter2D.h"
@@ -65,6 +67,16 @@ namespace
 		{
 			auto* World = Node<UMaterialExpressionWorldPosition>();
 			auto* Short = Node<UMaterialExpressionTruncateLWC>();		// the yard is 60 m wide, plain floats are plenty
+			Short->Input.Connect(0, World);
+			return { Short };
+		}
+
+		/** Where a vertex was before the material moved it, which is what a material that moves vertices has to go by. */
+		FPin PositionBefore()
+		{
+			auto* World = Node<UMaterialExpressionWorldPosition>();
+			World->WorldPositionShaderOffset = WPT_ExcludeAllShaderOffsets;
+			auto* Short = Node<UMaterialExpressionTruncateLWC>();
 			Short->Input.Connect(0, World);
 			return { Short };
 		}
@@ -644,6 +656,77 @@ void FBWSetup::BuildMaterials()
 		Finish(M);
 	}
 
+	// ---- Rain that can fall on any map while it is being played. All of it asks one small texture how high the nearest roof is: see ABWWeather.
+	const TCHAR* RoofPlace = TEXT("return saturate((P.xy - Area.xy) * float2(Area.z, AreaY));");
+	{
+		// Streaks in a box. Each starts at its own height, falls at its own speed and comes back in at the top.
+		UMaterial* M = Begin(TEXT("M_RainFall"));
+		UMaterialEditingLibrary::SetBaseMaterialUsage(M, MATUSAGE_InstancedStaticMeshes);
+		M->BlendMode = BLEND_Additive;
+		M->TwoSided = true;
+		M->SetShadingModel(MSM_Unlit);
+		FGraph G(M);
+		auto* Second = G.Node<UMaterialExpressionTextureCoordinate>();
+		Second->CoordinateIndex = 1;
+		FGraph::Set(G.Out()->WorldPositionOffset, G.Code(TEXT("Falling"), CMOT_Float3, TEXT("const float H = 1000.0;\n"
+			"float Start = Base + Own.x * H;\n"
+			"float Now = Base + frac((Own.x * H - T * (830.0 + 240.0 * Own.y) - Base) / H) * H;\n"
+			"float Up = Now - Start;\n"
+			"float2 Blown = float2(0.045, 0.028) * (P.z + Up - Base);\n"
+			"return float3(Blown, Up);"), { { TEXT("P"), G.PositionBefore() }, { TEXT("Own"), { Second } }, { TEXT("T"), G.Seconds() }, { TEXT("Base"), G.Number(TEXT("Base"), 0.f) } }));
+		const FPin P = G.Position();
+		const FPin Roof = G.Image(TEXT("Roof"), Texture(TEXT("T_FxScorch")), G.Code(TEXT("Roof place"), CMOT_Float2, RoofPlace, { { TEXT("P"), P }, { TEXT("Area"), G.Colour(TEXT("Area"), FLinearColor(0.f, 0.f, 0.001f)) }, { TEXT("AreaY"), G.Number(TEXT("AreaY"), 0.001f) } }), true);
+		FGraph::Set(G.Out()->EmissiveColor, G.Times(G.Colour(TEXT("Colour"), FLinearColor(0.80f, 0.88f, 1.f)), G.Times(G.Number(TEXT("Glow"), 0.1f), G.Code(TEXT("Streak"), CMOT_Float1, TEXT("float Side = 1.0 - abs(Uv.x * 2.0 - 1.0);\n"
+			"float Length = smoothstep(0.0, 0.12, Uv.y) * (1.0 - Uv.y);\n"
+			"float Range = smoothstep(50.0, 260.0, Far) * (1.0 - smoothstep(900.0, 1500.0, Far));\n"
+			"return P.z > Roof.g ? Side * Length * Range * 1.6 : 0.0;"), { { TEXT("Uv"), G.Uv() }, { TEXT("P"), P }, { TEXT("Roof"), Roof }, { TEXT("Far"), { G.Node<UMaterialExpressionPixelDepth>() } } }))));
+		Finish(M);
+	}
+	{
+		// Where drops land.
+		UMaterial* M = Begin(TEXT("M_RainRing"));
+		UMaterialEditingLibrary::SetBaseMaterialUsage(M, MATUSAGE_InstancedStaticMeshes);
+		M->BlendMode = BLEND_Additive;
+		M->TwoSided = true;
+		M->SetShadingModel(MSM_Unlit);
+		FGraph G(M);
+		FGraph::Set(G.Out()->EmissiveColor, G.Times(G.Colour(TEXT("Colour"), FLinearColor(0.80f, 0.88f, 1.f)), G.Times(G.Number(TEXT("Glow"), 0.1f), G.Code(TEXT("Ring"), CMOT_Float1, TEXT("float r = length(Uv * 2.0 - 1.0);\n"
+			"float t = frac(T * 2.4 + Own);\n"
+			"float ring = saturate(1.0 - abs(r - t * 0.88) / 0.11);\n"
+			"return ring * ring * (1.0 - t) * (1.0 - t) * smoothstep(2200.0, 700.0, Far);"), { { TEXT("Uv"), G.Uv() }, { TEXT("T"), G.Seconds() }, { TEXT("Own"), { G.Node<UMaterialExpressionPerInstanceRandom>() } }, { TEXT("Far"), { G.Node<UMaterialExpressionPixelDepth>() } } }))));
+		Finish(M);
+	}
+	for (const bool bShine : { false, true })
+	{
+		// Looking down on the whole map: whatever has sky above it goes dark, and then shiny, most of all where water would stand.
+		UMaterial* M = Begin(bShine ? TEXT("M_RainShine") : TEXT("M_RainDamp"));
+		M->MaterialDomain = MD_DeferredDecal;
+		M->BlendMode = BLEND_Translucent;
+		FGraph G(M);
+		const FPin P = G.Position();
+		const FPin Facing = G.Code(TEXT("Which way it faces"), CMOT_Float3, TEXT("float3 n = normalize(cross(ddx(P), ddy(P)));\nreturn dot(n, V) < 0.0 ? -n : n;"), { { TEXT("P"), P }, { TEXT("V"), G.ToCamera() } });
+		// A little way out from a wall, and with a ragged edge under anything overhanging.
+		const FPin Gr = G.Image(TEXT("Grunge"), Texture(TEXT("T_Grunge")), G.Code(TEXT("Grunge place"), CMOT_Float2, TEXT("return P.xy / 830.0;"), { { TEXT("P"), P } }));
+		const FPin Out = G.Code(TEXT("Beside it"), CMOT_Float3, TEXT("return P + float3(N.xy * 55.0 + (Gr.rg - 0.5) * 70.0, 0.0);"), { { TEXT("P"), P }, { TEXT("N"), Facing }, { TEXT("Gr"), Gr } });
+		const FPin Roof = G.Image(TEXT("Roof"), Texture(TEXT("T_FxScorch")), G.Code(TEXT("Roof place"), CMOT_Float2, RoofPlace, { { TEXT("P"), Out }, { TEXT("Area"), G.Colour(TEXT("Area"), FLinearColor(0.f, 0.f, 0.001f)) }, { TEXT("AreaY"), G.Number(TEXT("AreaY"), 0.001f) } }), true);
+		const FPin Wetness = G.Code(TEXT("Wet, flat and standing water"), CMOT_Float3, TEXT("float sky = P.z > Roof.r - 35.0 ? 1.0 : 0.0;\n"
+			"float level = smoothstep(0.72, 0.94, N.z);\n"
+			"float pool = level * smoothstep(0.575, 0.635, Gr.r * 0.65 + Gr.g * 0.35);\n"
+			"return float3(sky, level, pool);"), { { TEXT("P"), P }, { TEXT("Roof"), Roof }, { TEXT("N"), Facing }, { TEXT("Gr"), Gr } });
+		if (bShine)
+		{
+			// Damp ground stays just rough enough that it needs no traced reflections of its own. Only the pools do.
+			FGraph::Set(G.Out()->Roughness, G.Code(TEXT("Shine"), CMOT_Float1, TEXT("return lerp(0.43, 0.06, W.z);"), { { TEXT("W"), Wetness } }));
+			FGraph::Set(G.Out()->Opacity, G.Code(TEXT("Where"), CMOT_Float1, TEXT("return W.x * lerp(0.45, lerp(0.8, 0.97, W.z), W.y);"), { { TEXT("W"), Wetness } }));
+		}
+		else
+		{
+			FGraph::Set(G.Out()->BaseColor, G.Colour(TEXT("Tint"), FLinearColor(0.012f, 0.013f, 0.014f)));
+			FGraph::Set(G.Out()->Opacity, G.Code(TEXT("Where"), CMOT_Float1, TEXT("return W.x * lerp(0.20, lerp(0.38, 0.56, W.z), W.y);"), { { TEXT("W"), Wetness } }));
+		}
+		Finish(M);
+	}
+
 	// Clear glass: faint in the middle, brighter at a slant, and lit well enough to catch reflections.
 	{
 		UMaterial* M = Begin(TEXT("M_Pane"));
@@ -948,7 +1031,7 @@ void FBWSetup::BuildMaterials()
 		const FString Tail = i < Plasters.Num() ? FString::Printf(TEXT("_%d"), i) : FString();
 		Instance(TEXT("MI_Plaster") + Tail, TEXT("M_SurfaceClean"), { { TEXT("Tile"), 0.6667f }, { TEXT("Grime"), 0.9f }, { TEXT("Wet"), 0.f }, { TEXT("Dust"), 0.6f } }, { { TEXT("Tint"), Scan(TEXT("Plaster"), C) }, { TEXT("Dirt"), DesertDirt } }, Set(TEXT("Plaster")));
 	}
-	for (const TCHAR* W : { TEXT("Carbine"), TEXT("SMG"), TEXT("DMR"), TEXT("Rifle"), TEXT("LMG"), TEXT("Shotgun"), TEXT("Sniper"), TEXT("Pistol") })
+	for (const TCHAR* W : { TEXT("Carbine"), TEXT("SMG"), TEXT("DMR"), TEXT("Rifle"), TEXT("LMG"), TEXT("Shotgun"), TEXT("Sniper"), TEXT("Pistol"), TEXT("Revolver"), TEXT("Launcher"), TEXT("Blade") })
 	{
 		Instance(FString(TEXT("MI_")) + W, TEXT("M_Object"), {}, {}, Set(W));
 	}
@@ -958,7 +1041,7 @@ void FBWSetup::BuildMaterials()
 	struct FSight { const TCHAR* Name; float Dot; float Ring; FLinearColor Tint; };
 	const FLinearColor Red(1.f, 0.05f, 0.03f);
 	const FLinearColor Green(0.10f, 1.f, 0.16f);
-	for (const FSight& S : { FSight{ TEXT("Rifle"), 0.07f, 0.6f, Red }, FSight{ TEXT("LMG"), 0.10f, 0.f, Red }, FSight{ TEXT("Shotgun"), 0.10f, 1.6f, Red }, FSight{ TEXT("Sniper"), 0.03f, 0.f, Red }, FSight{ TEXT("Pistol"), 0.15f, 0.f, Green } })
+	for (const FSight& S : { FSight{ TEXT("Rifle"), 0.07f, 0.6f, Red }, FSight{ TEXT("LMG"), 0.10f, 0.f, Red }, FSight{ TEXT("Shotgun"), 0.10f, 1.6f, Red }, FSight{ TEXT("Sniper"), 0.03f, 0.f, Red }, FSight{ TEXT("Pistol"), 0.15f, 0.f, Green }, FSight{ TEXT("Revolver"), 0.11f, 0.f, Red }, FSight{ TEXT("Launcher"), 0.09f, 2.4f, Red } })
 	{
 		Instance(FString(TEXT("MI_Lens")) + S.Name, TEXT("M_Lens"), { { TEXT("Dot"), S.Dot }, { TEXT("Ring"), S.Ring } }, { { TEXT("Tint"), S.Tint } }, {});
 	}

@@ -12,6 +12,7 @@
 #include "BWSettings.h"
 #include "BWSpeedTest.h"
 #include "BWStory.h"
+#include "BWWeather.h"
 #include "BWYard.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -66,6 +67,7 @@ void ABWPlayerController::BeginPlay()
 
 	FreeCamera = GetWorld()->SpawnActor<ACameraActor>();
 	Replay = GetWorld()->SpawnActor<ABWReplay>();
+	Weather = GetWorld()->SpawnActor<ABWWeather>();
 	if (FreeCamera)
 	{
 		FreeCamera->GetCameraComponent()->SetConstraintAspectRatio(false);

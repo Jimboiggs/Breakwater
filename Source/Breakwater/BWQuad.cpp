@@ -11,6 +11,7 @@
 #include "Components/AudioComponent.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -927,6 +928,7 @@ void ABWQuad::Tick(float DeltaSeconds)
 	CarryPlaces(YawBefore);
 	UpdateWheels(DeltaSeconds);
 	UpdateSound(DeltaSeconds);
+	UpdateBeam();
 
 	// Dust off the back wheels.
 	const float Now = GetWorld()->GetTimeSeconds();
@@ -949,6 +951,33 @@ void ABWQuad::Tick(float DeltaSeconds)
 		for (const ABWCharacter* Who : Match->GetFighters()) { bNear |= Who && Who->IsPlayerControlled() && FVector::Dist2D(Who->GetActorLocation(), GetActorLocation()) < 2500.f; }
 		if (!bNear) { GoHome(); }
 	}
+}
+
+void ABWQuad::UpdateBeam()
+{
+	const ABWGameState* Match = ABWGameState::Get(this);
+	const bool bWant = Driver.IsValid() && !IsWrecked() && Match && Match->GetOptions().IsDark();
+	if (bWant && !Beam)
+	{
+		// One light for both lamps, without shadows: there can be a dozen of these about.
+		const FBWRideSpec& Spec = GetSpec();
+		Beam = NewObject<USpotLightComponent>(this);
+		Beam->SetMobility(EComponentMobility::Movable);
+		Beam->SetupAttachment(Hull);
+		Beam->SetRelativeLocationAndRotation(FVector(Spec.HullHalf.X + 22.f, 0.f, FMath::Min(Spec.HullHeight + 6.f, 95.f)), FRotator(-5.f, 0.f, 0.f));
+		Beam->SetIntensityUnits(ELightUnits::Candelas);
+		Beam->SetIntensity(650.f);
+		Beam->SetLightColor(FLinearColor(1.f, 0.93f, 0.80f));
+		Beam->SetAttenuationRadius(3600.f);
+		Beam->SetOuterConeAngle(36.f);
+		Beam->SetInnerConeAngle(12.f);
+		Beam->SetSourceRadius(9.f);
+		Beam->SetCastShadows(false);
+		Beam->MaxDrawDistance = 9000.f;
+		Beam->MaxDistanceFadeRange = 1500.f;
+		Beam->RegisterComponent();
+	}
+	if (Beam && Beam->IsVisible() != bWant) { Beam->SetVisibility(bWant); }
 }
 
 bool ABWQuad::Overlaps(const ABWQuad& Other, FVector2D& OutAway, float& OutDepth) const

@@ -11,6 +11,7 @@ class ABWPlayerCharacter;
 class ABWPlayerState;
 class ABWQuad;
 class ABWReplay;
+class ABWWeather;
 class FBWSpeedTest;
 class SBWHud;
 class SBWMenu;
@@ -293,6 +294,7 @@ private:
 	UPROPERTY() TObjectPtr<UInputAction> InteractAction;
 	UPROPERTY() TObjectPtr<UInputAction> PingAction;
 	UPROPERTY() TObjectPtr<ABWReplay> Replay;
+	UPROPERTY() TObjectPtr<ABWWeather> Weather;
 	UPROPERTY() TObjectPtr<UInputAction> GrenadeAction;
 	UPROPERTY() TObjectPtr<UInputAction> TacticalAction;
 	UPROPERTY() TObjectPtr<UInputAction> NextAction;
