@@ -7,6 +7,7 @@
 #include "BWGameMode.generated.h"
 
 class ABWAirstrike;
+class ABWBomb;
 class ABWBotController;
 class ABWCharacter;
 class ABWDrone;
@@ -20,9 +21,11 @@ class ABWStory;
 class ABWTarget;
 class ABWYard;
 
+enum class EBWBombStage : uint8;
+
 /**
- * Runs a match. Free-for-all: most kills wins. Team deathmatch: two sides share a score and can't hurt their own.
- * Either way the dead come back after a short wait.
+ * Runs a match: who is in it, who comes back and when, and who has won. The rules of the modes with rounds, waves or a zone
+ * that moves are in BWGameModeRounds.cpp.
  *
  * In a match between friends this only exists on the host's PC. What everybody needs to know goes through ABWGameState.
  */
@@ -56,7 +59,12 @@ public:
 	const FBWMatchOptions& GetOptions() const { return Options; }
 	bool IsStory() const { return Options.Mode == EBWMode::Story; }
 	/** Two sides, in other words: true in the story as well. */
-	bool IsTeamGame() const { return Options.Mode == EBWMode::TeamDeathmatch || Options.Mode == EBWMode::Story || Options.Mode == EBWMode::Domination; }
+	bool IsTeamGame() const { return Options.IsTeamGame(); }
+	bool Is(EBWMode Which) const { return Options.Mode == Which; }
+	const FBWRound& GetRound() const { return Round; }
+	ABWBomb* GetBomb() const { return Match().GetBomb(); }
+	/** Would this person go down instead of dying? */
+	bool GoesDown(const ABWCharacter* Victim) const;
 	bool IsDomination() const { return Options.Mode == EBWMode::Domination; }
 	bool IsGunGame() const { return Options.Mode == EBWMode::GunGame; }
 	bool IsRange() const { return Options.Mode == EBWMode::Range; }
@@ -78,7 +86,7 @@ public:
 	bool IsSmokeBetween(const FVector& From, const FVector& To) const { return Match().IsSmokeBetween(From, To); }
 
 	// ---- Killstreak rewards
-	bool HasRewards() const { return Options.bRewards && !IsStory() && !IsGunGame() && !IsRange(); }
+	bool HasRewards() const { return Options.HasRewards(); }
 	int32 CostOf(EBWReward Reward) const { return Match().CostOf(Reward); }
 	/** Uses one up. Target only matters for an airstrike. */
 	bool CallReward(AController* Who, EBWReward Reward, const FVector& Target);
@@ -98,6 +106,13 @@ public:
 	void ReportNoise(ABWCharacter* Source, const FVector& Location, float Radius);
 	void ReportPointTaken(ABWPoint* Point);
 	void ReportPointLost(ABWPoint* Point, int32 By);
+	void ReportDown(ABWCharacter* Victim, ABWCharacter* By);
+	void ReportHelped(ABWCharacter* Who, ABWCharacter* By);
+	void ReportBomb(EBWBombStage Stage, ABWCharacter* By);
+	/** Somebody has pointed at a place, or at an enemy. */
+	void ReportPing(ABWPlayerController* By, const FVector& At, ABWCharacter* Who);
+	/** They have seen all they want to of how they died. */
+	void ReportReady(AController* Who);
 	/** Somebody has been blinded or stunned. */
 	void ReportDazed(ABWCharacter* Victim, ABWCharacter* By);
 	void ReportBulletPath(ABWCharacter* Shooter, const FVector& From, const FVector& To);
@@ -106,7 +121,8 @@ private:
 	struct FPendingSpawn
 	{
 		TWeakObjectPtr<AController> Who;
-		float Time = 0.f;
+		float Time = 0.f;			// not before this
+		float Latest = 0.f;			// and no later than this, even if they are still watching how it happened
 	};
 
 	const ABWGameState& Match() const;
@@ -127,10 +143,37 @@ private:
 	void SetPoints();
 	void SetTargets();
 	void ClearPoints();
+	/** Puts the map back as it was, and takes everybody off it. */
+	void ClearField();
+	/** The three marked places, or the best this map can do. */
+	TArray<FVector> FindPlaces() const;
 	void Arm(ABWCharacter* Fighter, const ABWPlayerState* Who, bool bInstant);
 	void Earn(AController* Who, ABWPlayerState* State);
 	void TickRewards();
 	void TickPoints();
+	/** Seconds until somebody who has just died is back, or -1 for not until the mode says so. */
+	float ReturnTime(const AController* Who) const;
+	void TellAll(int32 Team, const FString& Line, const FString& Sub, EBWTone Tone, EBWCue Cue = EBWCue::None);
+
+	// ---- Hardpoint
+	void SetZones();
+	void MoveZone();
+	void TickZone();
+	// ---- Infected
+	void TickInfected();
+	void Turn(AController* Who);
+	void CountInfected();
+	// ---- Search and destroy
+	void StartRound();
+	void EndRound(int32 Winner, const TCHAR* Why);
+	void CheckRound();
+	void TickSearch();
+	// ---- Survival
+	void BeginWave();
+	void EndWave();
+	void SendOne();
+	void TickSurvival();
+	void CheckStanding();
 
 	struct FSweep
 	{
@@ -146,6 +189,14 @@ private:
 	UPROPERTY() TObjectPtr<ABWStory> Story;
 	UPROPERTY() TArray<TObjectPtr<ABWTarget>> Plates;
 	TArray<FSweep> Sweeps;
+	FBWRound Round;
+	TArray<FVector> Zones;
+	int32 ZoneAt = 0;
+	float NextStep = 0.f;			// the next thing the mode has to do: score, move, turn somebody, start a round
+	float NextArrival = 0.f;
+	int32 ToCome = 0;				// survival: of this wave, not here yet
+	int32 Special = 0;				// and how many of those are heavies
+	bool bTurning = false;			// infected: it has started
 	float NextSweep = 0.f;
 	float NextTally = 0.f;
 

@@ -45,25 +45,29 @@ void UBWAssets::Initialize(FSubsystemCollectionBase& Collection)
 	for (int32 i = 0; i < (int32)EBWWeapon::Count; ++i)
 	{
 		const FString Name = FBWData::Weapon((EBWWeapon)i).AssetName;
+		const bool bGun = !FBWData::Weapon((EBWWeapon)i).bBlade;		// a knife has nothing to load and nothing to look through
 		FBWWeaponAssets& W = Weapons.AddDefaulted_GetRef();
 		W.Body = Load<UStaticMesh>(AssetPath(TEXT("Weapons"), TEXT("SM_") + Name));
-		W.Magazine = Load<UStaticMesh>(AssetPath(TEXT("Weapons"), TEXT("SM_") + Name + TEXT("Mag")));
-		W.Lens = Load<UStaticMesh>(AssetPath(TEXT("Weapons"), TEXT("SM_") + Name + TEXT("Lens")));
+		if (bGun)
+		{
+			W.Magazine = Load<UStaticMesh>(AssetPath(TEXT("Weapons"), TEXT("SM_") + Name + TEXT("Mag")));
+			W.Lens = Load<UStaticMesh>(AssetPath(TEXT("Weapons"), TEXT("SM_") + Name + TEXT("Lens")));
+			W.ArmsReload = Load<UAnimSequence>(AssetPath(TEXT("Animation"), TEXT("A_FP_") + Name + TEXT("_Reload")));
+			W.ArmsReloadEmpty = Load<UAnimSequence>(AssetPath(TEXT("Animation"), TEXT("A_FP_") + Name + TEXT("_ReloadEmpty")));
+			W.Reload = Load<UAnimSequence>(AssetPath(TEXT("Animation"), TEXT("A_TP_") + Name + TEXT("_Reload")));
+			LoadSet(W.Fire, *(TEXT("S_Fire_") + Name), 3);
+			W.FireDistant = Load<USoundWave>(AssetPath(TEXT("Audio"), TEXT("S_FireFar_") + Name));
+		}
 		W.ArmsIdle = Load<UAnimSequence>(AssetPath(TEXT("Animation"), TEXT("A_FP_") + Name + TEXT("_Idle")));
 		W.ArmsThrow = Load<UAnimSequence>(AssetPath(TEXT("Animation"), TEXT("A_FP_") + Name + TEXT("_Throw")));
 		W.Throw = Load<UAnimSequence>(AssetPath(TEXT("Animation"), TEXT("A_TP_") + Name + TEXT("_Throw")));
 		if (FBWData::Weapon((EBWWeapon)i).Action != EBWAction::None) { W.Action = Load<UStaticMesh>(AssetPath(TEXT("Weapons"), TEXT("SM_") + Name + TEXT("Slide"))); }
 		if (FBWData::Weapon((EBWWeapon)i).CycleTime > 0.f) { W.ArmsCycle = Load<UAnimSequence>(AssetPath(TEXT("Animation"), TEXT("A_FP_") + Name + TEXT("_Cycle"))); }
-		W.ArmsReload = Load<UAnimSequence>(AssetPath(TEXT("Animation"), TEXT("A_FP_") + Name + TEXT("_Reload")));
-		W.ArmsReloadEmpty = Load<UAnimSequence>(AssetPath(TEXT("Animation"), TEXT("A_FP_") + Name + TEXT("_ReloadEmpty")));
 		W.Idle = Load<UAnimSequence>(AssetPath(TEXT("Animation"), TEXT("A_TP_") + Name + TEXT("_Idle")));
 		W.Walk = Load<UAnimSequence>(AssetPath(TEXT("Animation"), TEXT("A_TP_") + Name + TEXT("_Walk")));
 		W.Run = Load<UAnimSequence>(AssetPath(TEXT("Animation"), TEXT("A_TP_") + Name + TEXT("_Run")));
 		W.Sprint = Load<UAnimSequence>(AssetPath(TEXT("Animation"), TEXT("A_TP_") + Name + TEXT("_Sprint")));
 		W.Crouch = Load<UAnimSequence>(AssetPath(TEXT("Animation"), TEXT("A_TP_") + Name + TEXT("_Crouch")));
-		W.Reload = Load<UAnimSequence>(AssetPath(TEXT("Animation"), TEXT("A_TP_") + Name + TEXT("_Reload")));
-		LoadSet(W.Fire, *(TEXT("S_Fire_") + Name), 3);
-		W.FireDistant = Load<USoundWave>(AssetPath(TEXT("Audio"), TEXT("S_FireFar_") + Name));
 		if (W.Body)
 		{
 			if (const UStaticMeshSocket* Socket = W.Body->FindSocket(TEXT("Muzzle"))) { W.Muzzle = Socket->RelativeLocation; }
@@ -142,6 +146,11 @@ void UBWAssets::Initialize(FSubsystemCollectionBase& Collection)
 	FlagPole = Load<UStaticMesh>(AssetPath(TEXT("Weapons"), TEXT("SM_FlagPole")));
 	FlagCloth = Load<UStaticMesh>(AssetPath(TEXT("Weapons"), TEXT("SM_FlagCloth")));
 	for (const TCHAR* Name : { TEXT("MI_FlagNobody"), TEXT("MI_FlagHome"), TEXT("MI_FlagAway") }) { FlagPaints.Add(Load<UMaterialInterface>(AssetPath(TEXT("Materials"), Name))); }
+	Bomb = Load<UStaticMesh>(AssetPath(TEXT("Weapons"), TEXT("SM_Bomb")));
+	Rocket = Load<UStaticMesh>(AssetPath(TEXT("Weapons"), TEXT("SM_Rocket")));
+	RocketLoop = Sound(TEXT("S_RocketLoop"));
+	KnifeStick = Sound(TEXT("S_KnifeStick"));
+	Ping = Sound(TEXT("S_Ping"));
 	Jet = Load<UStaticMesh>(AssetPath(TEXT("Weapons"), TEXT("SM_Jet")));
 	Drone = Load<UStaticMesh>(AssetPath(TEXT("Weapons"), TEXT("SM_Drone")));
 	for (const TCHAR* Name : { TEXT("SM_TargetPlate"), TEXT("SM_TargetStand") }) { Targets.Add(Load<UStaticMesh>(AssetPath(TEXT("Weapons"), Name))); }

@@ -87,6 +87,8 @@ public:
 	void Impact(const FHitResult& Hit, const FVector& ShotDirection, EBWSurface Surface);
 	void EjectCasing(const FTransform& Port, const FVector& InheritedVelocity);
 	void Dust(const FVector& Location, float Scale);
+	/** What a rocket leaves behind it. */
+	void Trail(const FVector& At);
 	void ClearDecals();
 
 	/** Fireball, sparks, flying bits, smoke, light and a scorch mark. Scale 1 is a hand grenade. */

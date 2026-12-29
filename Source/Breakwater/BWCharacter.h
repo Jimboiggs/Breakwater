@@ -72,6 +72,17 @@ struct FBWDeath
 	UPROPERTY() FVector_NetQuantizeNormal Way = FVector::ZeroVector;
 };
 
+/** Standing still with a button held: what it is for, and since when by the host's clock. */
+USTRUCT()
+struct FBWUsing
+{
+	GENERATED_BODY()
+
+	UPROPERTY() EBWUse What = EBWUse::None;
+	UPROPERTY() TObjectPtr<ABWCharacter> Whom = nullptr;
+	UPROPERTY() float Since = 0.f;
+};
+
 /**
  * Shared by the player and the bots: health, movement, the gun and dying.
  *
@@ -96,6 +107,8 @@ public:
 	// ---- Whose is it?
 	/** Moved by a different PC. */
 	bool IsPuppet() const;
+	/** Only here to act out something that has already happened, see ABWReplay. */
+	bool IsStandIn() const { return bStandIn; }
 	/** The one you play, on this PC. */
 	bool IsMine() const;
 	/** True while the host deals with a hit that whoever fired it has already seen land. */
@@ -127,6 +140,30 @@ public:
 	bool IsSliding() const { return bSliding; }
 	bool IsCrouchedOrSliding() const { return IsCrouched() || bSliding; }
 	bool IsReloading() const { return bReloading; }
+
+	// ---- Down but not out. Only in survival, and only on the side that has to survive.
+	bool IsDown() const { return bAlive && DownUntil > 0.f; }
+	/** Alive and on their feet. */
+	bool IsStanding() const { return bAlive && DownUntil <= 0.f; }
+	/** Seconds before it is too late to help. */
+	float GetTimeToHelp() const;
+	/** Back on their feet. Call it on the host. */
+	void PickUp(ABWCharacter* By);
+	static constexpr float BleedTime = 35.f;
+
+	// ---- Things that take a while with a button held: picking somebody up, or the bomb
+	bool IsUsing() const { return bAlive && Using.What != EBWUse::None; }
+	EBWUse GetUse() const { return Using.What; }
+	const ABWCharacter* GetHelping() const { return Using.What == EBWUse::Revive ? Using.Whom.Get() : nullptr; }
+	/** 0 to 1. */
+	float GetUseAlpha() const;
+	static float UseTime(EBWUse What);
+	/** Would it work right now? */
+	bool CanUse(EBWUse What, const ABWCharacter* Whom) const;
+	/** Starts, or stops with None. The host has the last word. */
+	void AskToUse(EBWUse What, ABWCharacter* Whom);
+	/** Has their hands or their legs taken away from them. */
+	bool IsBusy() const { return IsDown() || IsUsing(); }
 	bool IsThrowing() const { return ThrowStart >= 0.f; }
 	/** 0 to 1 while the bolt is being worked, otherwise -1. */
 	float GetCycleAlpha() const;
@@ -181,8 +218,15 @@ public:
 	void SetTrigger(bool bHeld);
 	/** Puts one gun in your hands with a full magazine. Bare means it has no rounds and never will: use the other end of it. */
 	void Rearm(EBWWeapon InWeapon, bool bInBare, bool bInstant);
-	bool IsBare() const { return bBare; }
+	/** Nothing to shoot with: an empty gun, or a knife. */
+	bool IsBare() const { return bBare || GetSpec().bBlade; }
 	void EmptyPockets() { GearLeft[0] = GearLeft[1] = 0; }
+	/** Full pockets and full magazines for every gun. Call it on the host. */
+	void Refill();
+	/** Only this in their pockets. Call it on the host. */
+	void Pocket(EBWGear Lethal, int32 Number);
+	/** One of your own knives, picked up again. Call it on the host. */
+	void TakeBack();
 	void SetAiming(bool bAim) { bWantsAim = bAim; }
 	bool IsAiming() const { return bWantsAim && !bSprinting && !IsClimbing() && !IsMeleeing() && !bReloading && !IsEquipping() && !IsThrowing() && GetCycleAlpha() < 0.f; }
 	bool IsEquipping() const;
@@ -252,6 +296,7 @@ protected:
 	virtual void OnStimmed() {}
 	virtual void OnHealthChanged(float Delta, const FVector& From) {}
 	virtual void OnDied(ABWCharacter* Killer) {}
+	virtual void OnDowned(bool bDown) {}
 	virtual bool HasInfiniteReserve() const { return false; }
 	virtual void Landed(const FHitResult& Hit) override;
 
@@ -273,9 +318,19 @@ protected:
 	/** Where the gun's slide or bolt is right now, relative to the gun. */
 	FTransform GetActionPose() const;
 	void Die(ABWCharacter* Killer, const FHitResult& Hit, const FVector& Direction, bool bHeadshot, EBWCause Cause);
+	void GoDown(ABWCharacter* By);
+	/** What going down, or getting up again, does to whoever is moving this body. */
+	void ShowDown();
+	void ShowUse();
+	void TickHelp(float DeltaSeconds);
+	void FireRocket(const FVector& From, const FVector& Way);
 	/** The body goes limp. Runs on every PC. */
 	void Collapse(FName HitBone, const FVector& Direction, EBWCause Cause);
 	UBWSoldierAnim* GetSoldierAnim() const;
+
+	friend class ABWReplay;
+	bool bStandIn = false;
+	void MakeNoise(float Radius);
 
 	// ---- Between PCs
 	FBWPose MakePose() const;
@@ -323,11 +378,21 @@ protected:
 	virtual void ClientKit_Implementation();
 	UFUNCTION(Client, Reliable) void ClientRearm(EBWWeapon InWeapon, bool bInBare, bool bInstant);
 	virtual void ClientRearm_Implementation(EBWWeapon InWeapon, bool bInBare, bool bInstant);
+	UFUNCTION(Client, Reliable) void ClientStock(bool bRefill, EBWGear Lethal, int32 Number);
+	virtual void ClientStock_Implementation(bool bRefill, EBWGear Lethal, int32 Number);
+	UFUNCTION(Server, Reliable) void ServerUse(EBWUse What, ABWCharacter* Whom);
+	virtual void ServerUse_Implementation(EBWUse What, ABWCharacter* Whom);
+	UFUNCTION(Server, Reliable) void ServerRocket(FVector_NetQuantize10 From, FVector_NetQuantizeNormal Way);
+	virtual void ServerRocket_Implementation(FVector_NetQuantize10 From, FVector_NetQuantizeNormal Way);
+	UFUNCTION(NetMulticast, Reliable) void MulticastRocket(FVector_NetQuantize10 From, FVector_NetQuantizeNormal Way);
+	virtual void MulticastRocket_Implementation(FVector_NetQuantize10 From, FVector_NetQuantizeNormal Way);
 	UFUNCTION(Client, Reliable) void ClientHurt(float Damage, FVector_NetQuantize From);
 	virtual void ClientHurt_Implementation(float Damage, FVector_NetQuantize From);
 	UFUNCTION() void OnRep_Pose();
 	UFUNCTION() void OnRep_Health(float Before);
 	UFUNCTION() void OnRep_Death();
+	UFUNCTION() void OnRep_Down() { ShowDown(); }
+	UFUNCTION() void OnRep_Using() { ShowUse(); }
 
 	UPROPERTY(ReplicatedUsing = OnRep_Pose) FBWPose LatestPose;
 	UPROPERTY(ReplicatedUsing = OnRep_Death) FBWDeath Death;
@@ -354,6 +419,11 @@ protected:
 	static constexpr float CrouchSpeed = 240.f;
 
 	UPROPERTY(ReplicatedUsing = OnRep_Health) float Health = MaxHealth;
+	UPROPERTY(ReplicatedUsing = OnRep_Down) float DownUntil = 0.f;		// when it is too late, by the host's clock, or 0
+	UPROPERTY(ReplicatedUsing = OnRep_Using) FBWUsing Using;
+	EBWWeapon StoodWith = EBWWeapon::Carbine;		// back in hand once they are up
+	bool bShownDown = false;
+	bool bKnelt = false;
 	bool bAlive = true;
 	bool bWantsSprint = false;
 	bool bSprinting = false;

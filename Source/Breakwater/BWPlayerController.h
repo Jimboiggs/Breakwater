@@ -10,6 +10,7 @@ class ABWCharacter;
 class ABWPlayerCharacter;
 class ABWPlayerState;
 class ABWQuad;
+class ABWReplay;
 class SBWHud;
 class SBWMenu;
 class UInputAction;
@@ -51,6 +52,19 @@ struct FBWNotice
 	double Time = 0.0;
 };
 
+/** Something a team mate, or you, has pointed out. */
+struct FBWPing
+{
+	FVector At = FVector::ZeroVector;
+	TWeakObjectPtr<ABWCharacter> Who;		// an enemy, if it is one. The mark goes where they go
+	bool bEnemy = false;
+	FString By;
+	double Time = 0.0;
+	static constexpr double PlaceLasts = 8.0;
+	static constexpr double EnemyLasts = 4.5;
+	double Lasts() const { return bEnemy ? EnemyLasts : PlaceLasts; }
+};
+
 /** What the HUD reads every frame. */
 struct FBWHudFeed
 {
@@ -69,12 +83,16 @@ struct FBWHudFeed
 	EBWCause LastKillCause = EBWCause::Bullet;
 	bool bDead = false;
 	double BackAt = 0.0;			// when you come back, in world time
+	bool bOut = false;				// not until the round or the wave is over
 	bool bScoreboard = false;
 	bool bMap = false;				// the full-screen map is up
 	int32 MapZoom = 0;				// 0 all of it, then 2x and 4x
 	bool bPointing = false;			// picking a place on the map for an airstrike
 	FVector2D Pointer = FVector2D::ZeroVector;		// where, in the world
 	TArray<FBWNotice> Notices;
+	TArray<FBWPing> Pings;
+	EBWUse Use = EBWUse::None;		// what holding the button would do here
+	TWeakObjectPtr<ABWCharacter> UseWhom;
 	// The firing range.
 	float PlateDamage = 0.f;
 	float PlateRange = 0.f;
@@ -117,6 +135,8 @@ public:
 	/** A UAV has just gone round: everyone shows up for a moment. */
 	void OnSweep();
 	void OnGunUp(int32 Rung);
+	/** Somebody on your side has pointed at something. */
+	void OnPing(const FVector& At, ABWCharacter* Who, const FString& By);
 	/** You are at the wheel of something. */
 	void OnMounted(ABWQuad* Quad);
 	void OnPlateHit(float Damage, float Range, bool bHead, bool bDown);
@@ -159,6 +179,11 @@ public:
 
 	ABWPlayerCharacter* GetFighter() const;
 	const FBWHudFeed& GetFeed() const { return Feed; }
+	/** How the last few seconds looked from here. Only on the PC you are playing on. */
+	ABWReplay* GetReplay() const { return Replay; }
+	bool IsWatchingReplay() const;
+	/** The team mate you are looking over the shoulder of, once you are out. */
+	const ABWCharacter* GetWatched() const { return Watched.Get(); }
 	/** The quad bike you could get on right now, if any. */
 	ABWQuad* GetQuadInReach() const { return QuadInReach.Get(); }
 	/** Which entry in FBWData::Maps we are standing in, or -1. */
@@ -192,6 +217,13 @@ private:
 	virtual void ClientGunUp_Implementation(int32 Rung);
 	UFUNCTION(Client, Reliable) void ClientCapture();
 	virtual void ClientCapture_Implementation();
+	UFUNCTION(Client, Reliable) void ClientPing(FVector_NetQuantize At, ABWCharacter* Who, const FString& By);
+	virtual void ClientPing_Implementation(FVector_NetQuantize At, ABWCharacter* Who, const FString& By);
+	UFUNCTION(Server, Reliable) void ServerPing(FVector_NetQuantize At, ABWCharacter* Who);
+	virtual void ServerPing_Implementation(FVector_NetQuantize At, ABWCharacter* Who);
+	/** Seen enough of how it happened. */
+	UFUNCTION(Server, Reliable) void ServerReady();
+	virtual void ServerReady_Implementation();
 	/** Uses a killstreak reward, on the host. */
 	void CallReward(EBWReward Reward, const FVector& Target);
 	UFUNCTION(Server, Reliable) void ServerCallReward(EBWReward Reward, FVector_NetQuantize Target);
@@ -215,7 +247,14 @@ private:
 	void MovePointer(float X, float Y);
 	bool IsPlayingRange() const;
 	void OnGear(const FInputActionValue& Value, int32 Slot);
-	void OnInteract();
+	void OnInteract(const FInputActionValue& Value);
+	void OnPingPressed();
+	/** What there is to do here with the button held. */
+	void FindUse();
+	void StopReplay(bool bTell);
+	/** The next living team mate, or the one before. */
+	void Watch(int32 Way);
+	void UpdateWatching(float DeltaTime);
 	void DriveQuad(float DeltaTime);
 	void OnNextWeapon();
 	void OnPickWeapon(int32 Slot);
@@ -248,6 +287,8 @@ private:
 	UPROPERTY() TArray<TObjectPtr<UInputAction>> RewardActions;
 	UPROPERTY() TArray<TObjectPtr<UInputAction>> TuneActions;
 	UPROPERTY() TObjectPtr<UInputAction> InteractAction;
+	UPROPERTY() TObjectPtr<UInputAction> PingAction;
+	UPROPERTY() TObjectPtr<ABWReplay> Replay;
 	UPROPERTY() TObjectPtr<UInputAction> GrenadeAction;
 	UPROPERTY() TObjectPtr<UInputAction> TacticalAction;
 	UPROPERTY() TObjectPtr<UInputAction> NextAction;
@@ -263,6 +304,13 @@ private:
 	FBWHudFeed Feed;
 	TWeakObjectPtr<ABWCharacter> KillerPawn;
 	TWeakObjectPtr<ABWCharacter> DeadBody;
+	TWeakObjectPtr<ABWCharacter> Watched;
+	bool bReplayDue = false;
+	bool bWasShowing = false;
+	bool bUseHeld = false;
+	float NextPing = 0.f;
+	int32 PingsLeft = 3;
+	float WatchDistance = 260.f;
 	TWeakObjectPtr<ABWQuad> QuadInReach;
 	float LastLookTime = -10.f;
 	int32 TravelIn = 0;				// frames left before we open another map, so the loading page gets drawn

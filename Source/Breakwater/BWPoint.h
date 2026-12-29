@@ -8,6 +8,15 @@
 class ABWCharacter;
 class UStaticMeshComponent;
 
+/** What a marked place is for. */
+UENUM()
+enum class EBWPlace : uint8
+{
+	Flag,			// domination: taken bit by bit, and it stays yours
+	Zone,			// hardpoint: yours for as long as nobody else is in it
+	Site			// somewhere to plant a bomb
+};
+
 /** One of the three places worth holding in Domination. Stand at it to take it. */
 UCLASS()
 class BREAKWATER_API ABWPoint : public AActor
@@ -21,9 +30,18 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
-	void SetLetter(int32 InLetter) { Letter = InLetter; }
+	void SetLetter(int32 InLetter, EBWPlace InKind = EBWPlace::Flag, float InUntil = 0.f)
+	{
+		Letter = InLetter;
+		Kind = InKind;
+		Until = InUntil;
+	}
 	int32 GetLetter() const { return Letter; }
-	const TCHAR* GetLabel() const { return Letter == 0 ? TEXT("A") : Letter == 1 ? TEXT("B") : TEXT("C"); }
+	const TCHAR* GetLabel() const { return Kind == EBWPlace::Zone ? TEXT("H") : Letter == 0 ? TEXT("A") : Letter == 1 ? TEXT("B") : TEXT("C"); }
+	EBWPlace GetKind() const { return Kind; }
+	float GetRadius() const { return Kind == EBWPlace::Flag ? Radius : Kind == EBWPlace::Zone ? 480.f : 420.f; }
+	/** Hardpoint: when the zone moves on, by the host's clock. */
+	float GetUntil() const { return Until; }
 	/** Whose it is, or BWTeam::None. */
 	int32 GetHolder() const { return Holder; }
 	/** 1 is entirely Home's, -1 entirely Away's. */
@@ -46,6 +64,8 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "Breakwater") TObjectPtr<UStaticMeshComponent> Pole;
 	UPROPERTY(VisibleAnywhere, Category = "Breakwater") TObjectPtr<UStaticMeshComponent> Cloth;
 	UPROPERTY(Replicated) int32 Letter = 0;
+	UPROPERTY(Replicated) EBWPlace Kind = EBWPlace::Flag;
+	UPROPERTY(Replicated) float Until = 0.f;
 	UPROPERTY(ReplicatedUsing = OnRep_Holder) int32 Holder = BWTeam::None;
 	UPROPERTY(Replicated) int32 Taker = BWTeam::None;
 	UPROPERTY(Replicated) float Grip = 0.f;

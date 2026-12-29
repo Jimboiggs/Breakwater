@@ -1,4 +1,5 @@
 #include "BWGameState.h"
+#include "BWBomb.h"
 #include "BWAssets.h"
 #include "BWCharacter.h"
 #include "BWExplosive.h"
@@ -54,6 +55,7 @@ void ABWGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 	DOREPLIFETIME(ABWGameState, PhaseEnds);
 	DOREPLIFETIME(ABWGameState, Options);
 	DOREPLIFETIME(ABWGameState, Scores);
+	DOREPLIFETIME(ABWGameState, Round);
 }
 
 void ABWGameState::BeginPlay()
@@ -68,10 +70,12 @@ void ABWGameState::BeginPlay()
 	for (TActorIterator<ABWDrone> It(GetWorld()); It; ++It) { Keep(*It, true); }
 	for (TActorIterator<ABWPoint> It(GetWorld()); It; ++It) { Keep(*It, true); }
 	for (TActorIterator<ABWAirstrike> It(GetWorld()); It; ++It) { Keep(*It); }
+	for (TActorIterator<ABWBomb> It(GetWorld()); It; ++It) { Keep(*It); }
 }
 
-void ABWGameState::Publish(EBWMatchPhase InPhase, float InPhaseEnds, const FBWMatchOptions& InOptions, int32 HomeScore, int32 AwayScore)
+void ABWGameState::Publish(EBWMatchPhase InPhase, float InPhaseEnds, const FBWMatchOptions& InOptions, int32 HomeScore, int32 AwayScore, const FBWRound& InRound)
 {
+	Round = InRound;
 	Phase = InPhase;
 	PhaseEnds = InPhaseEnds;
 	Options = InOptions;
@@ -139,6 +143,7 @@ void ABWGameState::Keep(ABWFire* Each, bool bHere) { KeepIn(Fires, Each, bHere);
 void ABWGameState::Keep(ABWSmoke* Each, bool bHere) { KeepIn(Smokes, Each, bHere); }
 void ABWGameState::Keep(ABWDrone* Each, bool bHere) { KeepIn(Drones, Each, bHere); }
 
+void ABWGameState::Keep(ABWBomb* Each) { Bomb = Each; }
 void ABWGameState::Keep(ABWAirstrike* Each) { Strike = Each; }
 
 void ABWGameState::Keep(ABWPoint* Each, bool bHere)
@@ -157,8 +162,16 @@ ABWStory* ABWGameState::GetStory() const
 	return Mode ? Mode->GetStory() : nullptr;
 }
 
+int32 ABWGameState::CountAlive(int32 Team) const
+{
+	int32 Out = 0;
+	for (const ABWCharacter* Who : Fighters) { Out += Who && Who->IsAlive() && Who->Team == Team ? 1 : 0; }
+	return Out;
+}
+
 int32 ABWGameState::CostOf(EBWReward Reward) const
 {
+	if (Is(EBWMode::Survival)) { return FBWData::Reward(Reward).Kills * (Options.bRoof && Reward == EBWReward::Airstrike ? 0 : 3); }		// there are a lot of them to shoot
 	if (!Options.bRoof) { return FBWData::Reward(Reward).Kills; }
 	// Under a roof the airstrike goes, and the drones take its place.
 	return Reward == EBWReward::Airstrike ? 0 : Reward == EBWReward::Drones ? FBWData::Reward(EBWReward::Airstrike).Kills : FBWData::Reward(Reward).Kills;

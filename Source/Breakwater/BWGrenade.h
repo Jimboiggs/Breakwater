@@ -81,6 +81,9 @@ public:
 private:
 	void Fly(float DeltaSeconds);
 	void Stick(const FHitResult& Hit);
+	/** A knife going into something, or somebody. */
+	void Bury(const FHitResult& Hit);
+	float GetFall() const { return FBWData::Gear(Toss.Kind).Style == EBWGearStyle::Blade ? Gravity * 0.55f : Gravity; }
 	void Plant(const FHitResult& Hit);
 	void Trip();
 	void Shatter(const FVector& At, const FVector& Normal);

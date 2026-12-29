@@ -8,6 +8,7 @@
 #include "BWGameState.generated.h"
 
 class ABWAirstrike;
+class ABWBomb;
 class ABWCharacter;
 class ABWDrone;
 class ABWFire;
@@ -55,6 +56,20 @@ public:
 	}
 };
 
+/** How the round or the wave stands, in the modes that have them. */
+USTRUCT()
+struct FBWRound
+{
+	GENERATED_BODY()
+
+	UPROPERTY() int32 Number = 0;					// the round, or the wave
+	UPROPERTY() int32 Left = 0;						// survival: how many of this wave are still to be dealt with
+	UPROPERTY() float Next = 0.f;					// survival: when the next wave comes, by the host's clock, or 0 during one
+	UPROPERTY() int32 Attackers = BWTeam::None;		// the side with the bomb
+	UPROPERTY() int32 Winner = BWTeam::None;		// of the round that has just ended
+	UPROPERTY() bool bOver = false;
+};
+
 /**
  * What everybody may know about the match: how it stands, who is in it and how long is left. ABWGameMode runs the match and
  * only exists on the host; this is on every PC, so the HUD, the menus and the controls all ask here.
@@ -74,7 +89,7 @@ public:
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 	/** From the game mode, whenever any of it changes. */
-	void Publish(EBWMatchPhase InPhase, float InPhaseEnds, const FBWMatchOptions& InOptions, int32 HomeScore, int32 AwayScore);
+	void Publish(EBWMatchPhase InPhase, float InPhaseEnds, const FBWMatchOptions& InOptions, int32 HomeScore, int32 AwayScore, const FBWRound& InRound);
 
 	EBWMatchPhase GetPhase() const { return Phase; }
 	bool IsPlaying() const { return Phase == EBWMatchPhase::Playing; }
@@ -83,11 +98,18 @@ public:
 	const FBWMatchOptions& GetOptions() const { return Options; }
 	bool IsStory() const { return Options.Mode == EBWMode::Story; }
 	/** Two sides, in other words: true in the story as well. */
-	bool IsTeamGame() const { return Options.Mode == EBWMode::TeamDeathmatch || Options.Mode == EBWMode::Story || Options.Mode == EBWMode::Domination; }
+	bool IsTeamGame() const { return Options.IsTeamGame(); }
+	bool Is(EBWMode Which) const { return Options.Mode == Which; }
+	const FBWRound& GetRound() const { return Round; }
+	/** How many of one side are still alive. */
+	int32 CountAlive(int32 Team) const;
+	/** The bomb, in a game that has one. */
+	ABWBomb* GetBomb() const { return Bomb.Get(); }
+	const TCHAR* TeamName(int32 Team) const { return FBWData::TeamName(Team, Options.Mode); }
 	bool IsDomination() const { return Options.Mode == EBWMode::Domination; }
 	bool IsGunGame() const { return Options.Mode == EBWMode::GunGame; }
 	bool IsRange() const { return Options.Mode == EBWMode::Range; }
-	bool HasRewards() const { return Options.bRewards && !IsStory() && !IsGunGame() && !IsRange(); }
+	bool HasRewards() const { return Options.HasRewards(); }
 	/** What the mode counts for one player: kills, or guns in a gun game. */
 	int32 ScoreOf(const ABWPlayerState* Who) const { return !Who ? 0 : IsGunGame() ? Who->Rung : Who->Kills; }
 	int32 GetTeamScore(int32 Team) const { return Team == BWTeam::Home ? Scores[0] : Team == BWTeam::Away ? Scores[1] : 0; }
@@ -118,6 +140,7 @@ public:
 	void Keep(ABWDrone* Each, bool bHere);
 	void Keep(ABWPoint* Each, bool bHere);
 	void Keep(ABWAirstrike* Each);
+	void Keep(ABWBomb* Each);
 
 	/** The mission being played, if any. Only ever on your own. */
 	ABWStory* GetStory() const;
@@ -141,6 +164,7 @@ private:
 	UPROPERTY(Replicated) float PhaseEnds = 0.f;		// by the host's clock
 	UPROPERTY(Replicated) FBWMatchOptions Options;
 	UPROPERTY(Replicated) int32 Scores[2] = {};
+	UPROPERTY(Replicated) FBWRound Round;
 	UPROPERTY() TArray<TObjectPtr<ABWCharacter>> Fighters;
 	UPROPERTY() TArray<TObjectPtr<ABWQuad>> Quads;
 	UPROPERTY() TArray<TObjectPtr<ABWGrenade>> Grenades;
@@ -149,6 +173,7 @@ private:
 	UPROPERTY() TArray<TObjectPtr<ABWDrone>> Drones;
 	UPROPERTY() TArray<TObjectPtr<ABWPoint>> Points;
 	TWeakObjectPtr<ABWAirstrike> Strike;
+	TWeakObjectPtr<ABWBomb> Bomb;
 
 	EBWMatchPhase Heard = EBWMatchPhase::Menu;			// the last phase there was a sound for
 	int32 LastBeep = 0;

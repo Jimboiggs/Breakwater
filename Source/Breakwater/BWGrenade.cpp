@@ -98,7 +98,8 @@ void ABWGrenade::Launch(ABWCharacter* InThrower, EBWGear InKind, const FVector& 
 	Velocity = InVelocity;
 	Spot = GetActorLocation();
 	const bool bMine = FBWData::Gear(InKind).Style == EBWGearStyle::Planted;
-	Spin = bMine ? FVector::ZeroVector : FMath::VRand() * FMath::FRandRange(7.f, 13.f);
+	const bool bBlade = FBWData::Gear(InKind).Style == EBWGearStyle::Blade;
+	Spin = bMine ? FVector::ZeroVector : bBlade ? InVelocity.Rotation().RotateVector(FVector(0.f, 26.f, 0.f)) : FMath::VRand() * FMath::FRandRange(7.f, 13.f);		// a knife turns end over end
 	GoesOffAt = GetWorld()->GetTimeSeconds() + FMath::Max(FuseLeft, 0.02f);
 	Dress();
 	if (bMine) { SetActorRotation(FRotator(0.f, GetActorRotation().Yaw, 0.f)); }
@@ -182,9 +183,9 @@ void ABWGrenade::OnRep_Toss(const FBWToss& Before)
 	}
 	if (Toss.Stage == EBWToss::Lying) { return; }		// Tick slides it the last little way
 	if (!Toss.bOnto) { SetActorLocation(Spot); }
-	MakeSolid();
+	if (Toss.Kind != EBWGear::Knife) { MakeSolid(); }
 	ArmedAt = Now + ArmTime;
-	if (Assets && Toss.Stage == EBWToss::Holding) { Assets->PlayAt(this, Assets->SemtexStick, GetActorLocation(), 0.8f); }
+	if (Assets && Toss.Stage == EBWToss::Holding) { Assets->PlayAt(this, Toss.Kind == EBWGear::Knife ? Assets->KnifeStick : Assets->SemtexStick, GetActorLocation(), 0.8f); }
 	if (Assets && Toss.Stage == EBWToss::Planted) { Assets->PlayAt(this, Assets->MineArm, GetActorLocation(), 0.7f); }
 }
 
@@ -224,6 +225,7 @@ void ABWGrenade::GoOff()
 	case EBWGear::Stun: BWBlast::Stun(World, At, Who, this); break;
 	case EBWGear::Smoke: World->SpawnActor<ABWSmoke>(At, FRotator::ZeroRotator); break;
 	case EBWGear::Molotov: break;		// never hit anything, so it never broke
+	case EBWGear::Knife: break;			// tidied away
 	case EBWGear::Mine: BWBlast::Detonate(World, At, Who, EBWCause::Mine, 0.85f, this); break;
 	case EBWGear::Semtex: BWBlast::Detonate(World, At, Who, EBWCause::Semtex, 1.f, this); break;
 	default: BWBlast::Detonate(World, At, Who, EBWCause::Grenade, 1.f, this); break;
@@ -259,8 +261,22 @@ void ABWGrenade::HoldOn(const FHitResult& Hit, EBWToss Stage)
 	Toss.Velocity = FVector::ZeroVector;
 	Toss.Boom = GoesOffAt;
 	Spot = GetActorLocation();
-	MakeSolid();
+	if (Toss.Kind != EBWGear::Knife) { MakeSolid(); }
 	ForceNetUpdate();
+}
+
+void ABWGrenade::Bury(const FHitResult& Hit)
+{
+	const FVector Way = Velocity.GetSafeNormal();
+	SetActorLocationAndRotation(FVector(Hit.ImpactPoint) - Way * 7.f, Way.Rotation());		// the point goes in, the handle stays out
+	HoldOn(Hit, EBWToss::Holding);
+	const UBWAssets* Assets = UBWAssets::Get(this);
+	ABWCharacter* Who = Cast<ABWCharacter>(Hit.GetActor());
+	if (Assets) { Assets->PlayAt(this, Who ? Assets->RandomOf(Assets->ImpactFlesh) : Assets->KnifeStick.Get(), GetActorLocation(), 0.9f); }
+	if (!Who) { return; }
+	if (ABWEffects* Effects = ABWEffects::Get(this)) { Effects->Impact(Hit, Way, EBWSurface::Flesh); }
+	const EBWHitZone Zone = Hit.BoneName.IsNone() ? EBWHitZone::Torso : ABWCharacter::ZoneForBone(Hit.BoneName);
+	Who->ReceiveHit(150.f, Zone, Thrower.Get(), Hit, Way, EBWCause::Knife);
 }
 
 void ABWGrenade::Stick(const FHitResult& Hit)
@@ -375,6 +391,12 @@ void ABWGrenade::Tick(float DeltaSeconds)
 		Effects->Flame(GetActorLocation() + GetActorUpVector() * 12.f, 0.16f);
 	}
 	WatchForFeet();
+	if (Style == EBWGearStyle::Blade && Toss.Stage == EBWToss::Holding && Decides() && Thrower.IsValid() && Thrower->IsStanding() && FVector::Dist(Thrower->GetActorLocation(), GetActorLocation()) < 135.0)
+	{
+		Thrower->TakeBack();
+		Destroy();
+		return;
+	}
 	if (Toss.Stage == EBWToss::Flying && !bStopped) { Fly(DeltaSeconds); }
 	else if (!HasAuthority() && Toss.Stage == EBWToss::Lying && !Slip.Off.IsNearlyZero(0.1))
 	{
@@ -388,7 +410,8 @@ void ABWGrenade::Fly(float DeltaSeconds)
 	UWorld* World = GetWorld();
 	const float Now = World->GetTimeSeconds();
 	const EBWGearStyle Style = FBWData::Gear(Toss.Kind).Style;
-	const bool bCatches = Style == EBWGearStyle::Sticky || Style == EBWGearStyle::Shatter;
+	const bool bBlade = Style == EBWGearStyle::Blade;
+	const bool bCatches = Style == EBWGearStyle::Sticky || Style == EBWGearStyle::Shatter || bBlade;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(BWGrenade), false, this);
 	if (Thrower.IsValid()) { Params.AddIgnoredActor(Thrower.Get()); }
 	const FCollisionObjectQueryParams Solid(ECC_TO_BITFIELD(ECC_WorldStatic) | ECC_TO_BITFIELD(ECC_WorldDynamic) | ECC_TO_BITFIELD(ECC_Vehicle));
@@ -399,13 +422,14 @@ void ABWGrenade::Fly(float DeltaSeconds)
 	{
 		const float Dt = FMath::Min(Left, 1.f / 90.f);
 		Left -= Dt;
-		Velocity.Z -= Gravity * Dt;
+		Velocity.Z -= GetFall() * Dt;
 		const FVector Move = Velocity * Dt;
 		FHitResult Hit;
 		// People have bodies made of small shapes that only bullets notice, so things that stick look for those as well.
-		if (bCatches && World->SweepSingleByChannel(Hit, At, At + Move, FQuat::Identity, ECC_BWBullet, FCollisionShape::MakeSphere(2.f), Params) && Cast<ABWCharacter>(Hit.GetActor()))
+		if (bCatches && World->SweepSingleByChannel(Hit, At, At + Move, FQuat::Identity, ECC_BWBullet, FCollisionShape::MakeSphere(bBlade ? 5.f : 2.f), Params) && Cast<ABWCharacter>(Hit.GetActor()))
 		{
-			if (Style == EBWGearStyle::Shatter) { Shatter(Hit.ImpactPoint, FVector::UpVector); }
+			if (bBlade && Decides()) { Bury(Hit); }
+			else if (Style == EBWGearStyle::Shatter) { Shatter(Hit.ImpactPoint, FVector::UpVector); }
 			else if (Decides()) { Stick(Hit); }
 			else { bStopped = true; }
 			return;
@@ -419,6 +443,18 @@ void ABWGrenade::Fly(float DeltaSeconds)
 		if (Style == EBWGearStyle::Shatter)
 		{
 			Shatter(Hit.bStartPenetrating ? At : FVector(Hit.Location), N);
+			return;
+		}
+		if (bBlade)
+		{
+			if (Decides())
+			{
+				Bury(Hit);
+				return;
+			}
+			Spot = Hit.Location;
+			SetActorLocationAndRotation(Spot + Slip.Off, Velocity.Rotation());
+			bStopped = true;
 			return;
 		}
 		if ((Style == EBWGearStyle::Sticky || (Style == EBWGearStyle::Planted && N.Z > 0.6f)) && !Hit.bStartPenetrating)

@@ -130,6 +130,11 @@ public:
 	UPROPERTY() TObjectPtr<UStaticMesh> FlagPole;
 	UPROPERTY() TObjectPtr<UStaticMesh> FlagCloth;
 	UPROPERTY() TArray<TObjectPtr<UMaterialInterface>> FlagPaints;	// nobody's, Home's, Away's
+	UPROPERTY() TObjectPtr<UStaticMesh> Bomb;						// the one people plant
+	UPROPERTY() TObjectPtr<UStaticMesh> Rocket;
+	UPROPERTY() TObjectPtr<USoundWave> RocketLoop;
+	UPROPERTY() TObjectPtr<USoundWave> KnifeStick;
+	UPROPERTY() TObjectPtr<USoundWave> Ping;
 	UPROPERTY() TObjectPtr<UStaticMesh> Jet;
 	UPROPERTY() TObjectPtr<UStaticMesh> Drone;
 	UPROPERTY() TArray<TObjectPtr<UStaticMesh>> Targets;			// firing range: the plate that falls and the stand it falls from

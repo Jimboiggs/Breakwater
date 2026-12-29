@@ -1,5 +1,6 @@
 #include "BWGameMode.h"
 #include "BWAssets.h"
+#include "BWBomb.h"
 #include "BWBotController.h"
 #include "BWEffects.h"
 #include "BWExplosive.h"
@@ -9,6 +10,7 @@
 #include "BWPoint.h"
 #include "BWQuad.h"
 #include "BWRewards.h"
+#include "BWRocket.h"
 #include "BWSettings.h"
 #include "BWStory.h"
 #include "BWTarget.h"
@@ -67,7 +69,7 @@ const ABWGameState& ABWGameMode::Match() const
 
 void ABWGameMode::Publish()
 {
-	if (ABWGameState* State = GetGameState<ABWGameState>()) { State->Publish(Phase, PhaseEndTime, Options, TeamScores[0], TeamScores[1]); }
+	if (ABWGameState* State = GetGameState<ABWGameState>()) { State->Publish(Phase, PhaseEndTime, Options, TeamScores[0], TeamScores[1], Round); }
 }
 
 void ABWGameMode::SetPhase(EBWMatchPhase NewPhase, float Duration)
@@ -92,6 +94,10 @@ void ABWGameMode::StartMatch(const FBWMatchOptions& InOptions)
 	if (!Yard || !Yard->Spawns.Num()) { return; }
 	Options = InOptions;
 	TeamScores[0] = TeamScores[1] = 0;
+	Round = FBWRound();
+	NextStep = 0.f;
+	ToCome = 0;
+	bTurning = false;
 	bSwapSides = FMath::RandBool();
 	GetWorldSettings()->SetTimeDilation(1.f);
 	ClearFighters();
@@ -145,6 +151,23 @@ void ABWGameMode::StartMatch(const FBWMatchOptions& InOptions)
 	}
 	if (IsGunGame()) { Options.ScoreLimit = FBWData::Ladder().Num() + 1; }
 	if (IsDomination()) { SetPoints(); }
+	if (Is(EBWMode::Hardpoint)) { SetZones(); }
+	if (Is(EBWMode::Infected))
+	{
+		Options.TimeLimit = 210.f;
+		Options.ScoreLimit = 1000000;
+	}
+	if (Is(EBWMode::Survival))
+	{
+		Options.TimeLimit = 360000.f;
+		Options.ScoreLimit = 1000000;
+	}
+	if (Is(EBWMode::Search))
+	{
+		FitBots(false);
+		StartRound();
+		return;
+	}
 	SetPhase(EBWMatchPhase::Countdown, 3.f);
 	for (ABWPlayerController* Each : Everybody) { SpawnFighter(Each); }
 	FitBots(true);
@@ -166,6 +189,8 @@ void ABWGameMode::Enrol(ABWPlayerController* Player)
 			if (Theirs->bIn && Theirs->Team != BWTeam::None) { ++Sides[Theirs->Team]; }
 		}
 		State->Team = Options.bSplit && Sides[1] < Sides[0] ? BWTeam::Away : BWTeam::Home;
+		if (Is(EBWMode::Infected)) { State->Team = bTurning ? BWTeam::Away : BWTeam::Home; }		// too late to be a survivor
+		if (Is(EBWMode::Survival)) { State->Team = BWTeam::Home; }
 	}
 	else if (IsRange() && IsOnline()) { State->Team = BWTeam::Home; }		// nobody is there to shoot each other
 	State->bIn = true;
@@ -183,7 +208,9 @@ void ABWGameMode::Admit(ABWPlayerController* Player)
 	if (Phase != EBWMatchPhase::Countdown && Phase != EBWMatchPhase::Playing) { return; }		// the next match picks them up
 	Enrol(Player);
 	FitBots(true);
-	SpawnFighter(Player);
+	if (Is(EBWMode::Search) && Phase == EBWMatchPhase::Playing) { Player->OnKilledBy(nullptr, nullptr, -1.f); }		// watch until the next round
+	else { SpawnFighter(Player); }
+	if (Is(EBWMode::Infected)) { CountInfected(); }
 }
 
 void ABWGameMode::Logout(AController* Exiting)
@@ -199,7 +226,10 @@ void ABWGameMode::Logout(AController* Exiting)
 	{
 		if (Other != Player && State) { Other->Notify(FString::Printf(TEXT("%s LEFT"), *State->GetPlayerName().ToUpper()), FString(), EBWTone::Plain); }
 	}
-	if (bWasIn && (Phase == EBWMatchPhase::Countdown || Phase == EBWMatchPhase::Playing)) { FitBots(true); }		// a bot takes the place
+	if (bWasIn && (Phase == EBWMatchPhase::Countdown || Phase == EBWMatchPhase::Playing)) { FitBots(!Is(EBWMode::Search) || Phase == EBWMatchPhase::Countdown); }		// a bot takes the place
+	if (Is(EBWMode::Search)) { CheckRound(); }
+	if (Is(EBWMode::Survival)) { CheckStanding(); }
+	if (Is(EBWMode::Infected)) { CountInfected(); }
 }
 
 void ABWGameMode::ReturnToMenu()
@@ -217,6 +247,17 @@ void ABWGameMode::ReturnToMenu()
 void ABWGameMode::ClearFighters()
 {
 	Pending.Reset();
+	ClearPoints();
+	ClearField();
+	for (AController* Bot : Bots)
+	{
+		if (Bot) { Bot->Destroy(); }
+	}
+	Bots.Reset();
+}
+
+void ABWGameMode::ClearField()
+{
 	for (ABWQuad* Quad : GetQuads())
 	{
 		if (Quad) { Quad->GoHome(); }
@@ -229,23 +270,19 @@ void ABWGameMode::ClearFighters()
 	for (ABWSmoke* Each : Match().GetSmokes()) { Loose.Add(Each); }
 	for (ABWDrone* Each : GetDrones()) { Loose.Add(Each); }
 	for (TActorIterator<ABWAirstrike> It(GetWorld()); It; ++It) { Loose.Add(*It); }
+	for (TActorIterator<ABWBomb> It(GetWorld()); It; ++It) { Loose.Add(*It); }
+	for (TActorIterator<ABWRocket> It(GetWorld()); It; ++It) { Loose.Add(*It); }
 	for (AActor* Each : Loose)
 	{
 		if (Each) { Each->Destroy(); }
 	}
 	Sweeps.Reset();
-	ClearPoints();
 	for (TActorIterator<ABWCharacter> It(GetWorld()); It; ++It)
 	{
 		if (AController* C = It->GetController()) { C->UnPossess(); }
 		It->Destroy();
 	}
 	Fighters.Reset();
-	for (AController* Bot : Bots)
-	{
-		if (Bot) { Bot->Destroy(); }
-	}
-	Bots.Reset();
 }
 
 // ---------------------------------------------------------------- places worth holding
@@ -264,18 +301,20 @@ void ABWGameMode::ClearPoints()
 	Plates.Reset();
 }
 
+TArray<FVector> ABWGameMode::FindPlaces() const
+{
+	if (Yard->Points.Num() >= 3) { return Yard->Points; }
+	// A map without any marked: one at each end and one in between.
+	TArray<FVector> Spots = Yard->Hotspots;
+	Spots.Sort([](const FVector& P, const FVector& Q) { return P.X < Q.X; });
+	if (Spots.Num() < 3) { return {}; }
+	return { Spots[0], Spots[Spots.Num() / 2], Spots.Last() };
+}
+
 void ABWGameMode::SetPoints()
 {
-	TArray<FVector> Places = Yard->Points;
-	if (Places.Num() < 3)
-	{
-		// A map without any marked: one at each end and one in between.
-		TArray<FVector> Spots = Yard->Hotspots;
-		Spots.Sort([](const FVector& P, const FVector& Q) { return P.X < Q.X; });
-		if (Spots.Num() < 3) { return; }
-		Places = { Spots[0], Spots[Spots.Num() / 2], Spots.Last() };
-	}
-	for (int32 i = 0; i < 3; ++i)
+	const TArray<FVector> Places = FindPlaces();
+	for (int32 i = 0; i < FMath::Min(3, Places.Num()); ++i)
 	{
 		const FTransform At(FRotator(0.f, 40.f * i, 0.f), Places[i]);
 		if (ABWPoint* Point = GetWorld()->SpawnActorDeferred<ABWPoint>(ABWPoint::StaticClass(), At))
@@ -310,7 +349,7 @@ void ABWGameMode::ReportPointTaken(ABWPoint* Point)
 	for (ABWPlayerController* Player : People())
 	{
 		const bool bOurs = Player->GetPlayerState<ABWPlayerState>()->Team == Point->GetHolder();
-		Player->Notify(FString::Printf(TEXT("%s %s"), bOurs ? TEXT("WE HAVE TAKEN") : TEXT("THEY HAVE TAKEN"), Point->GetLabel()), FString(), bOurs ? EBWTone::Good : EBWTone::Bad, bOurs ? EBWCue::Taken : EBWCue::Lost);
+		Player->Notify(FString::Printf(TEXT("%s %s"), bOurs ? TEXT("WE HAVE TAKEN") : TEXT("THEY HAVE TAKEN"), Point->GetKind() == EBWPlace::Zone ? TEXT("THE ZONE") : Point->GetLabel()), FString(), bOurs ? EBWTone::Good : EBWTone::Bad, bOurs ? EBWCue::Taken : EBWCue::Lost);
 	}
 	Point->ForceNetUpdate();
 }
@@ -502,6 +541,7 @@ ABWBotController* ABWGameMode::AddBot(int32 Team)
 		State->bIn = true;
 	}
 	++NextName;
+	if (Is(EBWMode::Survival)) { Bot->SetFollower(); }
 	Bots.Add(Bot);
 	return Bot;
 }
@@ -532,7 +572,16 @@ void ABWGameMode::FitBots(bool bSpawn)
 			if (Bot && bSpawn) { SpawnFighter(Bot); }
 		}
 	};
-	if (IsTeamGame())
+	if (Is(EBWMode::Survival)) { Fit(BWTeam::Home, Options.TeamSize); }
+	else if (Is(EBWMode::Infected))
+	{
+		// One number for both sides, because people keep changing sides.
+		int32 Turned = 0;
+		for (const ABWPlayerState* State : Match().GetStandings()) { Turned += State->Team == BWTeam::Away ? 1 : 0; }
+		if (!bTurning) { Fit(BWTeam::Home, Options.BotCount + 1); }
+		else { Fit(BWTeam::Away, FMath::Max(1, Options.BotCount + 1 - (Match().GetStandings().Num() - Turned))); }
+	}
+	else if (IsTeamGame())
 	{
 		Fit(BWTeam::Home, Options.TeamSize);
 		Fit(BWTeam::Away, Options.TeamSize);
@@ -632,9 +681,10 @@ ABWCharacter* ABWGameMode::SpawnFighterAt(AController* Who, const FTransform& Sp
 	Who->SetControlRotation(Facing);
 	if (APlayerController* Player = Cast<APlayerController>(Who); Player && !Player->IsLocalController()) { Player->ClientSetRotation(Facing, true); }
 	Arm(Fighter, Identity, true);
-	if (IsGunGame())
+	if (Options.HasFixedGun(Fighter->Team))
 	{
 		Fighter->EmptyPockets();
+		if (Is(EBWMode::Infected)) { Fighter->Pocket(EBWGear::Knife, 1); }
 		return Fighter;
 	}
 	const UBWSettings* Settings = UBWSettings::Get();
@@ -646,6 +696,11 @@ ABWCharacter* ABWGameMode::SpawnFighterAt(AController* Who, const FTransform& Sp
 void ABWGameMode::Arm(ABWCharacter* Fighter, const ABWPlayerState* Who, bool bInstant)
 {
 	if (!Fighter || !Who) { return; }
+	if (Is(EBWMode::Infected) && Who->Team == BWTeam::Away)
+	{
+		Fighter->Rearm(EBWWeapon::Blade, false, bInstant);
+		return;
+	}
 	if (!IsGunGame())
 	{
 		Fighter->EquipWeapon(Who->Weapon, bInstant);
@@ -714,6 +769,8 @@ int32 ABWGameMode::ResultFor(const ABWPlayerState* Mine) const
 {
 	if (!Mine) { return 0; }
 	if (IsStory()) { return Story && Story->IsComplete() ? 1 : -1; }
+	if (Is(EBWMode::Survival)) { return 0; }		// nobody wins this one. It is about how far you get
+	if (Is(EBWMode::Infected)) { return (Mine->Team == BWTeam::Home) == (TeamScores[BWTeam::Home] > 0) ? 1 : -1; }
 	if (IsTeamGame()) { return FMath::Sign(TeamScores[BWTeam::Home] - TeamScores[BWTeam::Away]) * (Mine->Team == BWTeam::Away ? -1 : 1); }
 	int32 BestOther = 0;
 	for (const ABWPlayerState* S : Match().GetStandings())
@@ -746,17 +803,22 @@ void ABWGameMode::Tick(float DeltaSeconds)
 	}
 	else if (Phase == EBWMatchPhase::Playing)
 	{
-		if (Now >= PhaseEndTime)
+		if (Now >= PhaseEndTime && !Is(EBWMode::Search))
 		{
 			FinishMatch();
 			return;
 		}
 		TickRewards();
-		if (IsDomination())
+		switch (Options.Mode)
 		{
-			TickPoints();
-			if (!IsPlaying()) { return; }
+		case EBWMode::Domination: TickPoints(); break;
+		case EBWMode::Hardpoint: TickZone(); break;
+		case EBWMode::Infected: TickInfected(); break;
+		case EBWMode::Search: TickSearch(); break;
+		case EBWMode::Survival: TickSurvival(); break;
+		default: break;
 		}
+		if (!IsPlaying()) { return; }
 		if (Yard)
 		{
 			const TArray<TObjectPtr<ABWCharacter>> Everyone = Fighters;
@@ -769,7 +831,7 @@ void ABWGameMode::Tick(float DeltaSeconds)
 		}
 		for (int32 i = Pending.Num() - 1; i >= 0; --i)
 		{
-			if (Now < Pending[i].Time) { continue; }
+			if (Now < Pending[i].Time || (Pending[i].Latest > 0.f && Now < Pending[i].Latest)) { continue; }
 			AController* Who = Pending[i].Who.Get();
 			Pending.RemoveAt(i);
 			if (Who) { SpawnFighter(Who); }
@@ -805,7 +867,7 @@ void ABWGameMode::ReportKill(ABWCharacter* Killer, ABWCharacter* Victim, bool bH
 		++KillerState->Kills;
 		KillerState->Headshots += bHeadshot ? 1 : 0;
 		KillerState->BestStreak = FMath::Max(KillerState->BestStreak, ++KillerState->Streak);
-		if (IsTeamGame() && !IsDomination() && KillerState->Team != BWTeam::None) { ++TeamScores[KillerState->Team]; }
+		if ((Is(EBWMode::TeamDeathmatch) || IsStory()) && KillerState->Team != BWTeam::None) { ++TeamScores[KillerState->Team]; }
 		KillerState->ForceNetUpdate();
 		Publish();
 		if (HasRewards() && Cause != EBWCause::Airstrike && Cause != EBWCause::Drone) { Earn(KillerMind, KillerState); }		// rewards don't pay for more rewards
@@ -825,16 +887,35 @@ void ABWGameMode::ReportKill(ABWCharacter* Killer, ABWCharacter* Victim, bool bH
 	if (VictimController)
 	{
 		VictimController->UnPossess();
-		if (ABWPlayerController* Player = Cast<ABWPlayerController>(VictimController)) { Player->OnKilledBy(Killer, Victim, Options.RespawnDelay); }
+		const float Wait = ReturnTime(VictimController);
+		ABWPlayerController* Dead = Cast<ABWPlayerController>(VictimController);
+		if (!IsStory() && Wait >= 0.f)
+		{
+			const float Back = (float)GetWorld()->GetTimeSeconds() + Wait + (Dead ? 0.f : FMath::FRandRange(0.f, 1.5f));
+			Pending.Add({ VictimController, Back, Dead ? Back + 6.f : 0.f });		// before they are told, because they may answer at once
+		}
+		if (Dead) { Dead->OnKilledBy(Killer, Victim, Wait); }
 		if (IsStory())
 		{
 			if (Story) { Story->OnDown(VictimController, Killer); }
 			return;
 		}
-		const float Wait = Options.RespawnDelay + (VictimController->IsPlayerController() ? 0.f : FMath::FRandRange(0.f, 1.5f));
-		Pending.Add({ VictimController, (float)GetWorld()->GetTimeSeconds() + Wait });
+		if (Is(EBWMode::Infected) && VictimState && VictimState->Team == BWTeam::Home) { Turn(VictimController); }
 	}
-	if (KillerState && !IsDomination() && (IsTeamGame() ? GetTeamScore(KillerState->Team) : ScoreOf(KillerState)) >= Options.ScoreLimit) { FinishMatch(); }
+	if (Is(EBWMode::Search))
+	{
+		CheckRound();
+		return;
+	}
+	if (Is(EBWMode::Survival))
+	{
+		// The ones that keep coming don't come back.
+		if (Victim->Team == BWTeam::Away) { DropBot(Cast<ABWBotController>(VictimController)); }
+		else { CheckStanding(); }
+		return;
+	}
+	const bool bByKills = Is(EBWMode::FreeForAll) || Is(EBWMode::GunGame) || Is(EBWMode::TeamDeathmatch);
+	if (KillerState && bByKills && (IsTeamGame() ? GetTeamScore(KillerState->Team) : ScoreOf(KillerState)) >= Options.ScoreLimit) { FinishMatch(); }
 }
 
 void ABWGameMode::ReportNoise(ABWCharacter* Source, const FVector& Location, float Radius)

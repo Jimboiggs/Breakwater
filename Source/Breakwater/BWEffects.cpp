@@ -301,6 +301,15 @@ void ABWEffects::Dust(const FVector& Location, float Scale)
 	}
 }
 
+void ABWEffects::Trail(const FVector& At)
+{
+	if (!Smokes.Num() || !Glows.Num()) { return; }
+	Launch(NextSprite(true), At, FVector::ZeroVector, 0.07f, 34.f, 16.f, 1.f, FLinearColor(1.f, 0.55f, 0.2f) * 9.f);
+	FBWSprite& S = NextSprite(false);
+	Launch(S, At + FMath::VRand() * 4.f, FMath::VRand() * 14.f, FMath::FRandRange(0.8f, 1.2f), 14.f, 62.f, 0.34f, FLinearColor(0.40f, 0.40f, 0.40f));
+	S.RollSpeed = FMath::FRandRange(-40.f, 40.f);
+}
+
 void ABWEffects::Explosion(const FVector& At, float Scale)
 {
 	if (!Glows.Num() || !Smokes.Num() || !Booms.Num()) { return; }

@@ -103,6 +103,9 @@ public:
 	UPROPERTY(Config) bool bVibration;
 	UPROPERTY(Config) bool bToggleAim;
 	UPROPERTY(Config) bool bShowFps;
+	UPROPERTY(Config) bool bKillCam;
+	UPROPERTY(Config) int32 TeamColours;			// which pair of colours stands for us and them, see FBWInk
+	UPROPERTY(Config) bool bSeenBasics;				// the page for people who have never played has been up once
 
 	UPROPERTY(Config) EBWDifficulty Difficulty;
 	UPROPERTY(Config) EBWWeapon Loadout;
@@ -116,6 +119,10 @@ public:
 	UPROPERTY(Config) int32 TeamSize;
 	UPROPERTY(Config) int32 TeamScoreLimit;
 	UPROPERTY(Config) int32 PointScoreLimit;		// domination
+	UPROPERTY(Config) int32 ZoneScoreLimit;			// hardpoint
+	UPROPERTY(Config) int32 RoundLimit;				// search and destroy: rounds to win
+	UPROPERTY(Config) int32 SquadSize;				// survival: how many on your side, bots included
+	UPROPERTY(Config) EBWSky Sky;
 	UPROPERTY(Config) bool bRewards;				// killstreak rewards
 	UPROPERTY(Config) int32 BigBotCount;			// the same two for maps marked as big
 	UPROPERTY(Config) int32 BigTeamSize;
