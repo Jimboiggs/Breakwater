@@ -1157,7 +1157,19 @@ void ABWPlayerController::UpdateMenuCamera(float DeltaTime)
 	{
 		const float T = GetWorld()->GetRealTimeSeconds();
 		const FTransform& View = Yard->MenuCamera;
-		const FVector Drift = View.GetRotation().RotateVector(FVector(0.f, FMath::Sin(T * 0.11f) * 55.f, FMath::Sin(T * 0.17f) * 14.f));
+		// It drifts from side to side, as far as there is room to. Drift into a closed container and the whole picture is black.
+		const FVector Side = View.GetRotation().GetRightVector();
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(BWMenuCamera), false);
+		Params.MobilityType = EQueryMobilityType::Static;
+		auto Clear = [&](double Reach)
+		{
+			FHitResult Hit;
+			const bool bHit = GetWorld()->SweepSingleByChannel(Hit, View.GetLocation(), View.GetLocation() + Side * Reach, FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(10.f), Params);
+			return bHit ? (double)Hit.Distance : FMath::Abs(Reach);
+		};
+		const double Most = Clear(55.0);
+		const double Least = -Clear(-55.0);
+		const FVector Drift = Side * FMath::Lerp(Least, Most, 0.5 + 0.5 * FMath::Sin(T * 0.11f)) + View.GetRotation().GetUpVector() * (FMath::Sin(T * 0.17f) * 14.f);
 		SetFreeCamera(View.GetLocation() + Drift, View.Rotator() + FRotator(FMath::Sin(T * 0.21f) * 0.5f, FMath::Sin(T * 0.13f) * 1.8f, 0.f), 68.f);
 	}
 }

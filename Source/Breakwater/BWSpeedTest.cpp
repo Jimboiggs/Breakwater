@@ -3,6 +3,9 @@
 #include "BWGameState.h"
 #include "BWPlayerController.h"
 #include "BWYard.h"
+#include "CollisionQueryParams.h"
+#include "CollisionShape.h"
+#include "Engine/World.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "HAL/PlatformMemory.h"
 #include "HAL/PlatformMisc.h"
@@ -63,8 +66,12 @@ FBWSpeedTest::FBWSpeedTest(ABWPlayerController& InPlayer) : Player(&InPlayer), O
 		// One more, as far from the others as there is.
 		FVector Far = FVector::ZeroVector;
 		double Best = -1.0;
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(BWSpeedTest), false);
+		Params.MobilityType = EQueryMobilityType::Static;		// whoever happens to be standing there doesn't count
 		for (const FVector& Spot : Yard->Hotspots)
 		{
+			// Not from inside something, such as a parked helicopter.
+			if (InPlayer.GetWorld()->OverlapBlockingTestByChannel(Spot + FVector(0.0, 0.0, 165.0), FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(30.f), Params)) { continue; }
 			double Nearest = 1.0e12;
 			for (const FVector& Other : Places) { Nearest = FMath::Min(Nearest, FVector::Dist(Spot, Other)); }
 			if (Nearest > Best)

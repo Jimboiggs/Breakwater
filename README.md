@@ -110,11 +110,11 @@ It has been built and played on one PC, a laptop with an RTX 3050. It is unfinis
 
 On that laptop, at 1920 x 1080 with nine bots, it averages this many frames a second. The number in brackets is the average for the slowest 1% of frames.
 
-| Quality | Terminal 4 | Sable Point |
-|---|---|---|
-| Low, no ray tracing | 280 (198) | 244 (162) |
-| Medium, ray traced | 127 (100) | 114 (84) |
-| High, ray traced | 94 (76) | 80 (56) |
+| Quality | Terminal 4 | Terminal 4 in the rain | Sable Point |
+|---|---|---|---|
+| Low, no ray tracing | 280 (198) | 274 (198) | 244 (162) |
+| Medium, ray traced | 127 (100) | 122 (92) | 114 (84) |
+| High, ray traced | 94 (76) | 89 (63) | 80 (56) |
 
 Those are with the finished game, not from inside Unreal. The other maps haven't been measured, and Privolye, the biggest, will be slower.
 
