@@ -47,7 +47,7 @@ These are renders of the game's own maps and models, posed in Blender. **They ar
 - **Things that explode:** anything with fuel in it, including every parked car.
 - **Bots** that hear you, lose sight of you in smoke, use stairs and windows, throw grenades and drive.
 - **After you die:** a kill cam, then a team mate's shoulder to watch over.
-- **Settings** for everything from built-in graphics to ray tracing on a 12 GB card, and for screens from 5:4 to 32:9. Team colours for colour blindness, and a built-in frame rate test.
+- **Settings** for everything from older cards with no ray tracing up to ray tracing on a 12 GB one, and for screens from 5:4 to 32:9. Team colours for colour blindness, and a built-in frame rate test.
 
 ## Maps
 
@@ -85,7 +85,7 @@ These are renders too. Every place, company and car here is invented. [What is o
 
 **There is no download yet.** When there is one, it will be under [Releases](../../releases), with short [terms for players](Docs/TERMS.txt). Until then you can [build it yourself](Docs/BUILDING.md): install Unreal Engine 5.9 and Visual Studio, both free, then run three scripts.
 
-You need Windows and a graphics card that supports DirectX 12 with Shader Model 6. Ray tracing is optional.
+You need Windows and a graphics card that supports DirectX 12 with Shader Model 6.6. It doesn't have to be an RTX card, because ray tracing is optional. NVIDIA GTX 10 series, AMD RX 5000 series and Intel Arc, or anything newer, should work, though only an RTX 3050 has been tried. [More about which cards](Docs/PLAYING.md#will-it-run-on-my-pc).
 
 ## Controls
 
@@ -106,7 +106,17 @@ You need Windows and a graphics card that supports DirectX 12 with Shader Model 
 
 ## What state it's in
 
-It has been built and played on one PC, a laptop with an RTX 3050. It is unfinished, and most of it has had more automated checking than play. Nobody has measured frame rates yet.
+It has been built and played on one PC, a laptop with an RTX 3050. It is unfinished, and most of it has had more automated checking than play.
+
+On that laptop, at 1920 x 1080 with nine bots, it averages this many frames a second. The number in brackets is the average for the slowest 1% of frames.
+
+| Quality | Terminal 4 | Sable Point |
+|---|---|---|
+| Low, no ray tracing | 280 (198) | 244 (162) |
+| Medium, ray traced | 127 (100) | 114 (84) |
+| High, ray traced | 94 (76) | 80 (56) |
+
+Those are with the finished game, not from inside Unreal. The other maps haven't been measured, and Privolye, the biggest, will be slower.
 
 ## Credits and licences
 

@@ -16,7 +16,9 @@
 - [The firing range](#the-firing-range)
 - [Career](#career)
 - [Your screen and mouse](#your-screen-and-mouse)
+- [Will it run on my PC?](#will-it-run-on-my-pc)
 - [If it runs slowly](#if-it-runs-slowly)
+- [Where it saves things](#where-it-saves-things)
 
 ## Controls
 
@@ -189,7 +191,7 @@ Change your sensitivity while you shoot: **[** and **]** for the mouse, **-** an
 
 ## Career
 
-**Career** in the main menu keeps count of your eliminations in total, on each map and with each gun, along with deaths, headshots, wins and your best streak. The firing range doesn't count. It is saved in `Saved\SaveGames\Career.sav`.
+**Career** in the main menu keeps count of your eliminations in total, on each map and with each gun, along with deaths, headshots, wins and your best streak. The firing range doesn't count. It is saved in `SaveGames\Career.sav`, in the folder described under [Where it saves things](#where-it-saves-things).
 
 ## Your screen and mouse
 
@@ -204,6 +206,25 @@ Options has five sections: **Gameplay**, **Controls**, **Graphics**, **Display**
 
 - **Team colours** under Options > Gameplay has four pairs: blue and red, blue and orange for red-green colour blindness, teal and pink for blue-yellow, and white and yellow. Enemies are also diamonds on the radar and map, whatever the colour.
 
+## Will it run on my PC?
+
+You need Windows and a graphics card that supports DirectX 12 with **Shader Model 6.6**, including the part of it called 64-bit atomics. Ray tracing is optional. If the card can't do it, Unreal says so in a message and the game doesn't start. Update the graphics driver before giving up, because old ones leave this out.
+
+Only an RTX 3050 laptop has been tried. The rest is what should happen, going by what Unreal asks for.
+
+| Graphics | Should it start? | Ray tracing |
+|---|---|---|
+| NVIDIA RTX, any of them | Yes | Yes |
+| AMD RX 6000 and newer | Yes | Yes |
+| Intel Arc | Yes | Yes |
+| NVIDIA GTX 10 and 16 series | Yes | No |
+| AMD RX 5000 series | Yes | No |
+| NVIDIA GTX 900 series | Probably, on Low | No |
+| AMD RX 400, RX 500 and Vega | Not sure | No |
+| Intel graphics built into the processor | Probably not. People have had this message from Unreal on UHD and Iris Xe | No |
+
+If you try it on something else, please say how it went.
+
 ## If it runs slowly
 
 Plug the laptop in and set Windows to its best performance mode first. Then open Options > Graphics.
@@ -212,15 +233,20 @@ Plug the laptop in and set Windows to its best performance mode first. Then open
 
 | | Meant for | Lighting | Render resolution |
 |---|---|---|---|
-| Low | Older or built-in graphics | No ray tracing | 50% |
+| Low | Older cards | No ray tracing | 50% |
 | Medium | 4 GB laptop RTX cards | Ray traced, balanced | 58% |
-| High | 8 GB RTX cards | Ray traced, high | 67% |
+| High | 8 GB RTX cards, or a 4 GB one at 1920 x 1080 | Ray traced, high | 67% |
 | Ultra | 12 GB cards and up | Ray traced, ultra | 85% |
 
-- Cards that cannot trace rays use software lighting on High and Ultra, and simpler lighting below that. The card must support DirectX 12 with Shader Model 6.
+- Cards that cannot trace rays use software lighting on High and Ultra, and simpler lighting below that.
+- For comparison, an RTX 3050 laptop with 4 GB averages 80 to 94 frames a second on High, 114 to 127 on Medium and 244 to 280 on Low. That is at 1920 x 1080 with nine bots, on Terminal 4 and Sable Point. A bigger screen is slower: 3440 x 1440 has 2.4 times as much to draw.
 - If it is still slow, lower these in order: Render resolution, Lighting, Shadows, Grass. Fewer bots (main menu) helps the processor, most of all on Privolye.
 - **Dynamic resolution** lowers the resolution by itself in busy moments to hold the frame rate you pick.
 
 Turn on "Show frame rate" under Options > Gameplay to see the effect of each.
 
-**Frame rate test** under Options > Graphics in the main menu does it properly. Bots fight on the map you have picked while the camera looks round the same four places at each quality level, which takes about two minutes. It shows the average, the slowest moments, and whether the graphics card or the processor is holding things back. The numbers are copied so you can paste them somewhere, and kept in `Saved\FrameRates.txt`. Esc stops it. The first run takes longer, while shaders are prepared.
+**Frame rate test** under Options > Graphics in the main menu does it properly. Bots fight on the map you have picked while the camera looks round the same four places at each quality level, which takes about two minutes. It shows the average, the slowest moments, and whether the graphics card or the processor is holding things back. The numbers are copied so you can paste them somewhere, and kept in `FrameRates.txt`, in the folder below. Esc stops it. The first run takes longer, while shaders are prepared.
+
+## Where it saves things
+
+The finished game keeps your settings, career and frame rates in a folder that Windows hides. Press the Windows key and R together, paste `%LOCALAPPDATA%\Breakwater\Saved` and press Enter. When it is started with `3_Play.bat`, they are in the `Saved` folder inside the project instead. The two don't share settings or careers.
