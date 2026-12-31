@@ -599,6 +599,7 @@ void ABWGameMode::FitBots(bool bSpawn)
 
 FTransform ABWGameMode::ChooseSpawn(const AController* Who)
 {
+	BW_TIME(ChooseSpawn);
 	const float Now = GetWorld()->GetTimeSeconds();
 	const ABWPlayerState* Mine = Who->GetPlayerState<ABWPlayerState>();
 	const int32 Team = Mine ? Mine->Team : BWTeam::None;
@@ -691,6 +692,7 @@ void ABWGameMode::SpawnFighter(AController* Who)
 
 ABWCharacter* ABWGameMode::SpawnFighterAt(AController* Who, const FTransform& Spot, EBWDifficulty Skill)
 {
+	BW_TIME(SpawnFighter);
 	const bool bPlayer = Who->IsPlayerController();
 	const FTransform At(Spot.GetRotation(), Spot.GetLocation() + FVector(0.f, 0.f, 95.f));
 	UClass* Class = bPlayer ? ABWPlayerCharacter::StaticClass() : ABWBotCharacter::StaticClass();
@@ -827,6 +829,7 @@ void ABWGameMode::SpawnQuads()
 
 void ABWGameMode::Tick(float DeltaSeconds)
 {
+	BW_TIME(ModeTick);
 	Super::Tick(DeltaSeconds);
 	const float Now = GetWorld()->GetTimeSeconds();
 
@@ -882,6 +885,7 @@ void ABWGameMode::ReportHit(ABWCharacter* Shooter, ABWCharacter* Victim, bool bK
 
 void ABWGameMode::ReportKill(ABWCharacter* Killer, ABWCharacter* Victim, bool bHeadshot, EBWCause Cause)
 {
+	BW_TIME(ReportKill);
 	if (!Victim) { return; }
 	AController* VictimController = Victim->GetController();
 	ABWPlayerState* VictimState = VictimController ? VictimController->GetPlayerState<ABWPlayerState>() : nullptr;

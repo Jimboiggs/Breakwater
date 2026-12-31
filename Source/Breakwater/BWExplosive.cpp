@@ -1,4 +1,5 @@
 #include "BWExplosive.h"
+#include "Breakwater.h"
 #include "BWAssets.h"
 #include "BWCharacter.h"
 #include "BWEffects.h"
@@ -63,6 +64,7 @@ void BWBlast::Tell(UWorld* World, EBWBang What, const FVector& At, float Scale, 
 
 void BWBlast::Detonate(UWorld* World, const FVector& At, ABWCharacter* Who, EBWCause Cause, float Scale, const AActor* Source)
 {
+	BW_TIME(Detonate);
 	ABWGameMode* Mode = World ? World->GetAuthGameMode<ABWGameMode>() : nullptr;
 	if (!Mode) { return; }
 	const float Deadly = DeadlyRadius * Scale;

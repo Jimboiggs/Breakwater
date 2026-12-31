@@ -108,15 +108,15 @@ You need Windows and a graphics card that supports DirectX 12 with Shader Model 
 
 It has been built and played on one PC, a laptop with an RTX 3050. It is unfinished, and most of it has had more automated checking than play.
 
-On that laptop, at 1920 x 1080 with nine bots, it averages this many frames a second. The number in brackets is the average for the slowest 1% of frames.
+On that laptop, at 1920 x 1080 with nine bots, or 17 on Privolye, it averages this many frames a second. The number in brackets is the average for the slowest 1% of frames.
 
-| Quality | Terminal 4 | Terminal 4 in the rain | Sable Point |
-|---|---|---|---|
-| Low, no ray tracing | 280 (198) | 274 (198) | 241 (162) |
-| Medium, ray traced | 127 (100) | 122 (92) | 114 (86) |
-| High, ray traced | 94 (76) | 89 (63) | 83 (61) |
+| Quality | Terminal 4 | Terminal 4 in the rain | Sable Point | Privolye |
+|---|---|---|---|---|
+| Low, no ray tracing | 280 (198) | 274 (198) | 241 (162) | 177 (37) |
+| Medium, ray traced | 127 (100) | 122 (92) | 114 (86) | 98 (25) |
+| High, ray traced | 94 (76) | 89 (63) | 83 (61) | 77 (47) |
 
-Those are with the finished game, not from inside Unreal. Privolye, the biggest map, was much slower, at about 40 on Medium. It averaged 92 while the fix for that was being tried out, and hasn't been measured again since. The other maps haven't been measured.
+Those are with the finished game, not from inside Unreal. Privolye is the biggest map. It still has short pauses of about 0.04 seconds, which is why its number in brackets is low. The other maps haven't been measured.
 
 ## Credits and licences
 

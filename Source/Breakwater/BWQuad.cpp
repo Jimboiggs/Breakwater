@@ -886,6 +886,7 @@ void ABWQuad::Step(float Dt)
 
 void ABWQuad::Tick(float DeltaSeconds)
 {
+	BW_TIME(VehicleTick);
 	Super::Tick(DeltaSeconds);
 	TickFire(DeltaSeconds);
 	const ABWGameState* Match = ABWGameState::Get(this);

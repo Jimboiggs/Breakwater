@@ -19,6 +19,7 @@
 #include "RHI.h"
 #include "RenderTimer.h"
 #include "ShaderCompiler.h"
+#include "HAL/FileManager.h"
 #include "UObject/UObjectIterator.h"
 
 static FBWSpeedTest::FReport& LastReport()
@@ -119,6 +120,7 @@ FBWSpeedTest::FBWSpeedTest(ABWPlayerController& InPlayer, bool bDetailed) : Play
 
 FBWSpeedTest::~FBWSpeedTest()
 {
+	Record(false);
 	Return();
 	if (UBWSettings* S = UBWSettings::Get()) { Give(*S, Own); }
 }
@@ -148,6 +150,21 @@ void FBWSpeedTest::Use(int32 Index)
 	S->ApplyLook();
 	S->ApplyDisplay();
 	Leave(Less);
+}
+
+void FBWSpeedTest::Record(bool bStart)
+{
+#if CSV_PROFILER
+	if (bStart == bRecording) { return; }
+	bRecording = bStart;
+	if (bStart)
+	{
+		IFileManager::Get().Delete(*(FPaths::ProjectSavedDir() / TEXT("SlowFrames.csv")), false, true, true);
+		FCsvProfiler::Get()->EnableCategoryByString(TEXT("PhysicsVerbose"));
+		FCsvProfiler::Get()->BeginCapture(-1, FPaths::ProjectSavedDir(), TEXT("SlowFrames.csv"));
+	}
+	else { FCsvProfiler::Get()->EndCapture(); }
+#endif
 }
 
 void FBWSpeedTest::SetFor(const TCHAR* Name, float Value)
@@ -238,6 +255,7 @@ bool FBWSpeedTest::Tick()
 		{
 			Step = EStep::Measure;
 			StepAt = Time;
+			if (Levels[Now].Preset == EBWPreset::Medium && !Levels[Now].bBrief) { Record(true); }
 		}
 		return true;
 	}
@@ -256,6 +274,7 @@ bool FBWSpeedTest::Tick()
 	ViewSum[View] += Frame;
 	++ViewCount[View];
 	if (Time - StepAt < Viewing() * Places.Num()) { return true; }
+	Record(false);
 
 	double Sum = 0.0;
 	for (float Each : Frames) { Sum += Each; }

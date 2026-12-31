@@ -1,4 +1,5 @@
 #include "BWReplay.h"
+#include "Breakwater.h"
 #include "BWGameState.h"
 #include "BWPlayerController.h"
 #include "CollisionQueryParams.h"
@@ -227,6 +228,7 @@ void ABWReplay::Play(float DeltaSeconds)
 
 void ABWReplay::Tick(float DeltaSeconds)
 {
+	BW_TIME(ReplayTick);
 	Super::Tick(DeltaSeconds);
 	Film();
 	if (bShowing) { Play(DeltaSeconds); }

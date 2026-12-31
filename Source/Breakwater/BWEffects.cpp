@@ -535,6 +535,7 @@ void ABWEffects::TickBits(TArray<FBWCasing>& Pool, float DeltaSeconds)
 
 void ABWEffects::Tick(float DeltaSeconds)
 {
+	BW_TIME(EffectsTick);
 	Super::Tick(DeltaSeconds);
 
 	const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0);

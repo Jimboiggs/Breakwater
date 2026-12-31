@@ -187,6 +187,7 @@ FVector ABWCharacter::GetChestLocation() const
 
 void ABWCharacter::Tick(float DeltaSeconds)
 {
+	BW_TIME(FighterTick);
 	Super::Tick(DeltaSeconds);
 	if (!bAlive) { return; }
 
@@ -1621,6 +1622,7 @@ void ABWCharacter::Die(ABWCharacter* Killer, const FHitResult& Hit, const FVecto
 
 void ABWCharacter::Collapse(FName HitBone, const FVector& Direction, EBWCause Cause)
 {
+	BW_TIME(Collapse);
 	bTrigger = false;
 	bSprinting = false;
 	bReloading = false;

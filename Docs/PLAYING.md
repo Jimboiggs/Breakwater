@@ -239,7 +239,7 @@ Plug the laptop in and set Windows to its best performance mode first. Then open
 | Ultra | 12 GB cards and up | Ray traced, ultra | 85% |
 
 - Cards that cannot trace rays use software lighting on High and Ultra, and simpler lighting below that.
-- For comparison, an RTX 3050 laptop with 4 GB averages 83 to 94 frames a second on High, 114 to 127 on Medium and 241 to 280 on Low. That is at 1920 x 1080 with nine bots, on Terminal 4 and Sable Point. Rain takes 2 to 5% off. Privolye is heavier than the rest, at about 90 on Medium. A bigger screen is slower: 3440 x 1440 has 2.4 times as much to draw.
+- For comparison, an RTX 3050 laptop with 4 GB averages 83 to 94 frames a second on High, 114 to 127 on Medium and 241 to 280 on Low. That is at 1920 x 1080 with nine bots, on Terminal 4 and Sable Point. Rain takes 2 to 5% off. Privolye is heavier, at 77 on High, 98 on Medium and 177 on Low. A bigger screen is slower: 3440 x 1440 has 2.4 times as much to draw.
 - If it is still slow, lower these in order: Render resolution, Lighting, Shadows, Grass. Fewer bots (main menu) helps the processor, most of all on Privolye.
 - **Dynamic resolution** lowers the resolution by itself in busy moments to hold the frame rate you pick.
 

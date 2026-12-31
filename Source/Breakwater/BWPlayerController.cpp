@@ -1,4 +1,5 @@
 #include "BWPlayerController.h"
+#include "Breakwater.h"
 #include "BWAssets.h"
 #include "BWCareer.h"
 #include "BWEffects.h"
@@ -1030,6 +1031,7 @@ void ABWPlayerController::Rumble(float Strength, float Seconds)
 
 void ABWPlayerController::PlayerTick(float DeltaTime)
 {
+	BW_TIME(PlayerTick);
 	Super::PlayerTick(DeltaTime);
 	if (Menu) { Menu->Update(); }
 	const ABWGameState* Mode = ABWGameState::Get(this);

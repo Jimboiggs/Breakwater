@@ -524,6 +524,7 @@ void UBWNavGrid::PullTight(const TArray<int32>& Raw, const FTravel& Travel, TArr
 
 bool UBWNavGrid::FindPath(const FVector& From, const FVector& To, TArray<FVector>& OutPath, TArray<bool>* OutClimbs) const
 {
+	BW_TIME(FindPath);
 	OutPath.Reset();
 	if (OutClimbs) { OutClimbs->Reset(); }
 	const int32 Start = NearestOpen(From, 300.f);
@@ -541,6 +542,7 @@ bool UBWNavGrid::FindPath(const FVector& From, const FVector& To, TArray<FVector
 
 bool UBWNavGrid::FindRoad(const FVector& From, const FVector& To, int32 Room, TArray<FVector>& OutPath) const
 {
+	BW_TIME(FindRoad);
 	OutPath.Reset();
 	const int32 Start = NearestOpen(From, 300.f);
 	int32 Goal = NearestOpen(To, 400.f);

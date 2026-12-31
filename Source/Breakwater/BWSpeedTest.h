@@ -62,6 +62,8 @@ private:
 	void SetFor(const TCHAR* Name, float Value);
 	double Settling() const { return Levels[Now].bBrief ? 4.0 : 6.0; }
 	double Viewing() const { return Levels[Now].bBrief ? 3.0 : 6.0; }
+	/** Everything Unreal can say about each frame, one line each, in a file to be picked apart later. Not in the finished game, which is built without it. */
+	void Record(bool bStart);
 	void Finish();
 	static FString Describe(const UBWSettings& S);
 
@@ -101,4 +103,5 @@ private:
 	TArray<double> ViewSum;		// milliseconds spent in each place, and how many frames
 	TArray<int32> ViewCount;
 	bool bCompiling = false;
+	bool bRecording = false;
 };

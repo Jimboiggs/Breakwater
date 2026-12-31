@@ -1,4 +1,5 @@
 #include "BWBotController.h"
+#include "Breakwater.h"
 #include "BWBomb.h"
 #include "BWGameMode.h"
 #include "BWGrenade.h"
@@ -80,6 +81,7 @@ ABWBotController::FSighting& ABWBotController::Remember(ABWCharacter* Who)
 
 void ABWBotController::Look()
 {
+	BW_TIME(BotLook);
 	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
 	if (!Mode) { return; }
 	const float Now = GetWorld()->GetTimeSeconds();
@@ -997,6 +999,7 @@ bool ABWBotController::DoDuty()
 
 void ABWBotController::Think()
 {
+	BW_TIME(BotThink);
 	const float Now = GetWorld()->GetTimeSeconds();
 	const UBWNavGrid* Grid = GetWorld()->GetSubsystem<UBWNavGrid>();
 	const ABWYard* Yard = ABWYard::Get(this);
@@ -1477,6 +1480,7 @@ void ABWBotController::Shoot(float DeltaSeconds)
 
 void ABWBotController::Tick(float DeltaSeconds)
 {
+	BW_TIME(BotTick);
 	Super::Tick(DeltaSeconds);
 	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
 	if (!Body || !Body->IsAlive() || GetPawn() != Body || !Mode) { return; }

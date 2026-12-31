@@ -57,6 +57,7 @@ ABWWeather::ABWWeather()
 
 void ABWWeather::Tick(float DeltaSeconds)
 {
+	BW_TIME(WeatherTick);
 	Super::Tick(DeltaSeconds);
 	const ABWGameState* Match = ABWGameState::Get(this);
 	if (!Match) { return; }

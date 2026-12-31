@@ -1,4 +1,5 @@
 #include "BWGameState.h"
+#include "Breakwater.h"
 #include "BWBomb.h"
 #include "BWAssets.h"
 #include "BWCharacter.h"
@@ -86,6 +87,7 @@ void ABWGameState::Publish(EBWMatchPhase InPhase, float InPhaseEnds, const FBWMa
 
 void ABWGameState::Tick(float DeltaSeconds)
 {
+	BW_TIME(StateTick);
 	Super::Tick(DeltaSeconds);
 	const UBWAssets* Assets = UBWAssets::Get(this);
 	if (Phase != Heard)
