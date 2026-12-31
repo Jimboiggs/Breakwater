@@ -29,8 +29,6 @@ public:
 		float LongestRender = 0.f;
 		float LongestGame = 0.f;
 		int32 Freezes = 0;			// frames that took a twentieth of a second or more
-		float Used = 0.f;			// megabytes of video memory at most, and how much Windows let us have
-		float Budget = 0.f;
 		TArray<float> Views;		// the average from each place
 		const TCHAR* HeldBack() const { return Card >= Render && Card >= Game ? TEXT("Graphics card") : TEXT("Processor"); }
 	};
@@ -56,7 +54,7 @@ public:
 private:
 	enum class EStep : uint8 { Settle, Measure };
 	/** What to do without. */
-	enum class ELess : uint8 { Nothing, SunShadows, Bounce, Mirrors, Lumen, Tracing, FarTrees, TracedPlants, Plants, Lamps, People, Updates, Textures, Pixels };
+	enum class ELess : uint8 { Nothing, SunShadows, Bounce, Mirrors, Lumen, Tracing, LitPlants, TracedPlants, Plants, Lamps, People, Updates, Textures, Pixels };
 	void Use(int32 Index);
 	void Leave(ELess What);
 	/** Puts back whatever Leave took away. */
@@ -102,6 +100,5 @@ private:
 	FRow Worst;					// only the parts of it that are the most of something
 	TArray<double> ViewSum;		// milliseconds spent in each place, and how many frames
 	TArray<int32> ViewCount;
-	double NextMemory = 0.0;
 	bool bCompiling = false;
 };

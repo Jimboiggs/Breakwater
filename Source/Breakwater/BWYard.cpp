@@ -3,10 +3,13 @@
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
 #include "Components/BoxComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Algo/Reverse.h"
 #include "Async/ParallelFor.h"
 #include "EngineUtils.h"
+#include "UObject/UObjectIterator.h"
 
 ABWYard::ABWYard()
 {
@@ -35,6 +38,24 @@ void ABWYard::OnConstruction(const FTransform& Transform)
 		const float Thick = 60.f;
 		Walls[i]->SetRelativeLocation(bEastWest ? FVector(Side * (HalfExtent.X + Thick), 0.f, 900.f) : FVector(0.f, Side * (HalfExtent.Y + Thick), 900.f));
 		Walls[i]->SetBoxExtent(bEastWest ? FVector(Thick, HalfExtent.Y + 200.f, 1100.f) : FVector(HalfExtent.X + 200.f, Thick, 1100.f));
+	}
+}
+
+bool ABWYard::IsPlant(const UStaticMeshComponent& Part)
+{
+	if (!Part.GetStaticMesh()) { return false; }
+	const FString Name = Part.GetStaticMesh()->GetName();
+	return Name.Contains(TEXT("Tree")) || Name.StartsWith(TEXT("SM_Bush")) || Name.StartsWith(TEXT("SM_Shrub"));
+}
+
+void ABWYard::BeginPlay()
+{
+	Super::BeginPlay();
+	// Trees and bushes nobody can walk up to, which are the ones in batches, don't bounce any light. They are still lit by it and still cast shadows.
+	// Privolye has over a thousand, and keeping track of the light on every one took more than half of each frame.
+	for (TObjectIterator<UInstancedStaticMeshComponent> It; It; ++It)
+	{
+		if (It->GetWorld() == GetWorld() && IsPlant(**It)) { It->SetAffectDynamicIndirectLighting(false); }
 	}
 }
 

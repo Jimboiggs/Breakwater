@@ -116,7 +116,7 @@ On that laptop, at 1920 x 1080 with nine bots, it averages this many frames a se
 | Medium, ray traced | 127 (100) | 122 (92) | 114 (86) |
 | High, ray traced | 94 (76) | 89 (63) | 83 (61) |
 
-Those are with the finished game, not from inside Unreal. Privolye, the biggest map, is much slower and still being worked on: 168 on Low, but about 40 on Medium and High, with short freezes on all of them. The other maps haven't been measured.
+Those are with the finished game, not from inside Unreal. Privolye, the biggest map, was much slower, at about 40 on Medium. It averaged 92 while the fix for that was being tried out, and hasn't been measured again since. The other maps haven't been measured.
 
 ## Credits and licences
 

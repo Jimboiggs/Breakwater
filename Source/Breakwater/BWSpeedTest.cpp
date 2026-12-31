@@ -7,7 +7,6 @@
 #include "CollisionShape.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Components/LightComponent.h"
-#include "DynamicRHI.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "HAL/PlatformApplicationMisc.h"
@@ -106,7 +105,7 @@ FBWSpeedTest::FBWSpeedTest(ABWPlayerController& InPlayer, bool bDetailed) : Play
 		Try(TEXT("No reflections"), ELess::Mirrors);
 		Try(TEXT("Neither of those"), ELess::Lumen);
 		Try(TEXT("No ray tracing"), ELess::Tracing);
-		Try(TEXT("Far trees out of the light"), ELess::FarTrees);
+		Try(TEXT("Near trees out of the light"), ELess::LitPlants);
 		Try(TEXT("Plants out of ray tracing"), ELess::TracedPlants);
 		Try(TEXT("No trees or bushes"), ELess::Plants);
 		Try(TEXT("No lamps"), ELess::Lamps);
@@ -134,7 +133,6 @@ void FBWSpeedTest::Use(int32 Index)
 	Worst = FRow();
 	ViewSum.Init(0.0, Places.Num());
 	ViewCount.Init(0, Places.Num());
-	NextMemory = 0.0;
 	Return();
 	UBWSettings* S = UBWSettings::Get();
 	if (!S) { return; }
@@ -187,18 +185,15 @@ void FBWSpeedTest::Leave(ELess What)
 			It->SetVisibility(false);
 		}
 		break;
-	case ELess::FarTrees:
+	case ELess::LitPlants:
 	case ELess::TracedPlants:
 	case ELess::Plants:
 		for (TObjectIterator<UStaticMeshComponent> It; It; ++It)
 		{
-			if (It->GetWorld() != World || !It->GetStaticMesh()) { continue; }
-			const FString Name = It->GetStaticMesh()->GetName();
-			if (!Name.Contains(TEXT("Tree")) && !Name.StartsWith(TEXT("SM_Bush")) && !Name.StartsWith(TEXT("SM_Shrub"))) { continue; }
-			if (What == ELess::FarTrees && !It->IsA<UInstancedStaticMeshComponent>()) { continue; }		// the ones nobody can walk up to are all in batches
+			if (It->GetWorld() != World || !ABWYard::IsPlant(**It)) { continue; }
 			Parts.Add({ *It, (bool)It->bAffectDynamicIndirectLighting, (bool)It->bVisibleInRayTracing, It->IsVisible() });
 			It->SetAffectDynamicIndirectLighting(false);
-			if (What != ELess::FarTrees) { It->SetVisibleInRayTracing(false); }
+			if (What != ELess::LitPlants) { It->SetVisibleInRayTracing(false); }
 			if (What == ELess::Plants) { It->SetVisibility(false); }
 		}
 		break;
@@ -260,14 +255,6 @@ bool FBWSpeedTest::Tick()
 	const int32 View = FMath::Clamp(FMath::FloorToInt32((Time - StepAt) / Viewing()), 0, Places.Num() - 1);
 	ViewSum[View] += Frame;
 	++ViewCount[View];
-	if (Time >= NextMemory)
-	{
-		NextMemory = Time + 0.25;
-		FRHIMemoryStats Video;
-		RHIGetMemoryStats(Video);
-		Worst.Used = FMath::Max(Worst.Used, (float)(Video.UsedLocal / 1048576.0));
-		Worst.Budget = (float)(Video.BudgetLocal / 1048576.0);
-	}
 	if (Time - StepAt < Viewing() * Places.Num()) { return true; }
 
 	double Sum = 0.0;
@@ -343,7 +330,7 @@ void FBWSpeedTest::Finish()
 	Text += TEXT("                  average   1% low   slowest    card  render    game   held back by") LINE_TERMINATOR;
 	for (const FRow& Row : Rows) { Text += FString::Printf(TEXT("%-16s %6.0f fps %4.0f fps %6.1f ms %4.1f ms %4.1f ms %4.1f ms   %s"), *Row.Name, Row.Average, Row.Low, Row.Worst, Row.Card, Row.Render, Row.Game, Row.HeldBack()) + LINE_TERMINATOR; }
 	Text += LINE_TERMINATOR;
-	Text += TEXT("                  freezes   longest: card    render      game   video memory        from each place") LINE_TERMINATOR;
+	Text += TEXT("                  freezes   longest: card    render      game    from each place") LINE_TERMINATOR;
 	auto Views = [](const FRow& Row)
 	{
 		FString Out;
@@ -352,15 +339,15 @@ void FBWSpeedTest::Finish()
 	};
 	for (const FRow& Row : Rows)
 	{
-		Text += FString::Printf(TEXT("%-16s %8d %12.0f ms %6.0f ms %6.0f ms   %4.0f of %4.0f MB "), *Row.Name, Row.Freezes, Row.LongestCard, Row.LongestRender, Row.LongestGame, Row.Used, Row.Budget) + Views(Row) + LINE_TERMINATOR;
+		Text += FString::Printf(TEXT("%-16s %8d %12.0f ms %6.0f ms %6.0f ms "), *Row.Name, Row.Freezes, Row.LongestCard, Row.LongestRender, Row.LongestGame) + Views(Row) + LINE_TERMINATOR;
 	}
 	Text += LINE_TERMINATOR;
 	if (Details.Num())
 	{
-		Text += TEXT("                             average   1% low    card   saves   freezes   video memory   from each place") LINE_TERMINATOR;
+		Text += TEXT("                             average   1% low    card   saves   freezes   longest in the game   from each place") LINE_TERMINATOR;
 		for (const FRow& Row : Details)
 		{
-			Text += FString::Printf(TEXT("%-26s %6.0f fps %4.0f fps %4.1f ms %4.1f ms %7d      %4.0f MB    "), *Row.Name, Row.Average, Row.Low, Row.Card, Details[0].Card - Row.Card, Row.Freezes, Row.Used) + Views(Row) + LINE_TERMINATOR;
+			Text += FString::Printf(TEXT("%-26s %6.0f fps %4.0f fps %4.1f ms %4.1f ms %7d %15.0f ms       "), *Row.Name, Row.Average, Row.Low, Row.Card, Details[0].Card - Row.Card, Row.Freezes, Row.LongestGame) + Views(Row) + LINE_TERMINATOR;
 		}
 		Text += LINE_TERMINATOR;
 	}

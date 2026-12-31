@@ -67,9 +67,12 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Yard") bool bSea = false;				// and goes with a splash
 
 	static ABWYard* Get(const UObject* WorldContext);
+	/** Trees and bushes, by the name of the model. */
+	static bool IsPlant(const class UStaticMeshComponent& Part);
 
 protected:
 	virtual void OnConstruction(const FTransform& Transform) override;
+	virtual void BeginPlay() override;
 
 	/** Invisible walls round the edge. They stop people, not bullets. */
 	UPROPERTY() TArray<TObjectPtr<UBoxComponent>> Walls;

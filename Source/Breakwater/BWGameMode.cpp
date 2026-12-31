@@ -603,11 +603,19 @@ FTransform ABWGameMode::ChooseSpawn(const AController* Who)
 	const ABWPlayerState* Mine = Who->GetPlayerState<ABWPlayerState>();
 	const int32 Team = Mine ? Mine->Team : BWTeam::None;
 	const bool bOpening = Phase == EBWMatchPhase::Countdown && Team != BWTeam::None;
-	int32 Best = 0;
-	float BestScore = -TNumericLimits<float>::Max();
+	struct FPlace
+	{
+		int32 Index;
+		float Score;
+		TArray<const ABWCharacter*, TInlineAllocator<24>> Foes;
+	};
+	TArray<FPlace> Order;
+	Order.Reserve(Yard->Spawns.Num());
 	for (int32 i = 0; i < Yard->Spawns.Num(); ++i)
 	{
 		const FVector At = Yard->Spawns[i].GetLocation() + FVector(0.f, 0.f, 60.f);
+		FPlace& Each = Order.AddDefaulted_GetRef();
+		Each.Index = i;
 		float Nearest = 30000.f;
 		float NearestFriend = 6000.f;
 		float Score = FMath::FRandRange(0.f, 350.f);
@@ -621,10 +629,7 @@ FTransform ABWGameMode::ChooseSpawn(const AController* Who)
 				continue;
 			}
 			Nearest = FMath::Min(Nearest, Distance);
-			// Being seen the moment you appear is the worst thing a spawn can do.
-			FHitResult Hit;
-			FCollisionQueryParams Params(SCENE_QUERY_STAT(BWSpawn), false);
-			if (!GetWorld()->LineTraceSingleByChannel(Hit, Other->GetEyeLocation(), At, ECC_Visibility, Params)) { Score -= Distance < 2500.f ? 2600.f : 1300.f; }
+			Each.Foes.Add(Other);
 		}
 		Score += FMath::Min(Nearest, 2600.f);
 		if (Nearest < 700.f) { Score -= 3000.f; }
@@ -649,10 +654,30 @@ FTransform ABWGameMode::ChooseSpawn(const AController* Who)
 			Score += Pull;
 		}
 		if (Now - SpawnLastUsed[i] < 4.f) { Score -= 2500.f; }
+		Each.Score = Score;
+	}
+
+	// Being seen the moment you appear is the worst thing a spawn can do. Looking is slow, and it only ever makes a place worse.
+	// So take the best ones first, and stop when the next couldn't win even if nobody saw it. On the biggest map this saves hundreds of looks.
+	Order.Sort([](const FPlace& A, const FPlace& B) { return A.Score > B.Score; });
+	int32 Best = 0;
+	float BestScore = -TNumericLimits<float>::Max();
+	for (const FPlace& Each : Order)
+	{
+		if (Each.Score <= BestScore) { break; }
+		const FVector At = Yard->Spawns[Each.Index].GetLocation() + FVector(0.f, 0.f, 60.f);
+		float Score = Each.Score;
+		for (int32 i = 0; i < Each.Foes.Num() && Score > BestScore; ++i)
+		{
+			const FVector Eye = Each.Foes[i]->GetEyeLocation();
+			FHitResult Hit;
+			FCollisionQueryParams Params(SCENE_QUERY_STAT(BWSpawn), false);
+			if (!GetWorld()->LineTraceSingleByChannel(Hit, Eye, At, ECC_Visibility, Params)) { Score -= FVector::Dist(Each.Foes[i]->GetActorLocation(), At) < 2500.f ? 2600.f : 1300.f; }
+		}
 		if (Score > BestScore)
 		{
 			BestScore = Score;
-			Best = i;
+			Best = Each.Index;
 		}
 	}
 	SpawnLastUsed[Best] = Now;
