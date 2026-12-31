@@ -446,7 +446,8 @@ void SBWMenu::Build()
 		Button(TEXT("Pick for me"), TEXT("Tests this PC and chooses a quality level. The screen may freeze for a moment."), [S, Look] { S->DetectPreset(); Look(); });
 		if (Parent == EBWMenuPage::Main && !Player->IsOnline())		// it starts a match of its own, so not from inside one
 		{
-			Button(TEXT("Frame rate test"), TEXT("Watches bots fight on the map you have picked, at each quality level. About two minutes. Plug a laptop in first."), [Player] { Player->StartTest(); });
+			Button(TEXT("Frame rate test"), TEXT("Watches bots fight on the map you have picked, at each quality level. About two minutes. Plug a laptop in first."), [Player] { Player->StartTest(false); });
+			Button(TEXT("Detailed test"), TEXT("The same, then leaves out one thing at a time to find what slows this map down. About six minutes."), [Player] { Player->StartTest(true); });
 			if (FBWSpeedTest::Last().Rows.Num()) { Button(TEXT("Last test"), TEXT("What it found last time."), [this] { Go(EBWMenuPage::Speed); }); }
 		}
 		Button(TEXT("Back"), TEXT(""), [this] { Back(); });
@@ -964,6 +965,11 @@ void SBWMenu::PaintSpeed(FBWDraw& D) const
 	Y += 18.f;
 	D.Text(R.Advice, X, Y, 25.f * Fit, White, 0.f, false);
 	Y += 38.f;
+	if (R.Details.Num())
+	{
+		D.Text(TEXT("What each part of the picture costs is in the text."), X, Y, 25.f * Fit, White, 0.f, false);
+		Y += 38.f;
+	}
 	D.Text(R.File.IsEmpty() ? FString(TEXT("The text of this has been copied, so you can paste it anywhere.")) : TEXT("Copied, so you can paste it anywhere. Also in ") + R.File, X, Y, 20.f * Fit, Dim, 0.f, false);
 }
 

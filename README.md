@@ -112,11 +112,11 @@ On that laptop, at 1920 x 1080 with nine bots, it averages this many frames a se
 
 | Quality | Terminal 4 | Terminal 4 in the rain | Sable Point |
 |---|---|---|---|
-| Low, no ray tracing | 280 (198) | 274 (198) | 244 (162) |
-| Medium, ray traced | 127 (100) | 122 (92) | 114 (84) |
-| High, ray traced | 94 (76) | 89 (63) | 80 (56) |
+| Low, no ray tracing | 280 (198) | 274 (198) | 241 (162) |
+| Medium, ray traced | 127 (100) | 122 (92) | 114 (86) |
+| High, ray traced | 94 (76) | 89 (63) | 83 (61) |
 
-Those are with the finished game, not from inside Unreal. The other maps haven't been measured, and Privolye, the biggest, will be slower.
+Those are with the finished game, not from inside Unreal. Privolye, the biggest map, is much slower and still being worked on: 168 on Low, but about 40 on Medium and High, with short freezes on all of them. The other maps haven't been measured.
 
 ## Credits and licences
 

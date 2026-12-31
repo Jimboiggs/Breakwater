@@ -142,4 +142,6 @@ public:
 
 	/** The next match is only there to time frames. */
 	bool bTestNext = false;
+	/** And to find out what each part of the picture costs, which takes longer. */
+	bool bTestDetail = false;
 };

@@ -154,7 +154,7 @@ public:
 	void NextMission();
 	void OpenPause();
 	/** Times frames at several quality levels while bots fight on the map that is picked. */
-	void StartTest();
+	void StartTest(bool bDetailed);
 	const FBWSpeedTest* GetTest() const { return Test.Get(); }
 	bool IsMenuOpen() const { return bMenuOpen; }
 

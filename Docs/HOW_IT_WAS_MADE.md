@@ -38,7 +38,7 @@ Claude can't run Unreal, so everything was checked outside it first, then built 
 - Night and rain, survival, hardpoint, search and destroy, infected, passengers, pings, the kill cam, the revolver, the rocket launcher and the throwing knife have not been played by anybody yet, alone or together.
 - Building the content ends with about 600 checks inside Unreal, saved as `SetupReport.txt`.
 
-Frame rates have been measured on one laptop with an RTX 3050, on Terminal 4 and Sable Point, using the test under Options > Graphics. The graphics card was what held it back every time. The numbers are on [the front page](../README.md#what-state-its-in). The other maps haven't been measured. Privolye will be the heaviest.
+Frame rates have been measured on one laptop with an RTX 3050, on Terminal 4 and Sable Point, using the test under Options > Graphics. The graphics card was what held it back every time. The numbers are on [the front page](../README.md#what-state-its-in). Privolye was then found to be far slower than the rest, with freezes. Some of that was bots looking for driving routes that didn't exist, each search covering most of the city. That is fixed. The rest is still being looked into. The other maps haven't been measured.
 
 ## The pictures
 

@@ -239,13 +239,13 @@ Plug the laptop in and set Windows to its best performance mode first. Then open
 | Ultra | 12 GB cards and up | Ray traced, ultra | 85% |
 
 - Cards that cannot trace rays use software lighting on High and Ultra, and simpler lighting below that.
-- For comparison, an RTX 3050 laptop with 4 GB averages 80 to 94 frames a second on High, 114 to 127 on Medium and 244 to 280 on Low. That is at 1920 x 1080 with nine bots, on Terminal 4 and Sable Point. Rain takes 2 to 5% off. A bigger screen is slower: 3440 x 1440 has 2.4 times as much to draw.
+- For comparison, an RTX 3050 laptop with 4 GB averages 83 to 94 frames a second on High, 114 to 127 on Medium and 241 to 280 on Low. That is at 1920 x 1080 with nine bots, on Terminal 4 and Sable Point. Rain takes 2 to 5% off. Privolye is much slower, about 40 on Medium and High, so use Low there for now. A bigger screen is slower: 3440 x 1440 has 2.4 times as much to draw.
 - If it is still slow, lower these in order: Render resolution, Lighting, Shadows, Grass. Fewer bots (main menu) helps the processor, most of all on Privolye.
 - **Dynamic resolution** lowers the resolution by itself in busy moments to hold the frame rate you pick.
 
 Turn on "Show frame rate" under Options > Gameplay to see the effect of each.
 
-**Frame rate test** under Options > Graphics in the main menu does it properly. Bots fight on the map you have picked while the camera looks round the same four places at each quality level, which takes about two minutes. It shows the average, the slowest moments, and whether the graphics card or the processor is holding things back. The numbers are copied so you can paste them somewhere, and kept in `FrameRates.txt`, in the folder below. Esc stops it. The first run takes longer, while shaders are prepared.
+**Frame rate test** under Options > Graphics in the main menu does it properly. Bots fight on the map you have picked while the camera looks round the same four places at each quality level, which takes about two minutes. It shows the average, the slowest moments, and whether the graphics card or the processor is holding things back. The numbers are copied so you can paste them somewhere, and kept in `FrameRates.txt`, in the folder below. Esc stops it. The first run takes longer, while shaders are prepared. **Detailed test** carries on after that, leaving out one thing at a time, such as reflections or trees, to find what a map is spending its time on. It takes about six minutes, and those results are only in the text.
 
 ## Where it saves things
 

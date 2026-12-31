@@ -1524,7 +1524,7 @@ void ABWPlayerController::StartMatch()
 	if (bTesting)
 	{
 		Choice->bTestNext = false;
-		Test = MakeShared<FBWSpeedTest>(*this);
+		Test = MakeShared<FBWSpeedTest>(*this, Choice->bTestDetail);
 		return;
 	}
 	if (GetNetMode() == NM_ListenServer)
@@ -1601,11 +1601,12 @@ void ABWPlayerController::PreClientTravel(const FString& PendingURL, ETravelType
 
 // ---------------------------------------------------------------- pausing
 
-void ABWPlayerController::StartTest()
+void ABWPlayerController::StartTest(bool bDetailed)
 {
 	UBWSettings* Settings = UBWSettings::Get();
 	if (!Settings || IsOnline()) { return; }
 	Settings->bTestNext = true;
+	Settings->bTestDetail = bDetailed;
 	StartMatch();
 }
 

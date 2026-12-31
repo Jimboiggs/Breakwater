@@ -5,6 +5,10 @@
 #include "BWYard.h"
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
+#include "Components/HierarchicalInstancedStaticMeshComponent.h"
+#include "Components/LightComponent.h"
+#include "DynamicRHI.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "HAL/PlatformMemory.h"
@@ -16,6 +20,7 @@
 #include "RHI.h"
 #include "RenderTimer.h"
 #include "ShaderCompiler.h"
+#include "UObject/UObjectIterator.h"
 
 static FBWSpeedTest::FReport& LastReport()
 {
@@ -58,7 +63,7 @@ FString FBWSpeedTest::Describe(const UBWSettings& S)
 		Smooth[FMath::Clamp(S.AntiAliasing, 0, 3)], Four(S.Textures), Four(S.Shadows), Four(S.Distance), Four(S.Foliage), Four(S.Effects), Four(S.PostProcess));
 }
 
-FBWSpeedTest::FBWSpeedTest(ABWPlayerController& InPlayer) : Player(&InPlayer), Own(Take(*UBWSettings::Get()))
+FBWSpeedTest::FBWSpeedTest(ABWPlayerController& InPlayer, bool bDetailed) : Player(&InPlayer), Own(Take(*UBWSettings::Get()))
 {
 	if (const ABWYard* Yard = ABWYard::Get(&InPlayer))
 	{
@@ -92,11 +97,30 @@ FBWSpeedTest::FBWSpeedTest(ABWPlayerController& InPlayer) : Player(&InPlayer), O
 	{
 		if (Each != Own.Preset) { Levels.Add({ Names[(int32)Each], Each }); }
 	}
+	if (bDetailed)
+	{
+		auto Try = [this](const TCHAR* Name, ELess Less) { Levels.Add({ Name, EBWPreset::Medium, Less, true }); };
+		Try(TEXT("Medium, everything on"), ELess::Nothing);
+		Try(TEXT("No traced sun shadows"), ELess::SunShadows);
+		Try(TEXT("No bounced light"), ELess::Bounce);
+		Try(TEXT("No reflections"), ELess::Mirrors);
+		Try(TEXT("Neither of those"), ELess::Lumen);
+		Try(TEXT("No ray tracing"), ELess::Tracing);
+		Try(TEXT("Far trees out of the light"), ELess::FarTrees);
+		Try(TEXT("Plants out of ray tracing"), ELess::TracedPlants);
+		Try(TEXT("No trees or bushes"), ELess::Plants);
+		Try(TEXT("No lamps"), ELess::Lamps);
+		Try(TEXT("People out of ray tracing"), ELess::People);
+		Try(TEXT("Fewer light updates"), ELess::Updates);
+		Try(TEXT("Smallest textures"), ELess::Textures);
+		Try(TEXT("A third of the pixels"), ELess::Pixels);
+	}
 	Use(0);
 }
 
 FBWSpeedTest::~FBWSpeedTest()
 {
+	Return();
 	if (UBWSettings* S = UBWSettings::Get()) { Give(*S, Own); }
 }
 
@@ -107,15 +131,99 @@ void FBWSpeedTest::Use(int32 Index)
 	StepAt = LevelAt = LastAt = FPlatformTime::Seconds();
 	Frames.Reset();
 	Card = Render = Game = 0.0;
+	Worst = FRow();
+	ViewSum.Init(0.0, Places.Num());
+	ViewCount.Init(0, Places.Num());
+	NextMemory = 0.0;
+	Return();
 	UBWSettings* S = UBWSettings::Get();
 	if (!S) { return; }
+	const ELess Less = Levels[Index].Less;
 	if (Levels[Index].Preset < EBWPreset::Custom) { S->UsePreset(Levels[Index].Preset); }
+	if (Less == ELess::Tracing) { S->RayTracing = EBWRayTracing::Off; }
+	if (Less == ELess::Textures) { S->Textures = 0; }
+	if (Less == ELess::Pixels) { S->ResolutionScale = FMath::RoundToInt32(S->ResolutionScale * 0.577f); }		// both ways, so a third as many
 	// Nothing may hold it back or help it along.
 	S->TargetRate = 0;
 	S->RateCap = 0;
 	S->bSync = false;
 	S->ApplyLook();
 	S->ApplyDisplay();
+	Leave(Less);
+}
+
+void FBWSpeedTest::SetFor(const TCHAR* Name, float Value)
+{
+	IConsoleVariable* Var = IConsoleManager::Get().FindConsoleVariable(Name);
+	if (!Var) { return; }
+	Switches.Add({ Name, Var->GetFloat() });
+	Var->Set(Value, ECVF_SetByScalability);		// no stronger than the quality settings that own it, so they can still change it afterwards
+}
+
+void FBWSpeedTest::Leave(ELess What)
+{
+	UWorld* World = Player.IsValid() ? Player->GetWorld() : nullptr;
+	if (!World) { return; }
+	switch (What)
+	{
+	case ELess::SunShadows:
+		if (IConsoleVariable* Var = IConsoleManager::Get().FindConsoleVariable(TEXT("r.RayTracing.Shadows"))) { Var->Set(0.f, ECVF_SetByCode); }		// every quality level sets this one again
+		break;
+	case ELess::People:
+		if (IConsoleVariable* Var = IConsoleManager::Get().FindConsoleVariable(TEXT("r.RayTracing.Geometry.SkeletalMeshes"))) { Var->Set(0.f, ECVF_SetByCode); }		// and this
+		break;
+	case ELess::Bounce: SetFor(TEXT("r.Lumen.DiffuseIndirect.Allow"), 0.f); break;
+	case ELess::Mirrors: SetFor(TEXT("r.Lumen.Reflections.Allow"), 0.f); break;
+	case ELess::Lumen:
+		SetFor(TEXT("r.Lumen.DiffuseIndirect.Allow"), 0.f);
+		SetFor(TEXT("r.Lumen.Reflections.Allow"), 0.f);
+		break;
+	case ELess::Updates: SetFor(TEXT("r.LumenScene.SurfaceCache.CardCapturesPerFrame"), 40.f); break;
+	case ELess::Lamps:
+		for (TObjectIterator<ULightComponent> It; It; ++It)
+		{
+			if (It->GetWorld() != World || It->GetLightType() == LightType_Directional || !It->IsVisible()) { continue; }
+			Lamps.Add(*It);
+			It->SetVisibility(false);
+		}
+		break;
+	case ELess::FarTrees:
+	case ELess::TracedPlants:
+	case ELess::Plants:
+		for (TObjectIterator<UStaticMeshComponent> It; It; ++It)
+		{
+			if (It->GetWorld() != World || !It->GetStaticMesh()) { continue; }
+			const FString Name = It->GetStaticMesh()->GetName();
+			if (!Name.Contains(TEXT("Tree")) && !Name.StartsWith(TEXT("SM_Bush")) && !Name.StartsWith(TEXT("SM_Shrub"))) { continue; }
+			if (What == ELess::FarTrees && !It->IsA<UInstancedStaticMeshComponent>()) { continue; }		// the ones nobody can walk up to are all in batches
+			Parts.Add({ *It, (bool)It->bAffectDynamicIndirectLighting, (bool)It->bVisibleInRayTracing, It->IsVisible() });
+			It->SetAffectDynamicIndirectLighting(false);
+			if (What != ELess::FarTrees) { It->SetVisibleInRayTracing(false); }
+			if (What == ELess::Plants) { It->SetVisibility(false); }
+		}
+		break;
+	default: break;
+	}
+}
+
+void FBWSpeedTest::Return()
+{
+	for (const TPair<FString, float>& Was : Switches)
+	{
+		if (IConsoleVariable* Var = IConsoleManager::Get().FindConsoleVariable(*Was.Key)) { Var->Set(Was.Value, ECVF_SetByScalability); }
+	}
+	for (const FKept& Was : Parts)
+	{
+		UPrimitiveComponent* Part = Was.Part.Get();
+		if (!Part) { continue; }
+		Part->SetAffectDynamicIndirectLighting(Was.bLight);
+		Part->SetVisibleInRayTracing(Was.bTraced);
+		Part->SetVisibility(Was.bSeen);
+	}
+	for (const TWeakObjectPtr<ULightComponent>& Lamp : Lamps) { if (Lamp.IsValid()) { Lamp->SetVisibility(true); } }
+	Switches.Reset();
+	Parts.Reset();
+	Lamps.Reset();
 }
 
 bool FBWSpeedTest::Tick()
@@ -130,8 +238,8 @@ bool FBWSpeedTest::Tick()
 #if WITH_EDITOR
 		bCompiling = GShaderCompilingManager && GShaderCompilingManager->IsCompiling() && Time - LevelAt < LongestWait;
 #endif
-		if (bCompiling && Time - StepAt > SettleTime * 0.5) { StepAt = Time - SettleTime * 0.5; }		// hold it half way
-		if (Time - StepAt >= SettleTime)
+		if (bCompiling && Time - StepAt > Settling() * 0.5) { StepAt = Time - Settling() * 0.5; }		// hold it half way
+		if (Time - StepAt >= Settling())
 		{
 			Step = EStep::Measure;
 			StepAt = Time;
@@ -139,10 +247,28 @@ bool FBWSpeedTest::Tick()
 		return true;
 	}
 	Frames.Add(Frame);
-	Card += FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles());
-	Render += FPlatformTime::ToMilliseconds(GRenderThreadTime);
-	Game += FPlatformTime::ToMilliseconds(GGameThreadTime);
-	if (Time - StepAt < ViewTime * Places.Num()) { return true; }
+	const float OnCard = FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles());
+	const float OnRender = FPlatformTime::ToMilliseconds(GRenderThreadTime);
+	const float OnGame = FPlatformTime::ToMilliseconds(GGameThreadTime);
+	Card += OnCard;
+	Render += OnRender;
+	Game += OnGame;
+	Worst.LongestCard = FMath::Max(Worst.LongestCard, OnCard);
+	Worst.LongestRender = FMath::Max(Worst.LongestRender, OnRender);
+	Worst.LongestGame = FMath::Max(Worst.LongestGame, OnGame);
+	Worst.Freezes += Frame >= 50.f ? 1 : 0;
+	const int32 View = FMath::Clamp(FMath::FloorToInt32((Time - StepAt) / Viewing()), 0, Places.Num() - 1);
+	ViewSum[View] += Frame;
+	++ViewCount[View];
+	if (Time >= NextMemory)
+	{
+		NextMemory = Time + 0.25;
+		FRHIMemoryStats Video;
+		RHIGetMemoryStats(Video);
+		Worst.Used = FMath::Max(Worst.Used, (float)(Video.UsedLocal / 1048576.0));
+		Worst.Budget = (float)(Video.BudgetLocal / 1048576.0);
+	}
+	if (Time - StepAt < Viewing() * Places.Num()) { return true; }
 
 	double Sum = 0.0;
 	for (float Each : Frames) { Sum += Each; }
@@ -150,7 +276,8 @@ bool FBWSpeedTest::Tick()
 	const int32 Slow = FMath::Max(1, Frames.Num() / 100);
 	double SlowSum = 0.0;
 	for (int32 i = 0; i < Slow; ++i) { SlowSum += Frames[i]; }
-	FRow& Row = Rows.AddDefaulted_GetRef();
+	FRow& Row = (Levels[Now].bBrief ? Details : Rows).Add_GetRef(Worst);
+	for (int32 i = 0; i < Places.Num(); ++i) { Row.Views.Add((float)(1000.0 * ViewCount[i] / FMath::Max(ViewSum[i], 1.0))); }
 	Row.Name = Levels[Now].Name;
 	Row.Setup = Describe(*UBWSettings::Get());
 	Row.Average = (float)(1000.0 * Frames.Num() / FMath::Max(Sum, 1.0));
@@ -171,7 +298,7 @@ bool FBWSpeedTest::Tick()
 void FBWSpeedTest::GetView(FVector& OutLocation, FRotator& OutRotation) const
 {
 	const double Since = FPlatformTime::Seconds() - StepAt;
-	const double Each = Step == EStep::Settle ? SettleTime / Places.Num() : ViewTime;		// a quick look at everything first, so it is all in memory
+	const double Each = Step == EStep::Settle ? Settling() / Places.Num() : Viewing();		// a quick look at everything first, so it is all in memory
 	const double Along = FMath::Clamp(Since / Each, 0.0, Places.Num() - 0.0001);
 	const int32 Place = FMath::FloorToInt32(Along);
 	OutLocation = Places[Place] + FVector(0.0, 0.0, 165.0);
@@ -180,9 +307,10 @@ void FBWSpeedTest::GetView(FVector& OutLocation, FRotator& OutRotation) const
 
 FString FBWSpeedTest::GetLine() const
 {
-	const double Each = SettleTime + ViewTime * Places.Num();
-	const double Since = FPlatformTime::Seconds() - StepAt + (Step == EStep::Measure ? SettleTime : 0.0);
-	const int32 Left = FMath::Max(0, FMath::CeilToInt32(Each * (Levels.Num() - Now) - Since));
+	double Whole = 0.0;
+	for (int32 i = Now; i < Levels.Num(); ++i) { Whole += Levels[i].bBrief ? 4.0 + 3.0 * Places.Num() : 6.0 + 6.0 * Places.Num(); }
+	const double Since = FPlatformTime::Seconds() - StepAt + (Step == EStep::Measure ? Settling() : 0.0);
+	const int32 Left = FMath::Max(0, FMath::CeilToInt32(Whole - Since));
 	return FString::Printf(TEXT("%d OF %d   %s   %s"), Now + 1, Levels.Num(), *Levels[Now].Name, bCompiling ? TEXT("PREPARING SHADERS, WHICH ONLY HAPPENS ONCE") : *FString::Printf(TEXT("%d SECONDS LEFT"), Left));
 }
 
@@ -191,6 +319,7 @@ void FBWSpeedTest::Finish()
 	FReport& R = LastReport();
 	R = FReport();
 	R.Rows = Rows;
+	R.Details = Details;
 	const UBWSettings* S = UBWSettings::Get();
 	const ABWGameState* Match = ABWGameState::Get(Player.Get());
 	const FPlatformMemoryConstants& Memory = FPlatformMemory::GetConstants();
@@ -214,6 +343,27 @@ void FBWSpeedTest::Finish()
 	Text += TEXT("                  average   1% low   slowest    card  render    game   held back by") LINE_TERMINATOR;
 	for (const FRow& Row : Rows) { Text += FString::Printf(TEXT("%-16s %6.0f fps %4.0f fps %6.1f ms %4.1f ms %4.1f ms %4.1f ms   %s"), *Row.Name, Row.Average, Row.Low, Row.Worst, Row.Card, Row.Render, Row.Game, Row.HeldBack()) + LINE_TERMINATOR; }
 	Text += LINE_TERMINATOR;
+	Text += TEXT("                  freezes   longest: card    render      game   video memory        from each place") LINE_TERMINATOR;
+	auto Views = [](const FRow& Row)
+	{
+		FString Out;
+		for (float Each : Row.Views) { Out += FString::Printf(TEXT("%5.0f"), Each); }
+		return Out;
+	};
+	for (const FRow& Row : Rows)
+	{
+		Text += FString::Printf(TEXT("%-16s %8d %12.0f ms %6.0f ms %6.0f ms   %4.0f of %4.0f MB "), *Row.Name, Row.Freezes, Row.LongestCard, Row.LongestRender, Row.LongestGame, Row.Used, Row.Budget) + Views(Row) + LINE_TERMINATOR;
+	}
+	Text += LINE_TERMINATOR;
+	if (Details.Num())
+	{
+		Text += TEXT("                             average   1% low    card   saves   freezes   video memory   from each place") LINE_TERMINATOR;
+		for (const FRow& Row : Details)
+		{
+			Text += FString::Printf(TEXT("%-26s %6.0f fps %4.0f fps %4.1f ms %4.1f ms %7d      %4.0f MB    "), *Row.Name, Row.Average, Row.Low, Row.Card, Details[0].Card - Row.Card, Row.Freezes, Row.Used) + Views(Row) + LINE_TERMINATOR;
+		}
+		Text += LINE_TERMINATOR;
+	}
 	for (const FRow& Row : Rows) { Text += Row.Name + TEXT(": ") + Row.Setup + LINE_TERMINATOR; }
 	Text += FString(LINE_TERMINATOR) + R.Advice + LINE_TERMINATOR;
 

@@ -156,6 +156,8 @@ void UBWNavGrid::Build(const FVector2D& HalfExtent, float Ceiling, const TArray<
 			if (!bEdge) { Spots[i].Clearance = Pass; }
 		}
 	}
+	FindWays();
+	for (int32 Room = 2; Room <= Widest; ++Room) { FindRoads(Room); }
 	Climbs.Reset();
 	for (const FBWPass& Pass : Passes)
 	{
@@ -193,6 +195,94 @@ int32 UBWNavGrid::Stride(int32 Spot, int32 DX, int32 DY) const
 	if (Next == INDEX_NONE || !Spots[Next].bOpen) { return INDEX_NONE; }
 	if (DX && DY && (Neighbour(Spot, DX, 0) == INDEX_NONE || Neighbour(Spot, 0, DY) == INDEX_NONE)) { return INDEX_NONE; }
 	return Next;
+}
+
+void UBWNavGrid::FindWays()
+{
+	Ways.SetNumUninitialized(Spots.Num() * 8);
+	ParallelFor(Spots.Num(), [this](int32 Spot)
+	{
+		int32* Out = &Ways[Spot * 8];
+		for (int32 DY = -1; DY <= 1; ++DY)
+		{
+			for (int32 DX = -1; DX <= 1; ++DX)
+			{
+				if (DX || DY) { *Out++ = Spots[Spot].bOpen ? Stride(Spot, DX, DY) : INDEX_NONE; }
+			}
+		}
+	});
+}
+
+void UBWNavGrid::FindRoads(int32 Room)
+{
+	// Everything starts as a piece of its own, and pieces that touch are joined. A piece goes by its lowest spot.
+	TArray<int32> Up;
+	Up.SetNumUninitialized(Spots.Num());
+	for (int32 i = 0; i < Up.Num(); ++i) { Up[i] = i; }
+	auto Lowest = [&Up](int32 i)
+	{
+		while (Up[i] != i)
+		{
+			Up[i] = Up[Up[i]];
+			i = Up[i];
+		}
+		return i;
+	};
+	auto Wide = [&](int32 i) { return Spots[i].bOpen && Spots[i].Clearance >= Room; };
+	for (int32 i = 0; i < Up.Num(); ++i)
+	{
+		for (int32 D = 0; D < 8 && Wide(i); ++D)
+		{
+			const int32 Next = Ways[i * 8 + D];
+			if (Next == INDEX_NONE || !Wide(Next) || FMath::Abs(Spots[Next].Height - Spots[i].Height) > RoadStep) { continue; }
+			const int32 A = Lowest(i);
+			const int32 B = Lowest(Next);
+			if (A != B) { Up[FMath::Max(A, B)] = FMath::Min(A, B); }
+		}
+	}
+	Roads[Room].SetNumUninitialized(Spots.Num());
+	for (int32 i = 0; i < Up.Num(); ++i) { Roads[Room][i] = Wide(i) ? Lowest(i) : INDEX_NONE; }
+}
+
+void UBWNavGrid::Tidy() const
+{
+	for (const int32 Spot : Touched)		// tidy up after the last search, rather than wiping the whole map every time
+	{
+		Cost[Spot] = TNumericLimits<float>::Max();
+		Parent[Spot] = INDEX_NONE;
+		Settled[Spot] = false;
+	}
+	Touched.Reset();
+}
+
+bool UBWNavGrid::CanDrive(int32 Start, int32 Goal, int32 Room) const
+{
+	if (Room < 2 || Room > Widest || Roads[Room][Goal] == INDEX_NONE) { return true; }		// can't say, so go and look
+	const int32 Want = Roads[Room][Goal];
+	if (Spots[Start].Clearance >= Room) { return Roads[Room][Start] == Want; }
+	// Parked somewhere tight. Try every way out of it, as far as the first open road.
+	FTravel Travel;
+	Travel.Room = Room;
+	Travel.Step = RoadStep;
+	Tidy();
+	Touched.Add(Start);
+	Settled[Start] = true;
+	for (int32 i = 0; i < Touched.Num(); ++i)
+	{
+		const int32 From = Touched[i];
+		for (int32 D = 0; D < 8; ++D)
+		{
+			const int32 Next = Ways[From * 8 + D];
+			if (Next == INDEX_NONE || Settled[Next] || !Fits(Next, From, Travel)) { continue; }
+			if (Spots[Next].Clearance < Room)
+			{
+				Settled[Next] = true;
+				Touched.Add(Next);
+			}
+			else if (Roads[Room][Next] == Want) { return true; }
+		}
+	}
+	return false;
 }
 
 int32 UBWNavGrid::SpotIn(const FIntPoint& Cell, float Z, float MaxOff) const
@@ -304,13 +394,7 @@ bool UBWNavGrid::Search(int32 Start, int32 Goal, const FTravel& Travel) const
 		int32 Spot;
 		bool operator<(const FNode& Other) const { return Priority < Other.Priority; }
 	};
-	for (const int32 Spot : Touched)		// tidy up after the last search, rather than wiping the whole map every time
-	{
-		Cost[Spot] = TNumericLimits<float>::Max();
-		Parent[Spot] = INDEX_NONE;
-		Settled[Spot] = false;
-	}
-	Touched.Reset();
+	Tidy();
 	TArray<FNode> Heap;
 	const FIntPoint G(Spots[Goal].Column % SizeX, Spots[Goal].Column / SizeX);
 	const float GoalHeight = Spots[Goal].Height;
@@ -343,15 +427,13 @@ bool UBWNavGrid::Search(int32 Start, int32 Goal, const FTravel& Travel) const
 		if (Node.Spot == Goal) { return true; }
 		if (Settled[Node.Spot]) { continue; }	// an older, longer entry
 		Settled[Node.Spot] = true;
-		for (int32 DY = -1; DY <= 1; ++DY)
+		for (int32 D = 0; D < 8; ++D)
 		{
-			for (int32 DX = -1; DX <= 1; ++DX)
-			{
-				const int32 Next = DX || DY ? Stride(Node.Spot, DX, DY) : INDEX_NONE;
-				if (Next == INDEX_NONE || Settled[Next] || (Next != Goal && !Fits(Next, Node.Spot, Travel))) { continue; }
-				static constexpr float WallCost[] = { 1.1f, 0.45f, 0.12f, 0.f };
-				Offer(Node.Spot, Next, ((DX && DY) ? 1.4142f : 1.f) * (1.f + WallCost[FMath::Min<int32>(Spots[Next].Clearance, 3)]));
-			}
+			const int32 Next = Ways[Node.Spot * 8 + D];
+			if (Next == INDEX_NONE || Settled[Next] || (Next != Goal && !Fits(Next, Node.Spot, Travel))) { continue; }
+			static constexpr float WallCost[] = { 1.1f, 0.45f, 0.12f, 0.f };
+			const bool bCorner = D == 0 || D == 2 || D == 5 || D == 7;
+			Offer(Node.Spot, Next, (bCorner ? 1.4142f : 1.f) * (1.f + WallCost[FMath::Min<int32>(Spots[Next].Clearance, 3)]));
 		}
 		if (Travel.bClimb && Climbs.Num())
 		{
@@ -462,9 +544,10 @@ bool UBWNavGrid::FindRoad(const FVector& From, const FVector& To, int32 Room, TA
 		if (Best == INDEX_NONE) { return false; }
 		Goal = Best;
 	}
+	if (!CanDrive(Start, Goal, Room)) { return false; }
 	FTravel Travel;
 	Travel.Room = Room;
-	Travel.Step = 24.f;
+	Travel.Step = RoadStep;
 	if (!Search(Start, Goal, Travel)) { return false; }
 	TArray<int32> Raw;
 	for (int32 C = Goal; C != INDEX_NONE; C = Parent[C]) { Raw.Add(C); }
