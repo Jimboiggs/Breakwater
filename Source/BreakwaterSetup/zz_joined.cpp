@@ -1,5 +1,0 @@
-#include "BWSetupCommandlet.cpp"
-#include "BWSetupImport.cpp"
-#include "BWSetupMap.cpp"
-#include "BWSetupMaterials.cpp"
-#include "BreakwaterSetup.cpp"

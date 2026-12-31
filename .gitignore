@@ -24,3 +24,6 @@ Content/Environment/
 Content/Vehicles/
 Content/Maps/
 SourceArt/Scans/
+
+# Left behind if one of the code checks is cut off. Building it would compile everything twice.
+zz_joined.cpp
