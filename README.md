@@ -83,7 +83,9 @@ These are renders too. Every place, company and car here is invented. [What is o
 
 ## Getting it
 
-**There is no download yet.** When there is one, it will be under [Releases](../../releases), with short [terms for players](Docs/TERMS.txt). Until then you can [build it yourself](Docs/BUILDING.md): install Unreal Engine 5.9 and Visual Studio, both free, then run three scripts.
+**[Download it from Releases](../../releases).** Get the zip named Breakwater, about 850 MB, rather than the source code. Extract it and run `Breakwater.exe`. It's an early version, and by playing you agree to the short [terms for players](Docs/TERMS.txt).
+
+You can also [build it yourself](Docs/BUILDING.md): install Unreal Engine 5.9 and Visual Studio, both free, then run three scripts.
 
 You need Windows and a graphics card that supports DirectX 12 with Shader Model 6.6. It doesn't have to be an RTX card, because ray tracing is optional. NVIDIA GTX 10 series, AMD RX 5000 series and Intel Arc, or anything newer, should work, though only an RTX 3050 has been tried. [More about which cards](Docs/PLAYING.md#will-it-run-on-my-pc).
 

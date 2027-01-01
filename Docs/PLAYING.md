@@ -73,7 +73,7 @@ One of you hosts on their own PC and the others join it, up to eight people alto
 
 - **In the same house:** use the address marked "same network".
 - **Anywhere else:** everybody installs [Tailscale](https://tailscale.com), which is free for this, and the host shares their PC with the others in it. Then use the address marked Tailscale. (Forwarding UDP port 7777 on the host's router works too, but that opens it to everyone.)
-- **Everybody needs the same version of the game.** The easy way is for one person to run `Optional_MakeExe.bat`, zip up `Packaged\Windows` and send it round. The others don't need Unreal.
+- **Everybody needs the same version of the game.** The easy way is for everybody to use the same download from [Releases](../../../releases). If one of you built it instead, they can send round the zip that `Optional_MakeExe.bat` makes. The others don't need Unreal.
 - **To try it alone,** run `3_Play.bat` twice. Host in one, and in the other join `127.0.0.1`.
 
 Everything works with friends except the story, with all the equipment, killstreaks and vehicles. In the modes with two sides, **Friends** puts you all on one side or shares you out. In survival you are always together. On the range you can't hurt each other. When a match ends the host picks what is next and everybody goes along. If the host leaves, the match ends for everyone.
