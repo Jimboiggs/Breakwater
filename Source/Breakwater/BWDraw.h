@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "BWSettings.h"
 #include "Brushes/SlateDynamicImageBrush.h"
 #include "Fonts/CompositeFont.h"
 #include "Fonts/FontMeasure.h"
@@ -155,6 +156,26 @@ namespace BWColour
 	inline const FLinearColor Dim(0.55f, 0.57f, 0.57f, 1.f);
 	inline const FLinearColor Panel(0.008f, 0.010f, 0.012f, 0.62f);
 	inline const FLinearColor Accent(0.95f, 0.46f, 0.07f, 1.f);		// safety orange, like the lashing gear
-	inline const FLinearColor Friendly(0.42f, 0.80f, 0.95f, 1.f);
 	inline const FLinearColor Danger(0.90f, 0.10f, 0.06f, 1.f);
+
+	/** Us and them. Which pair is up to whoever is playing, because not everybody can tell the same two apart. */
+	struct FPair
+	{
+		const TCHAR* Name;
+		FLinearColor Ours;
+		FLinearColor Theirs;
+	};
+	inline const FPair Pairs[] = {
+		{ TEXT("BLUE AND RED"), FLinearColor(0.42f, 0.80f, 0.95f), FLinearColor(1.f, 0.20f, 0.13f) },
+		{ TEXT("BLUE AND ORANGE"), FLinearColor(0.16f, 0.52f, 1.f), FLinearColor(1.f, 0.50f, 0.02f) },		// red-green colour blindness of either kind
+		{ TEXT("TEAL AND PINK"), FLinearColor(0.05f, 0.85f, 0.66f), FLinearColor(1.f, 0.16f, 0.42f) },		// blue-yellow colour blindness
+		{ TEXT("WHITE AND YELLOW"), FLinearColor(0.95f, 0.95f, 0.95f), FLinearColor(1.f, 0.74f, 0.f) },
+	};
+	inline const FPair& Pair()
+	{
+		const UBWSettings* Settings = UBWSettings::Get();
+		return Pairs[Settings ? FMath::Clamp(Settings->TeamColours, 0, (int32)UE_ARRAY_COUNT(Pairs) - 1) : 0];
+	}
+	inline const FLinearColor& Ours() { return Pair().Ours; }
+	inline const FLinearColor& Theirs() { return Pair().Theirs; }
 }

@@ -6,7 +6,7 @@
 <img src="Docs/Images/badges.svg" alt="Unreal Engine 5.9, C++20, Windows with DirectX 12">
 </p>
 
-A first person shooter against bots for Windows, with fifteen maps, four versus modes, an eight-mission story and ray-traced lighting. It plays with a mouse and keyboard or a controller.
+A first person shooter for Windows, against bots or with friends, with fifteen maps, seven versus modes, survival, an eight-mission story and ray-traced lighting. It plays with a mouse and keyboard or a controller.
 
 **[Playing](Docs/PLAYING.md)** &nbsp;·&nbsp; **[Building it](Docs/BUILDING.md)** &nbsp;·&nbsp; **[How it was made](Docs/HOW_IT_WAS_MADE.md)** &nbsp;·&nbsp; **[Credits](CREDITS.md)**
 
@@ -36,15 +36,18 @@ These are renders of the game's own maps and models, posed in Blender. **They ar
 
 ## What's in it
 
-- **Modes:** free for all, team deathmatch, domination and gun game, all against bots, plus a firing range.
+- **Modes:** free for all, team deathmatch, domination, hardpoint, search and destroy, infected and gun game, plus survival against waves of bots and a firing range.
+- **With friends:** one of you hosts and up to seven others join, for everything but the story. Bots fill the rest. Most of this is new and hasn't had much play yet. [How to set it up](Docs/PLAYING.md#playing-with-friends).
 - **Story:** *Lantern*, eight missions about a crate that somebody closed a harbour to find.
-- **Guns:** eight, from a pistol to a bolt-action sniper. You carry two.
-- **Equipment:** frag, Semtex, Molotov and mine, then flash, stun, smoke and stim.
+- **Guns:** ten, from a revolver to a rocket launcher. You carry two.
+- **Equipment:** frag, Semtex, Molotov, mine and throwing knife, then flash, stun, smoke and stim.
 - **Killstreaks:** a UAV, an airstrike and hunter drones. The bots earn them too.
-- **Getting about:** sprint, slide, and climb walls and through windows, or take a quad bike, baggage tug, 4x4 or truck.
+- **Getting about:** sprint, slide, and climb walls and through windows, or take a quad bike, baggage tug, 4x4 or truck, with room for passengers who can shoot.
+- **Night and rain** on any map.
 - **Things that explode:** anything with fuel in it, including every parked car.
 - **Bots** that hear you, lose sight of you in smoke, use stairs and windows, throw grenades and drive.
-- **Settings** for everything from built-in graphics to ray tracing on a 12 GB card, and for screens from 5:4 to 32:9.
+- **After you die:** a kill cam, then a team mate's shoulder to watch over.
+- **Settings** for everything from older cards with no ray tracing up to ray tracing on a 12 GB one, and for screens from 5:4 to 32:9. Team colours for colour blindness, and a built-in frame rate test.
 
 ## Maps
 
@@ -80,9 +83,9 @@ These are renders too. Every place, company and car here is invented. [What is o
 
 ## Getting it
 
-**There is no download yet.** When there is one, it will be under [Releases](../../releases). Until then you can [build it yourself](Docs/BUILDING.md): install Unreal Engine 5.9 and Visual Studio, both free, then run three scripts.
+**There is no download yet.** When there is one, it will be under [Releases](../../releases), with short [terms for players](Docs/TERMS.txt). Until then you can [build it yourself](Docs/BUILDING.md): install Unreal Engine 5.9 and Visual Studio, both free, then run three scripts.
 
-You need Windows and a graphics card that supports DirectX 12 with Shader Model 6. Ray tracing is optional.
+You need Windows and a graphics card that supports DirectX 12 with Shader Model 6.6. It doesn't have to be an RTX card, because ray tracing is optional. NVIDIA GTX 10 series, AMD RX 5000 series and Intel Arc, or anything newer, should work, though only an RTX 3050 has been tried. [More about which cards](Docs/PLAYING.md#will-it-run-on-my-pc).
 
 ## Controls
 
@@ -95,13 +98,25 @@ You need Windows and a graphics card that supports DirectX 12 with Shader Model 
 | Sprint, crouch or slide | Left Shift, C | Click left stick, B |
 | Jump or climb | Space | A |
 | Melee | Click the wheel | Click right stick |
+| Point something out | T | D-pad up |
 | Get on a vehicle | F | D-pad up |
+| Pick up a team mate, plant, defuse | F (hold) | D-pad up (hold) |
 
 [All of them](Docs/PLAYING.md#controls)
 
 ## What state it's in
 
-It has been built and played on one PC, a laptop with an RTX 3050. It is unfinished, and most of it has had more automated checking than play. Nobody has measured frame rates yet.
+It has been built and played on one PC, a laptop with an RTX 3050. It is unfinished, and most of it has had more automated checking than play.
+
+On that laptop, at 1920 x 1080 with nine bots, or 17 on Privolye, it averages this many frames a second. The number in brackets is the average for the slowest 1% of frames.
+
+| Quality | Terminal 4 | Terminal 4 in the rain | Sable Point | Privolye |
+|---|---|---|---|---|
+| Low, no ray tracing | 280 (198) | 274 (198) | 241 (162) | 177 (37) |
+| Medium, ray traced | 127 (100) | 122 (92) | 114 (86) | 98 (25) |
+| High, ray traced | 94 (76) | 89 (63) | 83 (61) | 77 (47) |
+
+Those are with the finished game, not from inside Unreal. Privolye is the biggest map. It still has short pauses of about 0.04 seconds, which is why its number in brackets is low. The other maps haven't been measured.
 
 ## Credits and licences
 

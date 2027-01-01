@@ -8,6 +8,7 @@ Packaged/
 *.sln
 *.slnx
 *Log.txt
+*Log-backup-*.txt
 *.log
 SetupReport.txt
 Tools/EnginePath.txt
@@ -23,3 +24,6 @@ Content/Environment/
 Content/Vehicles/
 Content/Maps/
 SourceArt/Scans/
+
+# Left behind if one of the code checks is cut off. Building it would compile everything twice.
+zz_joined.cpp

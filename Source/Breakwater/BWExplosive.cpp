@@ -1,4 +1,5 @@
 #include "BWExplosive.h"
+#include "Breakwater.h"
 #include "BWAssets.h"
 #include "BWCharacter.h"
 #include "BWEffects.h"
@@ -13,26 +14,67 @@
 #include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInterface.h"
+#include "Net/UnrealNetwork.h"
 #include "Sound/SoundWave.h"
 
 static constexpr float DeadlyRadius = 360.f;		// a grenade kills inside this
 static constexpr float BlastReach = 820.f;			// and hurts out to here
 static constexpr float BurnTime = 5.5f;
 
+void BWBlast::Show(UWorld* World, EBWBang What, const FVector& At, float Scale)
+{
+	if (!World) { return; }
+	ABWEffects* Effects = ABWEffects::Get(World);
+	const UBWAssets* Assets = UBWAssets::Get(World);
+	ABWPlayerController* Player = Cast<ABWPlayerController>(World->GetFirstPlayerController());
+	switch (What)
+	{
+	case EBWBang::Blast:
+	{
+		if (Effects) { Effects->Explosion(At, Scale); }
+		const float Heard = Player && Player->PlayerCameraManager ? FVector::Dist(Player->PlayerCameraManager->GetCameraLocation(), At) : 0.f;
+		if (Assets) { Assets->PlayAt(World, Heard > 3200.f && Assets->ExplosionFar ? Assets->ExplosionFar.Get() : Assets->RandomOf(Assets->Explosions), At, 1.f, Scale > 1.2f ? 0.86f : 1.f, true); }
+		if (Player) { Player->OnBlast(At, Scale); }
+		break;
+	}
+	case EBWBang::Flash:
+		if (Effects) { Effects->WhiteFlash(At); }
+		if (Assets) { Assets->PlayAt(World, Assets->FlashBang, At, 1.f, 1.f, true); }
+		break;
+	case EBWBang::Stun:
+		if (Effects) { Effects->Thump(At); }
+		if (Assets) { Assets->PlayAt(World, Assets->StunBang, At, 1.f, 1.f, true); }
+		if (Player) { Player->OnBlast(At, 0.5f); }
+		break;
+	case EBWBang::Pop:
+		if (Effects) { Effects->Thump(At); }
+		if (Assets) { Assets->PlayAt(World, Assets->RandomOf(Assets->ImpactMetal), At, 1.f, 0.7f, true); }
+		break;
+	case EBWBang::Splash:
+		if (Assets) { Assets->PlayAt(World, Assets->RandomOf(Assets->Splashes), At, 1.f, 1.f, true); }
+		break;
+	}
+}
+
+void BWBlast::Tell(UWorld* World, EBWBang What, const FVector& At, float Scale, ABWCharacter* Who)
+{
+	if (ABWGameState* Match = ABWGameState::Get(World)) { Match->Bang(What, At, Scale, Who); }
+	else { Show(World, What, At, Scale); }
+}
+
 void BWBlast::Detonate(UWorld* World, const FVector& At, ABWCharacter* Who, EBWCause Cause, float Scale, const AActor* Source)
 {
+	BW_TIME(Detonate);
 	ABWGameMode* Mode = World ? World->GetAuthGameMode<ABWGameMode>() : nullptr;
 	if (!Mode) { return; }
 	const float Deadly = DeadlyRadius * Scale;
 	const float Reach = BlastReach * Scale;
 	const FVector Centre = At + FVector(0.f, 0.f, 25.f);
 
-	if (ABWEffects* Effects = ABWEffects::Get(World)) { Effects->Explosion(At, Scale); }
-	const APlayerController* Listener = World->GetFirstPlayerController();
-	const float Heard = Listener && Listener->PlayerCameraManager ? FVector::Dist(Listener->PlayerCameraManager->GetCameraLocation(), At) : 0.f;
-	if (const UBWAssets* Assets = UBWAssets::Get(World)) { Assets->PlayAt(World, Heard > 3200.f && Assets->ExplosionFar ? Assets->ExplosionFar.Get() : Assets->RandomOf(Assets->Explosions), At, 1.f, Scale > 1.2f ? 0.86f : 1.f, true); }
+	// Every PC works out for itself when a vehicle goes up, see ABWExplosive::BlowUp.
+	if (Cause == EBWCause::Vehicle) { Show(World, EBWBang::Blast, At, Scale); }
+	else { Tell(World, EBWBang::Blast, At, Scale, Who); }
 	Mode->ReportNoise(Who, At, 7000.f);
-	if (ABWPlayerController* Player = Cast<ABWPlayerController>(World->GetFirstPlayerController())) { Player->OnBlast(At, Scale); }
 
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(BWBlast), false, Source);
 	const FCollisionObjectQueryParams Solid(ECC_TO_BITFIELD(ECC_WorldStatic) | ECC_TO_BITFIELD(ECC_WorldDynamic));
@@ -106,8 +148,7 @@ static void TellThrower(ABWCharacter* Who, const ABWCharacter* Victim)
 
 void BWBlast::Blind(UWorld* World, const FVector& At, ABWCharacter* Who, const AActor* Source)
 {
-	if (ABWEffects* Effects = ABWEffects::Get(World)) { Effects->WhiteFlash(At); }
-	if (const UBWAssets* Assets = UBWAssets::Get(World)) { Assets->PlayAt(World, Assets->FlashBang, At, 1.f, 1.f, true); }
+	Tell(World, EBWBang::Flash, At, 1.f, Who);
 	if (ABWGameMode* Mode = World ? World->GetAuthGameMode<ABWGameMode>() : nullptr) { Mode->ReportNoise(Who, At, 4000.f); }
 	ForEachTouched(World, At, Who, Source, 1900.f, [&](ABWCharacter* Victim, float Distance)
 	{
@@ -123,10 +164,8 @@ void BWBlast::Blind(UWorld* World, const FVector& At, ABWCharacter* Who, const A
 
 void BWBlast::Stun(UWorld* World, const FVector& At, ABWCharacter* Who, const AActor* Source)
 {
-	if (ABWEffects* Effects = ABWEffects::Get(World)) { Effects->Thump(At); }
-	if (const UBWAssets* Assets = UBWAssets::Get(World)) { Assets->PlayAt(World, Assets->StunBang, At, 1.f, 1.f, true); }
+	Tell(World, EBWBang::Stun, At, 1.f, Who);
 	if (ABWGameMode* Mode = World ? World->GetAuthGameMode<ABWGameMode>() : nullptr) { Mode->ReportNoise(Who, At, 4000.f); }
-	if (ABWPlayerController* Player = World ? Cast<ABWPlayerController>(World->GetFirstPlayerController()) : nullptr) { Player->OnBlast(At, 0.5f); }
 	ForEachTouched(World, At, Who, Source, 850.f, [&](ABWCharacter* Victim, float Distance)
 	{
 		Victim->Stun(FMath::GetMappedRangeValueClamped(FVector2D(250.f, 850.f), FVector2D(4.4f, 2.f), Distance), Who);
@@ -153,18 +192,52 @@ void ABWExplosive::Damage(float Amount, ABWCharacter* Who)
 	}
 	else if (!bBurning && Hurt >= Toughness * 0.62f)
 	{
-		bBurning = true;
 		ExplodeAt = Now + BurnTime;
-		const UBWAssets* Assets = UBWAssets::Get(this);
-		if (Assets && Assets->FireLoop) { Crackle = UGameplayStatics::SpawnSoundAttached(Assets->FireLoop, GetRootComponent(), NAME_None, Heart, EAttachLocation::KeepRelativeOffset, true, 0.9f, 1.f, 0.f, Assets->GetVehicleFalloff()); }
+		CatchFire();
+		SetFate(OnFire);
 	}
+}
+
+void ABWExplosive::CatchFire()
+{
+	bBurning = true;
+	const UBWAssets* Assets = UBWAssets::Get(this);
+	if (Assets && Assets->FireLoop && !Crackle) { Crackle = UGameplayStatics::SpawnSoundAttached(Assets->FireLoop, GetRootComponent(), NAME_None, Heart, EAttachLocation::KeepRelativeOffset, true, 0.9f, 1.f, 0.f, Assets->GetVehicleFalloff()); }
+}
+
+// ---------------------------------------------------------------- between friends' PCs
+
+void ABWExplosive::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(ABWExplosive, Fate);
+	DOREPLIFETIME(ABWExplosive, BlownAt);
+}
+
+void ABWExplosive::SetFate(uint8 InFate)
+{
+	if (!HasAuthority() || Fate == InFate) { return; }
+	Fate = InFate;
+	if (Fate == Wreck) { BlownAt = GetWorld()->GetTimeSeconds(); }
+	if (GetNetMode() != NM_Standalone)
+	{
+		FlushNetDormancy();		// parked things say nothing until something happens to them
+		ForceNetUpdate();
+	}
+}
+
+void ABWExplosive::OnRep_Fate()
+{
+	if (Fate == Whole) { Restore(); }
+	else if (Fate == OnFire) { CatchFire(); }
+	else if (!bWrecked) { BlowUp(); }
 }
 
 void ABWExplosive::TickFire(float DeltaSeconds)
 {
 	if (!bBurning && !bWrecked) { return; }
 	const float Now = GetWorld()->GetTimeSeconds();
-	if (bBurning && !bWrecked && Now >= ExplodeAt)
+	if (bBurning && !bWrecked && Now >= ExplodeAt && HasAuthority())
 	{
 		BlowUp();
 		return;
@@ -190,7 +263,7 @@ void ABWExplosive::TickFire(float DeltaSeconds)
 		Crackle->FadeOut(1.5f, 0.f);
 		Crackle = nullptr;
 	}
-	if (bWrecked && Since > ReplaceAfter && !AnyoneNear(2600.f)) { Restore(); }
+	if (HasAuthority() && bWrecked && Since > ReplaceAfter && !AnyoneNear(2600.f)) { Restore(); }
 }
 
 bool ABWExplosive::AnyoneNear(float Distance) const
@@ -211,7 +284,20 @@ void ABWExplosive::BlowUp()
 	WreckedAt = GetWorld()->GetTimeSeconds();
 	SetBurnt(true);
 	OnBlown();
-	BWBlast::Detonate(GetWorld(), GetActorTransform().TransformPosition(Heart * FVector(1.f, 1.f, 0.5f)), Culprit.Get(), EBWCause::Vehicle, BlastScale, this);
+	const FVector At = GetActorTransform().TransformPosition(Heart * FVector(1.f, 1.f, 0.5f));
+	if (HasAuthority())
+	{
+		SetFate(Wreck);
+		BWBlast::Detonate(GetWorld(), At, Culprit.Get(), EBWCause::Vehicle, BlastScale, this);
+	}
+	else
+	{
+		// Somebody who has just joined sees the wrecks, not all the explosions over again.
+		const ABWGameState* Match = ABWGameState::Get(this);
+		const float Ago = Match ? (float)Match->GetServerWorldTimeSeconds() - BlownAt : 100.f;
+		if (Ago < 3.f) { BWBlast::Show(GetWorld(), EBWBang::Blast, At, BlastScale); }
+		else { WreckedAt -= 30.f; }		// long enough for the flames to have died down
+	}
 	if (!Crackle)
 	{
 		const UBWAssets* Assets = UBWAssets::Get(this);
@@ -253,6 +339,7 @@ void ABWExplosive::Restore()
 	bBurning = false;
 	Hurt = 0.f;
 	Culprit = nullptr;
+	SetFate(Whole);
 	if (Crackle)
 	{
 		Crackle->Stop();
@@ -267,6 +354,9 @@ ABWParkedVehicle::ABWParkedVehicle()
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.TickInterval = 0.05f;
 	Tags.Add(TEXT("Metal"));
+	bReplicates = true;
+	bAlwaysRelevant = true;
+	NetDormancy = DORM_Initial;
 	Body = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Body"));
 	RootComponent = Body;
 	Body->SetMobility(EComponentMobility::Static);

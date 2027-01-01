@@ -405,7 +405,8 @@ void FBWSetup::BuildMap(const FJson& Level)
 		F->SetDirectionalInscatteringStartDistance(1500.f);
 		F->SetStartDistance(Air->GetNumberField(TEXT("start")));
 		F->SetFogMaxOpacity(Air->GetNumberField(TEXT("opacity")));
-		F->SetVolumetricFog(true);				// only on the top effects setting
+		// Mist that light shines through, on the top effects setting. Not where the haze only starts far away: indoors, every lamp would glow through the walls.
+		F->SetVolumetricFog(Air->GetNumberField(TEXT("start")) < 2500.0);
 		F->VolumetricFogScatteringDistribution = 0.55f;
 		F->VolumetricFogDistance = 5000.f;
 		F->SetFogCutoffDistance(Level->HasField(TEXT("dome")) ? Number(TEXT("dome")) * 90.f : 70000.f);		// leaves the sky photograph alone
@@ -428,6 +429,12 @@ void FBWSetup::BuildMap(const FJson& Level)
 		L->SetInnerConeAngle(Extra(6, 68.f) * 0.45f);
 		L->SetCastShadows(Extra(7, 0.f) > 0.5f);
 		L->SetSourceRadius(6.f);
+		if (Level->HasField(TEXT("lampmaps")))
+		{
+			// Dozens of shadowed lamps in view at once is too many to trace. These use shadow maps, which are kept from frame to frame because neither lamps nor walls move.
+			L->CastRaytracedShadow = ECastRayTracedShadow::Disabled;
+			L->ShadowResolutionScale = 0.5f;
+		}
 		if (L3.Num() > 5)
 		{
 			// Small lights in small rooms: no need to work on them from across the map.

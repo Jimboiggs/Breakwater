@@ -23,6 +23,7 @@ public:
 	bool IsBurning() const { return bBurning; }
 	/** Good as new. */
 	virtual void Restore();
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 	UPROPERTY(EditAnywhere, Category = "Breakwater") float Toughness = 420.f;
 	UPROPERTY(EditAnywhere, Category = "Breakwater") float BlastScale = 1.35f;
@@ -36,9 +37,21 @@ protected:
 	virtual void OnBlown() {}
 	/** Everything that turns black. */
 	virtual void GetPanels(TArray<UStaticMeshComponent*>& Out) const {}
+	/** For something that was already a wreck when this PC got here, once it has its parts on. */
+	void Blacken() { if (bWrecked) { SetBurnt(true); } }
 
 private:
 	void BlowUp();
+	void CatchFire();
+	/** Between PCs the host decides what burns, and everybody else hears about it through this. */
+	void SetFate(uint8 InFate);
+	UFUNCTION() void OnRep_Fate();
+
+	static constexpr uint8 Whole = 0;
+	static constexpr uint8 OnFire = 1;
+	static constexpr uint8 Wreck = 2;
+	UPROPERTY(ReplicatedUsing = OnRep_Fate) uint8 Fate = Whole;
+	UPROPERTY(Replicated) float BlownAt = -100.f;		// by the host's clock
 	void SetBurnt(bool bBurnt);
 	bool AnyoneNear(float Distance) const;
 
@@ -74,6 +87,10 @@ private:
 
 namespace BWBlast
 {
+	/** Only what it looks and sounds like, on this PC. */
+	BREAKWATER_API void Show(UWorld* World, EBWBang What, const FVector& At, float Scale);
+	/** The same on everybody's. */
+	BREAKWATER_API void Tell(UWorld* World, EBWBang What, const FVector& At, float Scale, ABWCharacter* Who);
 	/** Hurts everyone and everything in reach that isn't behind cover. Scale 1 is a hand grenade. */
 	BREAKWATER_API void Detonate(UWorld* World, const FVector& At, ABWCharacter* Who, EBWCause Cause, float Scale, const AActor* Source);
 	/** White light. Worst for people who are close and looking at it. */

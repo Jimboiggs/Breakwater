@@ -35,6 +35,7 @@ public:
 	void AddKill(FName Map, EBWWeapon Weapon, EBWCause Cause, bool bHeadshot, int32 Streak);
 	void AddDeath(FName Map);
 	void AddMatch(FName Map, int32 Result);
+	void AddWave(int32 Wave) { bChanged |= Wave > BestWave; BestWave = FMath::Max(BestWave, Wave); }
 	void AddCapture() { ++Captures; bChanged = true; }
 	void AddTime(float Seconds) { SecondsPlayed += Seconds; bChanged = true; }
 
@@ -48,6 +49,7 @@ public:
 	UPROPERTY() int32 Matches = 0;
 	UPROPERTY() int32 Wins = 0;
 	UPROPERTY() int32 Captures = 0;
+	UPROPERTY() int32 BestWave = 0;				// survival
 	UPROPERTY() int32 MeleeKills = 0;
 	UPROPERTY() int32 VehicleKills = 0;
 	UPROPERTY() int32 ExplosiveKills = 0;		// anything that goes bang, or burns

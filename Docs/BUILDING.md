@@ -2,7 +2,7 @@
 
 [Back to the front page](../README.md)
 
-You need Windows, tens of gigabytes free for Unreal and Visual Studio, and a graphics card that supports DirectX 12 with Shader Model 6. You only do this once, and most of it is waiting for downloads.
+You need Windows, tens of gigabytes free for Unreal and Visual Studio, and a graphics card that supports DirectX 12 with Shader Model 6.6 ([which ones](PLAYING.md#will-it-run-on-my-pc)). You only do this once, and most of it is waiting for downloads.
 
 ### 1. Unreal Engine 5.9
 - Install the Epic Games Launcher from <https://www.unrealengine.com/download>. If you already have it, let it update first: versions before 0.132.0 install 5.9 incompletely.
@@ -29,7 +29,9 @@ Run `git pull` in the Breakwater folder, then `1_BuildGame.bat`, `2_BuildContent
 
 ## Making a standalone .exe
 
-Run `Optional_MakeExe.bat`. The finished game goes in `Packaged\Windows`, and whoever you give that folder to doesn't need Unreal. If it stops, the reason is in `PackageLog.txt`.
+Run `Optional_MakeExe.bat`. The finished game goes in `Packaged\Windows`, and whoever you give that folder to doesn't need Unreal. It also makes `Packaged\Breakwater-0.1.0.zip`, which has the game, the credits and the [terms for players](TERMS.txt) in it, ready to give to people.
+
+The number comes from `ProjectVersion` in `Config\DefaultGame.ini`. Change it for each release. Everybody in an online match needs the same one. If it stops, the reason is in `PackageLog.txt`.
 
 ## Changing things
 

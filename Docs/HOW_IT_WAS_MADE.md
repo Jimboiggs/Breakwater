@@ -34,9 +34,11 @@ Claude can't run Unreal, so everything was checked outside it first, then built 
 - Climbing was tried at every wall of every map with the game's own code. Nowhere you can climb to leaves you stuck.
 - Every parked vehicle was checked for room around it and a way out.
 - Every place in the story was checked too: you can get there, and there is room for everyone who turns up.
+- Playing between PCs: the code that smooths out other players' movement, and vehicles changing drivers, was tested on its own with made-up connections, from the same room to bad Wi-Fi. Basic matches with guns have been played that way. Everything added since has only been compiled: equipment, killstreaks, vehicles and the other modes between PCs.
+- Night and rain, survival, hardpoint, search and destroy, infected, passengers, pings, the kill cam, the revolver, the rocket launcher and the throwing knife have not been played by anybody yet, alone or together.
 - Building the content ends with about 600 checks inside Unreal, saved as `SetupReport.txt`.
 
-Nobody has measured frame rates or compared the quality levels yet. Privolye will be the heaviest map.
+Frame rates have been measured on one laptop with an RTX 3050, on Terminal 4 and Sable Point, using the test under Options > Graphics. The graphics card was what held it back every time. The numbers are on [the front page](../README.md#what-state-its-in). Privolye was then found to be far slower than the rest, with freezes. The detailed test showed why: bounced light was being worked out for over a thousand background trees, which took more than half of each frame. They are now left out of it, which took Medium from 42 frames a second to 98 and ended the freezes. The game itself also paused when bots looked for driving routes that didn't exist, and when it picked where to respawn somebody. Both are now much quicker, but pauses of about 0.04 seconds remain. Their cause isn't known yet. Run from `3_Play.bat`, the test now also saves `Saved\SlowFrames.csv`, which says what each frame was spent on. The other maps haven't been measured.
 
 ## The pictures
 

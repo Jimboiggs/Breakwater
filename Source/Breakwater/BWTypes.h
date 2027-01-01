@@ -14,6 +14,9 @@ enum class EBWWeapon : uint8
 	Shotgun,
 	Sniper,
 	Pistol,
+	Revolver,
+	Launcher,
+	Blade,			// a knife. Only the infected and some of a survival wave carry one
 	Count UMETA(Hidden)
 };
 
@@ -45,7 +48,32 @@ enum class EBWMode : uint8
 	Domination,
 	GunGame,
 	Range,			// nobody to fight, just targets
+	Hardpoint,		// one place to hold, and it keeps moving
+	Infected,		// whoever they kill joins them
+	Search,			// one life a round, and a bomb
+	Survival,		// your side against wave after wave
 	Count UMETA(Hidden)
+};
+
+/** What the weather and the hour do to a map. */
+UENUM(BlueprintType)
+enum class EBWSky : uint8
+{
+	Usual,			// as the map was made
+	Night,
+	Rain,
+	Storm,			// both
+	Count UMETA(Hidden)
+};
+
+/** Things done by standing still and holding a button. */
+UENUM()
+enum class EBWUse : uint8
+{
+	None,
+	Revive,
+	Plant,
+	Defuse
 };
 
 /** What did the damage. */
@@ -62,7 +90,11 @@ enum class EBWCause : uint8
 	Fall,			// off the edge of the map
 	Melee,
 	Airstrike,
-	Drone
+	Drone,
+	Rocket,
+	Knife,			// thrown
+	Bomb,			// the one people plant
+	Turned			// joined the infected without anybody's help
 };
 
 /** What a run of kills without dying earns you. */
@@ -73,6 +105,27 @@ enum class EBWReward : uint8
 	Airstrike,		// a line of bombs, wherever you point on the map
 	Drones,			// three that go looking for people
 	Count UMETA(Hidden)
+};
+
+/** Something everybody hears or sees at once, wherever it was decided. */
+UENUM()
+enum class EBWBang : uint8
+{
+	Blast,
+	Flash,
+	Stun,
+	Pop,			// a drone shot out of the air
+	Splash
+};
+
+/** The sound that goes with a line of news. */
+UENUM()
+enum class EBWCue : uint8
+{
+	None,
+	Radio,
+	Taken,
+	Lost
 };
 
 /** Things you carry besides guns. */
@@ -87,6 +140,7 @@ enum class EBWGear : uint8
 	Stun,
 	Stim,
 	Smoke,
+	Knife,
 	Count UMETA(Hidden)
 };
 
@@ -105,6 +159,7 @@ enum class EBWGearStyle : uint8
 	Sticky,		// holds on to whatever it hits
 	Shatter,	// breaks on the first thing it hits
 	Planted,	// lies in wait
+	Blade,		// flies straight and stays in what it hits
 	Self		// for you, not for them
 };
 
@@ -113,7 +168,8 @@ enum class EBWAction : uint8
 {
 	None,
 	Slide,		// kicks back with each shot and stays back when empty
-	Bolt		// worked by hand after each shot
+	Bolt,		// worked by hand after each shot
+	Drum		// turns by one chamber with each shot
 };
 
 /** Vehicles you can drive. */
@@ -128,6 +184,7 @@ enum class EBWRide : uint8
 };
 
 /** How a line of news should look: good for you, bad for you, or neither. */
+UENUM()
 enum class EBWTone : uint8
 {
 	Plain,
@@ -141,6 +198,12 @@ namespace BWTeam
 	static constexpr int32 None = -1;
 	static constexpr int32 Home = 0;
 	static constexpr int32 Away = 1;
+}
+
+/** How many of the guns can be picked. The rest are handed out. */
+namespace BWGuns
+{
+	static constexpr int32 Choice = (int32)EBWWeapon::Blade;
 }
 
 struct BREAKWATER_API FBWModeInfo
@@ -177,6 +240,8 @@ struct BREAKWATER_API FBWWeaponSpec
 	bool bAutomatic = true;
 	bool bSuppressed = false;
 	bool bScoped = false;
+	bool bBlade = false;			// no rounds: the trigger swings it
+	float RocketSpeed = 0.f;		// cm a second, if what comes out flies and blows up
 
 	float RoundsPerMinute = 800.f;
 	int32 MagazineSize = 30;
@@ -271,7 +336,8 @@ struct BREAKWATER_API FBWData
 	static const TArray<EBWWeapon>& Ladder();
 	static const TArray<FBWMapInfo>& Maps();
 	static const FBWMapInfo& Map(int32 Index);
-	static const TCHAR* TeamName(int32 Team);
+	static const TCHAR* TeamName(int32 Team, EBWMode Playing = EBWMode::TeamDeathmatch);
+	static const TCHAR* SkyName(EBWSky Sky);
 };
 
 /** Match options picked in the menu. */
@@ -290,4 +356,17 @@ struct BREAKWATER_API FBWMatchOptions
 	UPROPERTY() int32 Mission = 0;				// story only
 	UPROPERTY() bool bRewards = true;			// killstreak rewards
 	UPROPERTY() bool bRoof = false;				// indoors, so no airstrikes
+	UPROPERTY() bool bSplit = false;			// friends on both sides, instead of all on one
+	UPROPERTY() EBWSky Sky = EBWSky::Usual;
+	UPROPERTY() bool bTest = false;				// the frame rate test: bots only, with nobody at the controls
+
+	/** Two sides, in other words: true in the story as well. */
+	bool IsTeamGame() const { return Mode != EBWMode::FreeForAll && Mode != EBWMode::GunGame && Mode != EBWMode::Range; }
+	/** Everybody holds what the mode gives them. */
+	bool HasFixedGun(int32 Team) const { return Mode == EBWMode::GunGame || (Mode == EBWMode::Infected && Team == BWTeam::Away); }
+	/** Killstreak rewards make no sense in all of them. */
+	bool HasRewards() const { return bRewards && Mode != EBWMode::Story && Mode != EBWMode::GunGame && Mode != EBWMode::Range && Mode != EBWMode::Infected && Mode != EBWMode::Search; }
+	bool HasRides() const { return Mode != EBWMode::Infected; }
+	bool IsWet() const { return Sky == EBWSky::Rain || Sky == EBWSky::Storm; }
+	bool IsDark() const { return Sky == EBWSky::Night || Sky == EBWSky::Storm; }
 };

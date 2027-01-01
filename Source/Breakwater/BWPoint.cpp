@@ -5,6 +5,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
 #include "Materials/MaterialInterface.h"
+#include "Net/UnrealNetwork.h"
 
 ABWPoint::ABWPoint()
 {
@@ -19,6 +20,33 @@ ABWPoint::ABWPoint()
 		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Part->SetCanEverAffectNavigation(false);
 	}
+	bReplicates = true;
+	bAlwaysRelevant = true;
+	SetNetUpdateFrequency(10.f);
+}
+
+void ABWPoint::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(ABWPoint, Letter);
+	DOREPLIFETIME(ABWPoint, Kind);
+	DOREPLIFETIME(ABWPoint, Until);
+	DOREPLIFETIME(ABWPoint, Holder);
+	DOREPLIFETIME(ABWPoint, Taker);
+	DOREPLIFETIME(ABWPoint, Grip);
+	DOREPLIFETIME(ABWPoint, There);
+	DOREPLIFETIME(ABWPoint, bContested);
+}
+
+void ABWPoint::EndPlay(const EEndPlayReason::Type Reason)
+{
+	if (ABWGameState* Match = ABWGameState::Get(this)) { Match->Keep(this, false); }
+	Super::EndPlay(Reason);
+}
+
+void ABWPoint::OnRep_Holder()
+{
+	if (HasActorBegunPlay()) { Show(); }
 }
 
 void ABWPoint::BeginPlay()
@@ -29,6 +57,8 @@ void ABWPoint::BeginPlay()
 		Pole->SetStaticMesh(Assets->FlagPole);
 		Cloth->SetStaticMesh(Assets->FlagCloth);
 	}
+	if (ABWGameState* Match = ABWGameState::Get(this)) { Match->Keep(this, true); }
+	Raised = FMath::Abs(Grip);
 	Show();
 }
 
@@ -36,13 +66,16 @@ bool ABWPoint::Covers(const ABWCharacter* Who) const
 {
 	if (!Who || !Who->IsAlive()) { return false; }
 	const FVector To = Who->GetActorLocation() - GetActorLocation();
-	return To.Size2D() < Radius && To.Z > -60.f && To.Z < 260.f;
+	return To.Size2D() < GetRadius() && To.Z > -60.f && To.Z < 260.f;
 }
 
 void ABWPoint::Show()
 {
 	const UBWAssets* Assets = UBWAssets::Get(this);
-	const int32 Look = Holder == BWTeam::Home ? 1 : Holder == BWTeam::Away ? 2 : 0;
+	const APlayerController* Player = GetWorld()->GetFirstPlayerController();
+	const ABWPlayerState* Mine = Player ? Player->GetPlayerState<ABWPlayerState>() : nullptr;
+	const int32 Us = Mine && Mine->Team == BWTeam::Away ? BWTeam::Away : BWTeam::Home;
+	const int32 Look = Holder == BWTeam::None ? 0 : Holder == Us ? 1 : 2;
 	if (Assets && Assets->FlagPaints.IsValidIndex(Look) && Assets->FlagPaints[Look]) { Cloth->SetMaterial(0, Assets->FlagPaints[Look]); }
 }
 
@@ -51,20 +84,37 @@ void ABWPoint::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	// It hangs lower while nobody holds it, and turns a little in the wind.
 	const float Now = GetWorld()->GetTimeSeconds();
-	Cloth->SetRelativeLocation(FVector(0.f, 0.f, -110.f * (1.f - FMath::Abs(Grip))));
+	Raised = Kind == EBWPlace::Site ? 1.f : HasAuthority() ? FMath::Abs(Grip) : FMath::FInterpTo(Raised, FMath::Abs(Grip), DeltaSeconds, 8.f);
+	Cloth->SetRelativeLocation(FVector(0.f, 0.f, -110.f * (1.f - Raised)));
 	Cloth->SetRelativeRotation(FRotator(0.f, FMath::Sin(Now * 0.8f + Letter) * 9.f + FMath::Sin(Now * 2.3f + Letter * 2.f) * 4.f, 0.f));
+	if (HasAuthority()) { Decide(DeltaSeconds); }
+}
 
+void ABWPoint::Decide(float DeltaSeconds)
+{
 	ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
 	Taker = BWTeam::None;
 	There[0] = There[1] = 0;
 	bContested = false;
-	if (!Mode || !Mode->IsPlaying()) { return; }
+	if (!Mode || !Mode->IsPlaying() || Kind == EBWPlace::Site) { return; }
 	for (const ABWCharacter* Who : Mode->GetFighters())
 	{
-		if (Who && (Who->Team == BWTeam::Home || Who->Team == BWTeam::Away) && !Who->IsRiding() && Covers(Who)) { ++There[Who->Team]; }
+		if (Who && (Who->Team == BWTeam::Home || Who->Team == BWTeam::Away) && !Who->IsSeated() && Covers(Who)) { ++There[Who->Team]; }
 	}
 	bContested = There[0] > 0 && There[1] > 0;
 	if (bContested) { return; }
+	if (Kind == EBWPlace::Zone)
+	{
+		// Nothing to raise here. It belongs to whoever is in it.
+		const int32 Now = There[0] ? BWTeam::Home : There[1] ? BWTeam::Away : BWTeam::None;
+		Grip = Now == BWTeam::Home ? 1.f : Now == BWTeam::Away ? -1.f : 0.f;
+		if (Now == Holder) { return; }
+		Holder = Now;
+		Show();
+		ForceNetUpdate();
+		if (Now != BWTeam::None) { Mode->ReportPointTaken(this); }
+		return;
+	}
 
 	const float Before = Grip;
 	if (There[0] || There[1])

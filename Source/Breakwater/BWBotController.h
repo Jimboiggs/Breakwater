@@ -53,11 +53,15 @@ public:
 	/** Stay with the player. */
 	void SetFollower() { Duty = EDuty::Follow; }
 	bool IsFollower() const { return Duty == EDuty::Follow; }
+	/** Search and destroy: the site to attack or defend this round. */
+	void SetSite(int32 InSite) { Site = InSite; }
 	void OnNoise(ABWCharacter* Source, const FVector& Location);
 	void OnShotBy(ABWCharacter* Attacker);
 	/** Blinded or stunned. */
 	void OnDazed(ABWCharacter* By);
 	ABWCharacter* GetTarget() const { return Target.Get(); }
+	/** A team mate has pointed somewhere. */
+	void OnPing(const FVector& Place);
 	/** A UAV has shown it somebody. */
 	void OnTip(const FVector& Place);
 	/** An airstrike has been called, by anybody. */
@@ -124,11 +128,22 @@ private:
 	bool TryQuietGear();
 	/** Domination: goes to a place worth having, and stays until it is taken. */
 	bool DoPoints();
+	/** Search and destroy: plants it, picks it up, guards it or defuses it. */
+	bool DoBomb();
+	/** Survival: gets to whoever is down and picks them up. */
+	bool TryHelp();
+	/** Throws a knife at somebody near enough. */
+	bool TryKnife(const FSighting& Seen);
+	/** Whoever this one is after, or looks after. */
+	const ABWCharacter* FindThem() const;
 	/** Uses up whatever a run of kills has earned. */
 	void TryReward();
 	/** Hits whoever is close enough to hit. */
 	bool TryMelee();
 	bool TryRide();
+	/** Hops on behind somebody on our side who has pulled up. */
+	bool TryBoard();
+	void ThinkAboard();
 	void ThinkRide();
 	void Drive(float DeltaSeconds);
 	void LeaveRide(float NotBefore);
@@ -164,8 +179,10 @@ private:
 	float NextMelee = 0.f;
 	float RewardAt = -1.f;
 	float NextRide = 0.f;
+	float ParkedSince = 0.f;
 	float NextRoute = 0.f;
 	int32 DeadEnds = 0;
+	int32 Site = 0;
 	bool bRamming = false;
 	FBWDriver Driver;
 	TWeakObjectPtr<ABWQuad> Mount;

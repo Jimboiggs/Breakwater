@@ -14,6 +14,7 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
+#include "Net/UnrealNetwork.h"
 #include "Sound/SoundWave.h"
 
 static constexpr float JetSpeed = 15000.f;
@@ -31,6 +32,30 @@ ABWAirstrike::ABWAirstrike()
 		Jet->SetVisibility(false);
 		Jets.Add(Jet);
 	}
+	bReplicates = true;
+	bAlwaysRelevant = true;
+	SetNetUpdateFrequency(2.f);		// once is enough
+}
+
+void ABWAirstrike::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(ABWAirstrike, Target);
+	DOREPLIFETIME(ABWAirstrike, Way);
+	DOREPLIFETIME(ABWAirstrike, CalledAt);
+}
+
+void ABWAirstrike::BeginPlay()
+{
+	Super::BeginPlay();
+	if (ABWGameState* Match = ABWGameState::Get(this)) { Match->Keep(this); }
+	if (!HasAuthority()) { Prepare(); }
+}
+
+float ABWAirstrike::GetClock() const
+{
+	const ABWGameState* Match = ABWGameState::Get(this);
+	return (Match ? (float)Match->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds()) - CalledAt;
 }
 
 void ABWAirstrike::Begin(ABWCharacter* InCaller, const FVector& InTarget, const FVector& InWay)
@@ -39,6 +64,12 @@ void ABWAirstrike::Begin(ABWCharacter* InCaller, const FVector& InTarget, const 
 	Target = InTarget;
 	Way = InWay.GetSafeNormal2D();
 	if (Way.IsNearlyZero()) { Way = FVector::ForwardVector; }
+	CalledAt = GetWorld()->GetTimeSeconds();
+	Prepare();
+}
+
+void ABWAirstrike::Prepare()
+{
 	const UBWAssets* Assets = UBWAssets::Get(this);
 	for (UStaticMeshComponent* Jet : Jets) { Jet->SetStaticMesh(Assets ? Assets->Jet : nullptr); }
 	SetActorRotation(Way.Rotation());
@@ -47,13 +78,13 @@ void ABWAirstrike::Begin(ABWCharacter* InCaller, const FVector& InTarget, const 
 void ABWAirstrike::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	Clock += DeltaSeconds;
+	const float Clock = GetClock();
 	UWorld* World = GetWorld();
 	const UBWAssets* Assets = UBWAssets::Get(this);
 	if (!bHeard && Clock > Warning - 2.4f)
 	{
 		bHeard = true;
-		if (Assets) { Assets->Play2D(this, Assets->JetPass, 0.9f); }
+		if (Assets && Clock < Warning) { Assets->Play2D(this, Assets->JetPass, 0.9f); }
 	}
 
 	// The jets cross the target just as the first bomb lands.
@@ -65,11 +96,11 @@ void ABWAirstrike::Tick(float DeltaSeconds)
 		Jets[i]->SetWorldLocationAndRotation(Target + Way * (From - i * 1400.f) + Side * (i ? 1100.f : -300.f) + FVector(0.f, 0.f, Height + i * 260.f), Way.Rotation() + FRotator(0.f, 0.f, 4.f));
 	}
 
-	const ABWGameMode* Mode = World->GetAuthGameMode<ABWGameMode>();
-	while (Dropped < Bombs && Clock >= Warning + Dropped * BombGap)
+	const ABWGameMode* Mode = World->GetAuthGameMode<ABWGameMode>();		// the bombs are the host's to drop
+	while (Mode && Dropped < Bombs && Clock >= Warning + Dropped * BombGap)
 	{
 		const FVector Over = BombAt(Target, Way, Dropped++) + FVector(FMath::FRandRange(-60.f, 60.f), FMath::FRandRange(-60.f, 60.f), 0.f);
-		if (!Mode || !Mode->IsPlaying()) { continue; }
+		if (!Mode->IsPlaying()) { continue; }
 		// Whatever is under it takes it: a roof, a vehicle, the ground.
 		FHitResult Hit;
 		FCollisionQueryParams Params(SCENE_QUERY_STAT(BWBomb), false, this);
@@ -77,7 +108,7 @@ void ABWAirstrike::Tick(float DeltaSeconds)
 		if (!World->LineTraceSingleByObjectType(Hit, Top, FVector(Over.X, Over.Y, Target.Z - 2500.f), FCollisionObjectQueryParams(ECC_TO_BITFIELD(ECC_WorldStatic) | ECC_TO_BITFIELD(ECC_WorldDynamic)), Params)) { continue; }
 		BWBlast::Detonate(World, Hit.ImpactPoint + FVector(0.f, 0.f, 8.f), Caller.Get(), EBWCause::Airstrike, 1.45f, this);
 	}
-	if (Clock > Warning + 5.f) { Destroy(); }
+	if (Clock > Warning + 5.f && HasAuthority()) { Destroy(); }
 }
 
 // ---------------------------------------------------------------- drones
@@ -92,6 +123,41 @@ ABWDrone::ABWDrone()
 	Shell->SetCollisionObjectType(ECC_Pawn);
 	Shell->SetCollisionResponseToAllChannels(ECR_Ignore);
 	Shell->SetCollisionResponseToChannel(ECC_BWBullet, ECR_Block);
+	bReplicates = true;
+	bAlwaysRelevant = true;
+	SetReplicatingMovement(false);
+	SetNetUpdateFrequency(20.f);
+	SetMinNetUpdateFrequency(20.f);
+}
+
+void ABWDrone::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(ABWDrone, Caller);
+	DOREPLIFETIME(ABWDrone, Pose);
+}
+
+void ABWDrone::PreReplication(IRepChangedPropertyTracker& ChangedPropertyTracker)
+{
+	Super::PreReplication(ChangedPropertyTracker);
+	Pose.Time = GetWorld()->GetTimeSeconds();
+	Pose.At = GetActorLocation();
+	Pose.Velocity = Velocity;
+	Pose.Turn = GetActorRotation();
+	Pose.bDiving = bDiving;
+}
+
+void ABWDrone::OnRep_Pose()
+{
+	FBWMark Mark;
+	Mark.Time = Pose.Time;
+	Mark.Feet = Pose.At;
+	Mark.Velocity = Pose.Velocity;
+	Mark.Yaw = (float)Pose.Turn.Yaw;
+	Mark.Pitch = (float)FRotator::NormalizeAxis(Pose.Turn.Pitch);
+	Mark.Roll = (float)FRotator::NormalizeAxis(Pose.Turn.Roll);
+	Mark.Doing = Pose.bDiving ? 1 : 0;
+	Follow.Add(Mark, 0, GetWorld()->GetTimeSeconds());
 }
 
 void ABWDrone::BeginPlay()
@@ -102,12 +168,12 @@ void ABWDrone::BeginPlay()
 		Shell->SetStaticMesh(Assets->Drone);
 		if (Assets->DroneLoop) { Buzz = UGameplayStatics::SpawnSoundAttached(Assets->DroneLoop, GetRootComponent(), NAME_None, FVector(ForceInitToZero), EAttachLocation::KeepRelativeOffset, true, 1.f, FMath::FRandRange(0.94f, 1.06f), 0.f, Assets->GetVehicleFalloff()); }
 	}
-	if (ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>()) { Mode->DroneOut(this, true); }
+	if (ABWGameState* Match = ABWGameState::Get(this)) { Match->Keep(this, true); }
 }
 
 void ABWDrone::EndPlay(const EEndPlayReason::Type Reason)
 {
-	if (ABWGameMode* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<ABWGameMode>() : nullptr) { Mode->DroneOut(this, false); }
+	if (ABWGameState* Match = ABWGameState::Get(this)) { Match->Keep(this, false); }
 	if (Buzz) { Buzz->Stop(); }
 	Super::EndPlay(Reason);
 }
@@ -121,11 +187,11 @@ void ABWDrone::Begin(ABWCharacter* InCaller, float Delay)
 
 void ABWDrone::Damage(float Amount)
 {
+	if (!HasAuthority()) { return; }
 	Health -= Amount;
 	if (Health > 0.f || bGone) { return; }
 	bGone = true;
-	if (ABWEffects* Effects = ABWEffects::Get(this)) { Effects->Thump(GetActorLocation()); }
-	if (const UBWAssets* Assets = UBWAssets::Get(this)) { Assets->PlayAt(this, Assets->RandomOf(Assets->ImpactMetal), GetActorLocation(), 1.f, 0.7f, true); }
+	BWBlast::Tell(GetWorld(), EBWBang::Pop, GetActorLocation(), 1.f, nullptr);
 	Destroy();
 }
 
@@ -169,17 +235,34 @@ void ABWDrone::Choose()
 void ABWDrone::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	Age += DeltaSeconds;
+	if (HasAuthority())
+	{
+		if (Think(DeltaSeconds)) { Show(); }
+		return;
+	}
+	FBWMark Now;
+	if (Follow.At(GetWorld()->GetTimeSeconds(), DeltaSeconds, GetActorLocation(), (float)GetActorRotation().Yaw, Now))
+	{
+		Velocity = Now.Velocity;
+		bDiving = Now.Doing != 0;
+		SetActorLocationAndRotation(Now.Feet + Follow.Slip.Off, FRotator(Now.Pitch, Now.Yaw, Now.Roll));
+	}
+	Show();
+}
+
+bool ABWDrone::Think(float DeltaSeconds)
+{
 	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
 	if (!Mode || !Mode->IsPlaying())
 	{
 		Destroy();
-		return;
+		return false;
 	}
-	Age += DeltaSeconds;
 	if (Age > Lasts)
 	{
 		GoOff();
-		return;
+		return false;
 	}
 	const float Dt = FMath::Min(DeltaSeconds, 0.05f);
 	const FVector Me = GetActorLocation();
@@ -204,7 +287,7 @@ void ABWDrone::Tick(float DeltaSeconds)
 			if (Distance < 125.f)
 			{
 				GoOff();
-				return;
+				return false;
 			}
 			if (bDiving) { Wanted = To.GetSafeNormal() * Dive; }
 			else if (bClear && Distance < 2600.f) { Wanted = (To + FVector(0.f, 0.f, 70.f)).GetSafeNormal() * Cruise; }
@@ -232,7 +315,7 @@ void ABWDrone::Tick(float DeltaSeconds)
 		if (bDiving && Hit.Time < 0.9f && Them && FVector::Dist(Hit.Location, Them->GetActorLocation()) < 320.f)
 		{
 			GoOff();
-			return;
+			return false;
 		}
 		SetActorLocation(Hit.Location + Hit.ImpactNormal * 0.5f);
 		Velocity = FVector::VectorPlaneProject(Velocity, Hit.ImpactNormal) + Hit.ImpactNormal * 25.f;
@@ -244,6 +327,11 @@ void ABWDrone::Tick(float DeltaSeconds)
 	const float Yaw = Flat.SizeSquared() > 900.f ? (float)Flat.Rotation().Yaw : (float)GetActorRotation().Yaw;
 	const FRotator Lean(-FMath::Clamp((float)Flat.Size() * 0.028f, 0.f, 30.f), Yaw, FMath::Sin(Age * 7.f) * 3.f);
 	SetActorRotation(FMath::RInterpTo(GetActorRotation(), Lean, Dt, 7.f));
+	return true;
+}
+
+void ABWDrone::Show()
+{
 	if (Buzz) { Buzz->SetPitchMultiplier(bDiving ? 1.45f : 0.95f + (float)Velocity.Size() * 0.0002f); }
 
 	if (Age >= NextBeep)

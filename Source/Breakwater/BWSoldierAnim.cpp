@@ -47,7 +47,8 @@ void UBWSoldierAnim::NativeUpdateAnimation(float DeltaSeconds)
 	const ABWCharacter* Owner = Cast<ABWCharacter>(TryGetPawnOwner());
 	if (!Owner || DeltaSeconds <= 0.f) { return; }
 
-	const ABWQuad* Quad = Owner->GetQuad();
+	const ABWQuad* Quad = Owner->IsRiding() ? Owner->GetQuad() : nullptr;
+	Current.DownWeight = FMath::FInterpTo(Current.DownWeight, Owner->IsDown() ? 1.f : 0.f, DeltaSeconds, 7.f);
 	Current.RideWeight = FMath::FInterpTo(Current.RideWeight, Quad ? 1.f : 0.f, DeltaSeconds, 11.f);
 	if (Quad)
 	{
@@ -55,7 +56,7 @@ void UBWSoldierAnim::NativeUpdateAnimation(float DeltaSeconds)
 	}
 	if (Quad) { Current.RidePhase = FMath::Clamp(Quad->GetSteer() * 0.5f + 0.5f, 0.f, 1.f); }
 
-	const FVector Velocity = Quad ? FVector::ZeroVector : Owner->GetVelocity();
+	const FVector Velocity = Owner->GetWalking();
 	const FVector Local = Owner->GetActorRotation().UnrotateVector(Velocity);
 	const float Speed = Local.Size2D();
 	SmoothedSpeed = FMath::FInterpTo(SmoothedSpeed, Speed, DeltaSeconds, 12.f);
@@ -186,7 +187,9 @@ bool FBWSoldierAnimProxy::Evaluate(FPoseContext& Output)
 	const float Twist = FMath::DegreesToRadians(State.Flinch.Y) / 3.f;
 	const FQuat Step = FQuat(FVector::ForwardVector, Third) * FQuat(FVector::UpVector, Twist);
 
-	const FQuat NewPelvis = HipTurn * PelvisQ;
+	// Hurt: down on the seat of the trousers with the knees up, while the chest still follows the aim.
+	const FQuat NewPelvis = HipTurn * FQuat(FVector::ForwardVector, FMath::DegreesToRadians(58.f * State.DownWeight)) * PelvisQ;
+	Pose[Pelvis].AddToTranslation(RootQ.Inverse().RotateVector(FVector(0.f, 0.f, -40.f * State.DownWeight)));
 	const FQuat NewSpine1 = Step * Spine1Q;
 	const FQuat NewSpine2 = Step * Step * Spine2Q;
 	const FQuat NewSpine3 = Step * Step * Step * Spine3Q;

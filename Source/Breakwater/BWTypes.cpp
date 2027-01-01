@@ -224,6 +224,92 @@ const FBWWeaponSpec& FBWData::Weapon(EBWWeapon Weapon)
 		Pistol.BotRange = 900.f;
 		Pistol.BotShare = 0.12f;
 		T.Add(Pistol);
+
+		FBWWeaponSpec Revolver;
+		Revolver.AssetName = TEXT("Revolver");
+		Revolver.DisplayName = TEXT("R-44 BITTERN");
+		Revolver.Description = TEXT("Six heavy rounds. Two to the chest or one to the head, if you can hold it still.");
+		Revolver.bAutomatic = false;
+		Revolver.RoundsPerMinute = 170.f;
+		Revolver.MagazineSize = 6;
+		Revolver.ReserveAmmo = 42;
+		Revolver.Action = EBWAction::Drum;
+		Revolver.ActionAt = FVector(3.4f, 0.f, 3.78f);
+		Revolver.DamageNear = 62.f;
+		Revolver.DamageFar = 38.f;
+		Revolver.RangeNear = 1500.f;
+		Revolver.RangeFar = 3600.f;
+		Revolver.HeadMultiplier = 1.9f;
+		Revolver.ReloadTime = 2.35f;
+		Revolver.ReloadEmptyTime = 2.35f;
+		Revolver.AimTime = 0.17f;
+		Revolver.SprintToFireTime = 0.13f;
+		Revolver.AimFOV = 62.f;
+		Revolver.AimViewmodelFOV = 54.f;
+		Revolver.HipSpread = 2.4f;
+		Revolver.MoveSpread = 1.1f;
+		Revolver.SpreadPerShot = 1.4f;
+		Revolver.RecoilPitch = 2.1f;
+		Revolver.RecoilYaw = 0.5f;
+		Revolver.KickBack = 4.6f;
+		Revolver.MoveSpeedScale = 1.05f;
+		Revolver.HipOffset = FVector(-3.f, 5.4f, -5.4f);
+		Revolver.NoiseRadius = 5800.f;
+		Revolver.BotRange = 1100.f;
+		Revolver.BotShare = 0.12f;
+		T.Add(Revolver);
+
+		FBWWeaponSpec Launcher;
+		Launcher.AssetName = TEXT("Launcher");
+		Launcher.DisplayName = TEXT("TL-7 HERON");
+		Launcher.Description = TEXT("One rocket at a time, and three more in the bag. For vehicles, and for people who bunch up.");
+		Launcher.bAutomatic = false;
+		Launcher.RocketSpeed = 4800.f;
+		Launcher.RoundsPerMinute = 40.f;
+		Launcher.MagazineSize = 1;
+		Launcher.ReserveAmmo = 3;
+		Launcher.DamageNear = 180.f;
+		Launcher.DamageFar = 180.f;
+		Launcher.RangeNear = 9000.f;
+		Launcher.RangeFar = 12000.f;
+		Launcher.ReloadTime = 3.3f;
+		Launcher.ReloadEmptyTime = 3.3f;
+		Launcher.AimTime = 0.42f;
+		Launcher.SprintToFireTime = 0.38f;
+		Launcher.AimFOV = 50.f;
+		Launcher.AimViewmodelFOV = 52.f;
+		Launcher.HipSpread = 2.6f;
+		Launcher.AimSpread = 0.1f;
+		Launcher.SpreadPerShot = 1.f;
+		Launcher.RecoilPitch = 1.8f;
+		Launcher.RecoilYaw = 0.4f;
+		Launcher.KickBack = 7.f;
+		Launcher.MoveSpeedScale = 0.88f;
+		Launcher.HipOffset = FVector(3.f, 4.5f, -5.f);
+		Launcher.NoiseRadius = 8000.f;
+		Launcher.BotRange = 1900.f;
+		Launcher.BotShare = 0.04f;
+		T.Add(Launcher);
+
+		FBWWeaponSpec Blade;
+		Blade.AssetName = TEXT("Blade");
+		Blade.DisplayName = TEXT("FIELD KNIFE");
+		Blade.Description = TEXT("No rounds, no noise. One is enough.");
+		Blade.bAutomatic = true;		// keep swinging for as long as it is held
+		Blade.bBlade = true;
+		Blade.MagazineSize = 1;
+		Blade.ReserveAmmo = 0;
+		Blade.AimTime = 0.12f;
+		Blade.SprintToFireTime = 0.f;
+		Blade.HipSpread = 1.2f;
+		Blade.MoveSpread = 0.f;
+		Blade.MoveSpeedScale = 1.15f;
+		Blade.HipOffset = FVector::ZeroVector;
+		Blade.NoiseRadius = 0.f;
+		Blade.BotRange = 100.f;
+		Blade.BotShare = 0.f;
+		T.Add(Blade);
+		check(T.Num() == (int32)EBWWeapon::Count);
 		return T;
 	}();
 	return Table[FMath::Clamp<int32>((int32)Weapon, 0, Table.Num() - 1)];
@@ -250,13 +336,18 @@ const FBWModeInfo& FBWData::Mode(EBWMode Mode)
 		{ TEXT("DOMINATION"), TEXT("Take A, B and C by standing at them. Every point you hold earns for your side.") },
 		{ TEXT("GUN GAME"), TEXT("A new gun after every elimination. First through all of them wins.") },
 		{ TEXT("FIRING RANGE"), TEXT("Every gun, targets out to 100 metres, and nobody shooting back.") },
+		{ TEXT("HARDPOINT"), TEXT("One zone to hold, and it moves every minute. A point a second for whoever has it to themselves.") },
+		{ TEXT("INFECTED"), TEXT("One of you is infected, and anyone they kill joins them. Be the last one left, or make sure nobody is.") },
+		{ TEXT("SEARCH AND DESTROY"), TEXT("One life a round. One side has a bomb to plant at A or B, and the other has to stop it.") },
+		{ TEXT("SURVIVAL"), TEXT("Your side against wave after wave, each worse than the last. Pick your friends up when they go down.") },
 	};
+	static_assert(UE_ARRAY_COUNT(Table) == (int32)EBWMode::Count, "one row for each mode");
 	return Table[FMath::Clamp<int32>((int32)Mode, 0, UE_ARRAY_COUNT(Table) - 1)];
 }
 
 EBWMode FBWData::NextMode(EBWMode From, int32 Way)
 {
-	static const EBWMode Order[] = { EBWMode::FreeForAll, EBWMode::TeamDeathmatch, EBWMode::Domination, EBWMode::GunGame, EBWMode::Story, EBWMode::Range };
+	static const EBWMode Order[] = { EBWMode::FreeForAll, EBWMode::TeamDeathmatch, EBWMode::Domination, EBWMode::Hardpoint, EBWMode::Search, EBWMode::Infected, EBWMode::GunGame, EBWMode::Survival, EBWMode::Story, EBWMode::Range };
 	constexpr int32 Count = UE_ARRAY_COUNT(Order);
 	static_assert(Count == (int32)EBWMode::Count, "every mode has a place in the menu");
 	int32 At = 0;
@@ -277,7 +368,7 @@ const FBWRewardSpec& FBWData::Reward(EBWReward Reward)
 
 const TArray<EBWWeapon>& FBWData::Ladder()
 {
-	static const TArray<EBWWeapon> Order = { EBWWeapon::SMG, EBWWeapon::Carbine, EBWWeapon::Shotgun, EBWWeapon::Rifle, EBWWeapon::LMG, EBWWeapon::Marksman, EBWWeapon::Sniper, EBWWeapon::Pistol };
+	static const TArray<EBWWeapon> Order = { EBWWeapon::SMG, EBWWeapon::Carbine, EBWWeapon::Shotgun, EBWWeapon::Rifle, EBWWeapon::LMG, EBWWeapon::Marksman, EBWWeapon::Sniper, EBWWeapon::Revolver, EBWWeapon::Pistol };
 	return Order;
 }
 
@@ -323,6 +414,11 @@ const FBWGearSpec& FBWData::Gear(EBWGear Gear)
 		FBWGearSpec& Smoke = Row(EBWGear::Smoke, TEXT("Smoke"), TEXT("SMOKE GRENADE"), TEXT("Fifteen seconds of thick smoke. Nobody can see through it, bots included."), EBWGearStyle::Timed, BWSlot::Tactical);
 		Smoke.Fuse = 1.3f;
 		Smoke.BotShare = 0.5f;
+		FBWGearSpec& Knife = Row(EBWGear::Knife, TEXT("ThrowingKnife"), TEXT("THROWING KNIFE"), TEXT("Quiet, and it only takes one. Pick it up again from wherever it lands."), EBWGearStyle::Blade, BWSlot::Lethal);
+		Knife.Fuse = 40.f;				// how long one lies about before it is cleared away
+		Knife.ThrowSpeed = 3100.f;
+		Knife.Lift = 70.f;
+		Knife.BotShare = 0.35f;
 		return T;
 	}();
 	return Table[FMath::Clamp((int32)Gear, 0, Table.Num() - 1)];
@@ -381,8 +477,16 @@ const FBWMapInfo& FBWData::Map(int32 Index)
 	return Maps()[FMath::Clamp(Index, 0, Maps().Num() - 1)];
 }
 
-const TCHAR* FBWData::TeamName(int32 Team)
+const TCHAR* FBWData::SkyName(EBWSky Sky)
 {
+	static const TCHAR* const Names[] = { TEXT("AS IT IS"), TEXT("NIGHT"), TEXT("RAIN"), TEXT("RAIN AT NIGHT") };
+	static_assert(UE_ARRAY_COUNT(Names) == (int32)EBWSky::Count, "one name for each");
+	return Names[FMath::Clamp((int32)Sky, 0, (int32)EBWSky::Count - 1)];
+}
+
+const TCHAR* FBWData::TeamName(int32 Team, EBWMode Playing)
+{
+	if (Playing == EBWMode::Infected) { return Team == BWTeam::Home ? TEXT("SURVIVORS") : Team == BWTeam::Away ? TEXT("INFECTED") : TEXT(""); }
 	return Team == BWTeam::Home ? TEXT("WARDENS") : Team == BWTeam::Away ? TEXT("RAIDERS") : TEXT("");
 }
 

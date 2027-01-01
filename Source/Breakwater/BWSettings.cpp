@@ -47,6 +47,13 @@ void UBWSettings::SetToDefaults()
 	bVibration = true;
 	bToggleAim = false;
 	bShowFps = false;
+	bKillCam = true;
+	TeamColours = 0;
+	bSeenBasics = false;
+	ZoneScoreLimit = 150;
+	RoundLimit = 4;
+	SquadSize = 4;
+	Sky = EBWSky::Usual;
 	Difficulty = EBWDifficulty::Regular;
 	Loadout = EBWWeapon::Carbine;
 	Sidearm = EBWWeapon::Pistol;
@@ -64,6 +71,9 @@ void UBWSettings::SetToDefaults()
 	BigTeamSize = 9;
 	Mission = 0;
 	MissionsOpen = 1;
+	PlayerName = TEXT("Player");
+	JoinAddress = FString();
+	bSplitFriends = false;
 }
 
 /** What each preset sets. */

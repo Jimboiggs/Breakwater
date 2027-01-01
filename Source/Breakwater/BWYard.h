@@ -67,9 +67,12 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Yard") bool bSea = false;				// and goes with a splash
 
 	static ABWYard* Get(const UObject* WorldContext);
+	/** Trees and bushes, by the name of the model. */
+	static bool IsPlant(const class UStaticMeshComponent& Part);
 
 protected:
 	virtual void OnConstruction(const FTransform& Transform) override;
+	virtual void BeginPlay() override;
 
 	/** Invisible walls round the edge. They stop people, not bullets. */
 	UPROPERTY() TArray<TObjectPtr<UBoxComponent>> Walls;
@@ -118,6 +121,10 @@ private:
 	FVector2D Origin = FVector2D::ZeroVector;
 	TArray<FSpot> Spots;
 	TMultiMap<int32, int32> Climbs;		// from one spot to another, over something
+	TArray<int32> Ways;			// eight for each spot: where a stride in each direction ends up, or nowhere
+	/** For each width of vehicle, which piece of road each spot belongs to. Two spots in different pieces have no way between them, and looking for one would mean looking everywhere. */
+	static constexpr int32 Widest = 3;
+	TArray<int32> Roads[Widest + 1];
 	TArray<int32> First;		// where each column's spots start; one extra at the end
 
 	// Working space for FindPath, kept between searches. Only the game thread looks for paths.
@@ -137,6 +144,12 @@ private:
 	static float Off(float Floor, float Z) { return FMath::Max(0.f, Floor - Z - 35.f) + FMath::Max(0.f, Z - 135.f - Floor); }
 	int32 SpotIn(const FIntPoint& Cell, float Z, float MaxOff) const;
 	int32 NearestOpen(const FVector& P, float MaxDistance) const;
+	static constexpr float RoadStep = 24.f;		// the biggest kerb a vehicle takes
+	void FindWays();
+	void FindRoads(int32 Room);
+	/** Whether there is any way for a vehicle this wide, without looking for the way itself. */
+	bool CanDrive(int32 Start, int32 Goal, int32 Room) const;
+	void Tidy() const;
 	struct FTravel
 	{
 		int32 Room = 0;			// squares of clearance needed on each side
