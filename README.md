@@ -11,7 +11,7 @@ A first person shooter for Windows, against bots or with friends, with fifteen m
 **[Playing](Docs/PLAYING.md)** &nbsp;·&nbsp; **[Building it](Docs/BUILDING.md)** &nbsp;·&nbsp; **[How it was made](Docs/HOW_IT_WAS_MADE.md)** &nbsp;·&nbsp; **[Credits](CREDITS.md)**
 
 > [!IMPORTANT]
-> **This game was made with AI.** I have developed this game as a side-project to learn how to utilise Claude for development. I have not written the actual code myself. It has also given me valuable experience in GitHub such as using multiple branches, making releases (coming soon) and integrating Claude.
+> **This game was made with AI.** I have developed this game as a side-project to learn how to utilise Claude for development. I have not written the actual code myself. It has also given me valuable experience in GitHub such as using multiple branches, making releases and integrating Claude.
 
 ## What it looks like
 
