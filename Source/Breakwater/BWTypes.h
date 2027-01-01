@@ -221,6 +221,7 @@ struct BREAKWATER_API FBWMapInfo
 	bool bBig = false;		// room for more bots than usual
 	bool bRoof = false;		// nothing can be dropped on it from above
 	bool bRange = false;	// the firing range, which has a mode to itself
+	const TCHAR* Credit = nullptr;	// whose map it was drawn from, if it is a real place
 };
 
 struct BREAKWATER_API FBWRewardSpec

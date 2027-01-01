@@ -296,11 +296,12 @@ void FBWSetup::BuildMaterials()
 		Save(M);
 	};
 
-	// Weathered surfaces: with rust, without it (three texture reads fewer), and one for things that move.
-	for (const TCHAR* Name : { TEXT("M_Surface"), TEXT("M_SurfaceClean"), TEXT("M_SurfaceMoving") })
+	// Weathered surfaces: with rust, without it (three texture reads fewer), one for things that move, and one that is lit from behind, like a shop window.
+	for (const TCHAR* Name : { TEXT("M_Surface"), TEXT("M_SurfaceClean"), TEXT("M_SurfaceMoving"), TEXT("M_SurfaceLit") })
 	{
 		const bool bRust = !FCString::Strcmp(Name, TEXT("M_Surface"));
 		const bool bMoving = !FCString::Strcmp(Name, TEXT("M_SurfaceMoving"));
+		const bool bLit = !FCString::Strcmp(Name, TEXT("M_SurfaceLit"));
 		UMaterial* M = Begin(Name);
 		UMaterialEditingLibrary::SetBaseMaterialUsage(M, MATUSAGE_InstancedStaticMeshes);
 		FGraph G(M);
@@ -338,6 +339,7 @@ void FBWSetup::BuildMaterials()
 			FGraph::Set(G.Out()->Roughness, G.A(C));
 			FGraph::Set(G.Out()->Metallic, { ORM.Node, 3 });
 			FGraph::Set(G.Out()->Normal, N);
+			if (bLit) { FGraph::Set(G.Out()->EmissiveColor, G.Times(G.Rgb(C), G.Number(TEXT("Glow"), 0.5f))); }
 		}
 		FGraph::Set(G.Out()->AmbientOcclusion, G.Code(TEXT("Occlusion"), CMOT_Float1, TEXT("return ORM.r * VC.r;"), { { TEXT("ORM"), ORM }, { TEXT("VC"), VC } }));
 		Finish(M);
@@ -995,6 +997,11 @@ void FBWSetup::BuildMaterials()
 		{
 			const FString Tex = L->GetStringField(TEXT("tex"));
 			Instance(Name, Kind == TEXT("surface") ? TEXT("M_SurfaceClean") : TEXT("M_SurfaceMoving"), { { TEXT("Tile"), Number(TEXT("tile")) }, { TEXT("Roughness"), Number(TEXT("rough")) }, { TEXT("Grime"), Number(TEXT("grime")) }, { TEXT("Wet"), Number(TEXT("wet")) } }, { { TEXT("Tint"), Scan(*Tex, Shade(TEXT("tint"))) } }, Set(*Tex));
+		}
+		else if (Kind == TEXT("lit"))		// the inside of a shop seen through its window, or a poster with a lamp behind it
+		{
+			const FString Tex = L->GetStringField(TEXT("tex"));
+			Instance(Name, TEXT("M_SurfaceLit"), { { TEXT("Tile"), Number(TEXT("tile")) }, { TEXT("Roughness"), Number(TEXT("rough")) }, { TEXT("Grime"), Number(TEXT("grime")) }, { TEXT("Wet"), 0.f }, { TEXT("Glow"), Number(TEXT("glow")) } }, { { TEXT("Tint"), Scan(*Tex, Shade(TEXT("tint"))) } }, Set(*Tex));
 		}
 		else if (Kind == TEXT("flat")) { Instance(Name, TEXT("M_Flat"), { { TEXT("Roughness"), Number(TEXT("rough")) }, { TEXT("Metal"), Number(TEXT("metal")) } }, { { TEXT("Tint"), Shade(TEXT("tint")) }, { TEXT("Glow"), Shade(TEXT("glow")) } }, {}); }
 		else if (Kind == TEXT("window")) { Instance(Name, TEXT("M_Window"), { { TEXT("Warp"), Number(TEXT("warp")) }, { TEXT("WaveSize"), Number(TEXT("wave")) }, { TEXT("Roughness"), Number(TEXT("rough")) } }, { { TEXT("Tint"), Shade(TEXT("tint")) }, { TEXT("Glow"), Shade(TEXT("glow")) } }, {}); }

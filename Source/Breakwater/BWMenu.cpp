@@ -853,6 +853,7 @@ void SBWMenu::PaintCareer(FBWDraw& D) const
 		D.Rect(BX, BY, BW, 34.f * Fit, Dark);
 		D.Rect(BX, BY, BW * Kills / FMath::Max(1, Top), 34.f * Fit, FLinearColor(Accent.R, Accent.G, Accent.B, 0.20f));
 	};
+	const float Step = 38.f * Fit * FMath::Min(1.f, 17.f / FBWData::Maps().Num());		// closer together as the list grows
 	for (const FBWMapInfo& Map : FBWData::Maps())
 	{
 		if (Map.bRange) { continue; }
@@ -865,7 +866,7 @@ void SBWMenu::PaintCareer(FBWDraw& D) const
 		D.Text(FString::FromInt(Row.Kills), X + 400.f * Fit, Y + 3.f * Fit, Letter, Ink, 1.f);
 		D.Text(FString::FromInt(Row.Deaths), X + 500.f * Fit, Y + 3.f * Fit, Letter, Ink, 1.f, false);
 		D.Text(Row.Matches ? FString::Printf(TEXT("%d of %d"), Row.Wins, Row.Matches) : FString(TEXT("-")), X + 626.f * Fit, Y + 3.f * Fit, Letter, Ink, 1.f, false);
-		Y += 38.f * Fit;
+		Y += Step;
 	}
 
 	// By gun, and everything that isn't a gun.
@@ -994,6 +995,7 @@ void SBWMenu::PaintMapCard(FBWDraw& D, const ABWPlayerController& Player) const
 	D.Gradient(X, Y + H * 0.55f, W, H * 0.45f, FLinearColor(0.f, 0.f, 0.f, 0.f), FLinearColor(0.f, 0.f, 0.f, 0.8f), false);
 	++D.Layer;
 	D.Text(Mission ? *Mission->Title : Map.Name, X + 24.f, Y + H - 74.f, 54.f, White);
+	if (Map.Credit) { D.Text(Map.Credit, X + W - 12.f, Y + 8.f, 16.f, FLinearColor(1.f, 1.f, 1.f, 0.75f), 1.f, false); }
 	D.Rect(X, Y + H, W, 3.f, Accent);
 	if (Mission)
 	{
@@ -1106,6 +1108,7 @@ int32 SBWMenu::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry
 		const float H = W * 9.f / 16.f;
 		if (Pictures.IsValidIndex(Index)) { D.Image(Pictures[Index].Get(), (D.Width - W) * 0.5f, (1080.f - H) * 0.5f, W, H, 0.55f); }
 		++LayerId;
+		if (const TCHAR* Credit = FBWData::Map(Index).Credit) { D.Text(Credit, D.Width - 24.f, 1046.f, 18.f, Dim, 1.f, false); }
 		const FBWMission* Mission = S && S->Mode == EBWMode::Story ? FBWStoryBook::Mission(S->Mission) : nullptr;
 		if (Mission)
 		{

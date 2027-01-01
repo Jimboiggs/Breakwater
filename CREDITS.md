@@ -11,6 +11,8 @@
 | Sky over Hazel Avenue | "Kloppenheim 05", Poly Haven, edited: sun moved, recoloured, horizon replaced with haze | CC0 |
 | Photo-scanned concrete, rust, asphalt, grass, gravel and bark, downloaded by `2_BuildContent.bat` | Powered by Poly Haven, <https://polyhaven.com> | CC0 |
 | Recordings used in the sound effects | Kenney, <https://kenney.nl>, and OpenGameArt contributors, <https://opengameart.org>, through the "game-sound-effects" collection | CC0 |
+| The streets, building outlines, shops' positions and street furniture of Glevum | © OpenStreetMap contributors, <https://www.openstreetmap.org/copyright>, adapted: buildings modelled from their outlines, every business renamed | Open Database Licence 1.0. The map data we used and changed is available on request under the same licence |
+| Plan and heights of Glevum's cathedral | H. J. L. J. Massé, *The Cathedral Church of Gloucester*, 1899, with F. S. Waller's plan, from Project Gutenberg | out of copyright |
 | Barlow Condensed typeface | The Barlow Project Authors | SIL Open Font Licence, see `Licences\Barlow-OFL.txt` |
 
 The guns, grenades, explosions, vehicles, aircraft, buildings, containers, cranes, trees, maps, remaining textures, story and code were made for this project by Claude, an AI model by Anthropic. See `Docs\HOW_IT_WAS_MADE.md`. The company, pub, airline and place names are invented. Any match with a real one is accidental.

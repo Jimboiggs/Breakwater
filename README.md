@@ -6,7 +6,7 @@
 <img src="Docs/Images/badges.svg" alt="Unreal Engine 5.9, C++20, Windows with DirectX 12">
 </p>
 
-A first person shooter for Windows, against bots or with friends, with fifteen maps, seven versus modes, survival, an eight-mission story and ray-traced lighting. It plays with a mouse and keyboard or a controller.
+A first person shooter for Windows, against bots or with friends, with sixteen maps, seven versus modes, survival, an eight-mission story and ray-traced lighting. It plays with a mouse and keyboard or a controller.
 
 **[Playing](Docs/PLAYING.md)** &nbsp;·&nbsp; **[Building it](Docs/BUILDING.md)** &nbsp;·&nbsp; **[How it was made](Docs/HOW_IT_WAS_MADE.md)** &nbsp;·&nbsp; **[Credits](CREDITS.md)**
 
@@ -77,9 +77,14 @@ These are renders of the game's own maps and models, posed in Blender. **They ar
 <td width="33%" valign="top"><img src="Content/UI/Map_Vanterre.jpg" alt="The Showroom"><br><b>The Showroom</b><br>A glass car dealership at dusk.</td>
 <td width="33%" valign="top"><img src="Content/UI/Map_Ashgrove.jpg" alt="Ashgrove Works"><br><b>Ashgrove Works</b><br>The factory where those cars are built.</td>
 </tr>
+<tr>
+<td width="33%" valign="top"><img src="Content/UI/Map_GlevumCross.jpg" alt="Glevum Cross"><br><b>Glevum Cross</b><br>The middle of an old English city, on Gloucester's real streets.</td>
+<td width="33%" valign="top"></td>
+<td width="33%" valign="top"></td>
+</tr>
 </table>
 
-These are renders too. Every place, company and car here is invented. [What is on each map](Docs/PLAYING.md#maps).
+These are renders too. Glevum follows the real streets and building outlines of Gloucester, from OpenStreetMap, with every business renamed. Every other place, and every company and car, is invented. [What is on each map](Docs/PLAYING.md#maps).
 
 ## Getting it
 

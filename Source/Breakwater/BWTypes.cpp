@@ -467,6 +467,7 @@ const TArray<FBWMapInfo>& FBWData::Maps()
 		{ TEXT("Privolye"), TEXT("PRIVOLYE"), TEXT("A whole city, abandoned for forty years. More bots than usual, and quads, 4x4s and trucks to drive."), true },
 		{ TEXT("Vanterre"), TEXT("THE SHOWROOM"), TEXT("Car showroom at dusk. A glass hall under a gallery, a workshop with cars on lifts, and a forecourt that burns.") },
 		{ TEXT("Ashgrove"), TEXT("ASHGROVE WORKS"), TEXT("Car factory on a working day. Presses, robots, an assembly line and a catwalk over all of it."), false, true },
+		{ TEXT("GlevumCross"), TEXT("GLEVUM CROSS"), TEXT("The heart of an old English city. Four gate streets, shops to fight through, an arcade and a coaching inn."), true, false, false, TEXT("Street map \u00A9 OpenStreetMap contributors") },
 		{ TEXT("Range"), TEXT("FIRING RANGE"), TEXT("Lanes out to 100 metres, a house to clear and walls to climb. Take any gun and set your sensitivity."), false, false, true },
 	};
 	return Table;

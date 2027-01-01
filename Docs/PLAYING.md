@@ -114,6 +114,7 @@ Picked in the main menu.
 - **Privolye.** A city that was abandoned in a hurry forty years ago, inspired by Pripyat but with its own streets and an invented name. By far the biggest map, 280 by 220 metres, and it starts with 17 bots, or nine against nine. Flats, a hotel, a school, a supermarket, a theatre and a fairground with a big wheel, most of them open inside. Ten quad bikes, eight 4x4s and seven trucks to drive.
 - **The Showroom.** Vanterre, an invented car maker's dealership at dusk: a double-height glass hall with cars on turntables, a gallery and offices above, a workshop with cars up on lifts, a forecourt of used cars and the street. Cars in the hall blow up like any other. You can shoot through the big windows but not walk through them. Three quad bikes, two 4x4s and a truck.
 - **Ashgrove Works.** The factory where those cars are built: a press shop, robots welding bodies, a paint booth you can walk through, an assembly line with bodies carried overhead, a control room, a T-shaped catwalk over the middle, and a yard full of new cars. Two quad bikes, three tugs, two 4x4s and a truck.
+- **Glevum Cross.** The first part of Glevum, a version of Gloucester built on its real street plan. The four gate streets meet at the Cross under St Michael's Tower, with lanes and yards behind them, sixteen shops you can walk into, a shopping arcade from Eastgate Street round to Southgate Street, and an old coaching inn with a galleried yard. Every business in it is made up. 300 by 280 metres, so it starts with 17 bots like Privolye. Two quad bikes, three 4x4s and a truck.
 
 ## Night and rain
 
@@ -162,7 +163,7 @@ Face a wall and press jump. You go over anything up to about two metres, on to c
 
 ## Vehicles
 
-Quad bikes wait on Saltwell, Upper Fennick, Halden Field, Hazel Avenue, Aldermoor, Skerry, Longacre, Privolye, the Showroom and Ashgrove. Baggage tugs are at Halden Field, Aldermoor, Skerry, Longacre and Ashgrove. Privolye, the Showroom and Ashgrove also have 4x4s, which are the fastest thing here, and trucks, which are slow to get going and hardly notice what they hit. Walk up to one and press F. The driver cannot shoot, but anyone you hit at speed dies and it counts as your kill. Slow bumps only push people. You are easy to hit on one, and hitting a wall costs you most of your speed. A bike left alone for a while goes back to where it started.
+Quad bikes wait on Saltwell, Upper Fennick, Halden Field, Hazel Avenue, Aldermoor, Skerry, Longacre, Privolye, the Showroom, Ashgrove and Glevum Cross. Baggage tugs are at Halden Field, Aldermoor, Skerry, Longacre and Ashgrove. Privolye, the Showroom, Ashgrove and Glevum Cross also have 4x4s, which are the fastest thing here, and trucks, which are slow to get going and hardly notice what they hit. Walk up to one and press F. The driver cannot shoot, but anyone you hit at speed dies and it counts as your kill. Slow bumps only push people. You are easy to hit on one, and hitting a wall costs you most of your speed. A bike left alone for a while goes back to where it started.
 
 **Passengers** can shoot. A quad bike or a tug takes one behind the driver, a 4x4 two on its running boards, and a truck four in the back. Press F at something your side is driving to get on. Bots get on with you, and stop for you to get on with them.
 
