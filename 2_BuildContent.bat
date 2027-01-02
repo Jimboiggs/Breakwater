@@ -9,7 +9,7 @@ if not exist "%~dp0Binaries\Win64\UnrealEditor-Breakwater.dll" goto nocode
 echo This imports the models, textures, animations and sounds, then builds the maps and the firing range.
 echo It replaces the generated folders inside Content, including any changes you made to them in the editor.
 echo It starts by downloading six free photo-scanned surfaces from polyhaven.com. If you are offline it uses its own.
-echo The first run takes a while, perhaps twenty minutes or more. After that, models that have not changed are left alone.
+echo The first run takes a long while, perhaps an hour or more. After that, models that have not changed are left alone.
 echo As long as text keeps scrolling, it is working. To start from nothing again, delete Saved\BWModels.txt first.
 echo.
 pause
