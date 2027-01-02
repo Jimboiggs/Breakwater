@@ -126,6 +126,8 @@ public:
 	UPROPERTY(Config) bool bRewards;				// killstreak rewards
 	UPROPERTY(Config) int32 BigBotCount;			// the same two for maps marked as big
 	UPROPERTY(Config) int32 BigTeamSize;
+	UPROPERTY(Config) int32 RoyaleBots;				// battle royale: everybody you are up against
+	UPROPERTY(Config) int32 RoyaleMap;				// and the map it was last played on
 	UPROPERTY(Config) int32 Mission;				// the one picked in the menu
 	UPROPERTY(Config) int32 MissionsOpen;			// how many can be played so far
 
@@ -134,8 +136,12 @@ public:
 	UPROPERTY(Config) FString JoinAddress;			// the last one typed
 	UPROPERTY(Config) bool bSplitFriends;			// team games: friends on both sides
 
-	/** The map that was picked before trying the firing range. */
+	/** The map that was picked before trying a mode that has maps of its own. */
 	int32 MapBefore = 0;
+	/** Changes the mode, and the map with it if this one isn't for that. */
+	void PickMode(EBWMode Wanted);
+	/** The next map this mode can be played on. */
+	void StepMap(int32 Way);
 
 	/** Set while a different map loads, so the match starts by itself once we get there. */
 	bool bStartOnLoad = false;

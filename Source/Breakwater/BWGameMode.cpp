@@ -11,6 +11,7 @@
 #include "BWQuad.h"
 #include "BWRewards.h"
 #include "BWRocket.h"
+#include "BWRoyale.h"
 #include "BWSettings.h"
 #include "BWStory.h"
 #include "BWTarget.h"
@@ -168,6 +169,11 @@ void ABWGameMode::StartMatch(const FBWMatchOptions& InOptions)
 		StartRound();
 		return;
 	}
+	if (Is(EBWMode::Royale))
+	{
+		StartRoyale();
+		return;
+	}
 	if (Options.bTest)
 	{
 		Options.TimeLimit = 360000.f;
@@ -215,7 +221,7 @@ void ABWGameMode::Admit(ABWPlayerController* Player)
 	}
 	if (Phase != EBWMatchPhase::Countdown && Phase != EBWMatchPhase::Playing) { return; }		// the next match picks them up
 	Enrol(Player);
-	FitBots(true);
+	if (!Is(EBWMode::Royale) || IsArriving()) { FitBots(true); }		// nobody gives up their place once they have landed
 	if (Is(EBWMode::Search) && Phase == EBWMatchPhase::Playing) { Player->OnKilledBy(nullptr, nullptr, -1.f); }		// watch until the next round
 	else { SpawnFighter(Player); }
 	if (Is(EBWMode::Infected)) { CountInfected(); }
@@ -234,7 +240,8 @@ void ABWGameMode::Logout(AController* Exiting)
 	{
 		if (Other != Player && State) { Other->Notify(FString::Printf(TEXT("%s LEFT"), *State->GetPlayerName().ToUpper()), FString(), EBWTone::Plain); }
 	}
-	if (bWasIn && (Phase == EBWMatchPhase::Countdown || Phase == EBWMatchPhase::Playing)) { FitBots(!Is(EBWMode::Search) || Phase == EBWMatchPhase::Countdown); }		// a bot takes the place
+	if (Is(EBWMode::Royale)) { CheckLast(); }
+	else if (bWasIn && (Phase == EBWMatchPhase::Countdown || Phase == EBWMatchPhase::Playing)) { FitBots(!Is(EBWMode::Search) || Phase == EBWMatchPhase::Countdown); }		// a bot takes the place
 	if (Is(EBWMode::Search)) { CheckRound(); }
 	if (Is(EBWMode::Survival)) { CheckStanding(); }
 	if (Is(EBWMode::Infected)) { CountInfected(); }
@@ -280,6 +287,9 @@ void ABWGameMode::ClearField()
 	for (TActorIterator<ABWAirstrike> It(GetWorld()); It; ++It) { Loose.Add(*It); }
 	for (TActorIterator<ABWBomb> It(GetWorld()); It; ++It) { Loose.Add(*It); }
 	for (TActorIterator<ABWRocket> It(GetWorld()); It; ++It) { Loose.Add(*It); }
+	for (TActorIterator<ABWLoot> It(GetWorld()); It; ++It) { Loose.Add(*It); }
+	for (TActorIterator<ABWRing> It(GetWorld()); It; ++It) { Loose.Add(*It); }
+	for (TActorIterator<ABWPlane> It(GetWorld()); It; ++It) { Loose.Add(*It); }
 	for (AActor* Each : Loose)
 	{
 		if (Each) { Each->Destroy(); }
@@ -687,7 +697,9 @@ FTransform ABWGameMode::ChooseSpawn(const AController* Who)
 
 void ABWGameMode::SpawnFighter(AController* Who)
 {
-	if (Who && Yard) { SpawnFighterAt(Who, ChooseSpawn(Who), Options.Difficulty); }
+	if (!Who || !Yard) { return; }
+	if (Is(EBWMode::Royale)) { Board(Who); }
+	else { SpawnFighterAt(Who, ChooseSpawn(Who), Options.Difficulty); }
 }
 
 ABWCharacter* ABWGameMode::SpawnFighterAt(AController* Who, const FTransform& Spot, EBWDifficulty Skill)
@@ -707,6 +719,7 @@ ABWCharacter* ABWGameMode::SpawnFighterAt(AController* Who, const FTransform& Sp
 	const ABWPlayerState* Identity = Who->GetPlayerState<ABWPlayerState>();
 	if (bPlayer) { Fighter->OutfitIndex = Identity && Identity->Team == BWTeam::Away ? 2 : 1; }		// 1 matches the sleeves you see in first person
 	Fighter->Team = Identity ? Identity->Team : BWTeam::None;
+	Fighter->bDropsIn = Is(EBWMode::Royale);
 	Fighter->FinishSpawning(At);
 
 	Fighters.RemoveAll([](const TObjectPtr<ABWCharacter>& F) { return !F || !F->IsAlive(); });
@@ -715,6 +728,11 @@ ABWCharacter* ABWGameMode::SpawnFighterAt(AController* Who, const FTransform& Sp
 	const FRotator Facing(0.f, Spot.Rotator().Yaw, 0.f);
 	Who->SetControlRotation(Facing);
 	if (APlayerController* Player = Cast<APlayerController>(Who); Player && !Player->IsLocalController()) { Player->ClientSetRotation(Facing, true); }
+	if (Is(EBWMode::Royale))
+	{
+		Fighter->Strip();
+		return Fighter;
+	}
 	Arm(Fighter, Identity, true);
 	if (Options.HasFixedGun(Fighter->Team))
 	{
@@ -805,6 +823,7 @@ int32 ABWGameMode::ResultFor(const ABWPlayerState* Mine) const
 	if (!Mine) { return 0; }
 	if (IsStory()) { return Story && Story->IsComplete() ? 1 : -1; }
 	if (Is(EBWMode::Survival)) { return 0; }		// nobody wins this one. It is about how far you get
+	if (Is(EBWMode::Royale)) { return Mine->Finish == 1 ? 1 : -1; }
 	if (Is(EBWMode::Infected)) { return (Mine->Team == BWTeam::Home) == (TeamScores[BWTeam::Home] > 0) ? 1 : -1; }
 	if (IsTeamGame()) { return FMath::Sign(TeamScores[BWTeam::Home] - TeamScores[BWTeam::Away]) * (Mine->Team == BWTeam::Away ? -1 : 1); }
 	int32 BestOther = 0;
@@ -852,6 +871,7 @@ void ABWGameMode::Tick(float DeltaSeconds)
 		case EBWMode::Infected: TickInfected(); break;
 		case EBWMode::Search: TickSearch(); break;
 		case EBWMode::Survival: TickSurvival(); break;
+		case EBWMode::Royale: TickRoyale(); break;
 		default: break;
 		}
 		if (!IsPlaying()) { return; }
@@ -861,6 +881,11 @@ void ABWGameMode::Tick(float DeltaSeconds)
 			for (ABWCharacter* Fighter : Everyone)
 			{
 				if (!Fighter || !Fighter->IsAlive() || Fighter->GetActorLocation().Z > Yard->Abyss) { continue; }
+				if (Is(EBWMode::Royale))
+				{
+					Rescue(Fighter);		// one life, so it had better not end in a dock
+					continue;
+				}
 				if (Yard->bSea) { BWBlast::Tell(GetWorld(), EBWBang::Splash, Fighter->GetActorLocation(), 1.f, nullptr); }
 				Fighter->Perish(EBWCause::Fall);
 			}
@@ -921,6 +946,7 @@ void ABWGameMode::ReportKill(ABWCharacter* Killer, ABWCharacter* Victim, bool bH
 		}
 	}
 	for (ABWPlayerController* Player : People()) { Player->OnKillReported(KillerState, VictimState, Gun, bHeadshot, Cause); }
+	if (Is(EBWMode::Royale)) { Retire(Victim, VictimState); }
 	if (VictimController)
 	{
 		VictimController->UnPossess();
@@ -942,6 +968,11 @@ void ABWGameMode::ReportKill(ABWCharacter* Killer, ABWCharacter* Victim, bool bH
 	if (Is(EBWMode::Search))
 	{
 		CheckRound();
+		return;
+	}
+	if (Is(EBWMode::Royale))
+	{
+		CheckLast();
 		return;
 	}
 	if (Is(EBWMode::Survival))

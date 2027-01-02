@@ -8,6 +8,7 @@
 #include "BWPoint.h"
 #include "BWQuad.h"
 #include "BWRewards.h"
+#include "BWRoyale.h"
 #include "BWSettings.h"
 #include "BWSpeedTest.h"
 #include "BWStory.h"
@@ -75,12 +76,13 @@ int32 SBWHud::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry,
 		++LayerId;
 		if (Fighter->IsScopedIn()) { PaintScope(D); }
 		++LayerId;
-		PaintCrosshair(D, *Player);
-		if (!Fighter->IsRiding()) { PaintAmmo(D, *Player); }
+		if (!Fighter->IsDropping()) { PaintCrosshair(D, *Player); }
+		if (!Fighter->IsRiding() && !Fighter->IsDropping()) { PaintAmmo(D, *Player); }
 		PaintRiding(D, *Player);
 		PaintUse(D, *Player);
 		PaintGrenades(D, *Player);
 		if (Mode->HasRewards()) { PaintRewards(D, *Player); }
+		if (Mode->Is(EBWMode::Royale)) { PaintLoot(D, *Player); }
 		if (Mode->IsRange()) { PaintRange(D, *Player); }
 	}
 	++LayerId;
@@ -132,6 +134,7 @@ FString SBWHud::Brief(const ABWGameState& Mode, int32 Us)
 	case EBWMode::Search: return FString::Printf(TEXT("Round %d. %s. First team to %d rounds"), Mode.GetRound().Number, Mode.GetRound().Attackers == Us ? TEXT("You are attacking") : TEXT("You are defending"), Limit);
 	case EBWMode::Survival: return TEXT("Stay together. Anyone who goes down can be picked up again, if somebody gets there");
 	case EBWMode::TeamDeathmatch: return FString::Printf(TEXT("You are with the %s. First team to %d"), Side, Limit);
+	case EBWMode::Royale: return TEXT("One life. Find a gun, keep inside the ring, and be the last one left");
 	default: return FString::Printf(TEXT("First to %d eliminations"), Limit);
 	}
 }
@@ -190,6 +193,7 @@ static const TCHAR* CauseVerb(EBWCause Cause)
 	case EBWCause::Quad: return TEXT("RUN OVER");
 	case EBWCause::Fire: return TEXT("BURNED");
 	case EBWCause::Fall: return TEXT("SENT OVER THE EDGE");
+	case EBWCause::Ring: return TEXT("LEFT OUTSIDE");
 	case EBWCause::Melee: return TEXT("KNOCKED DOWN");
 	case EBWCause::Knife: return TEXT("STUCK");
 	default: return TEXT("BLOWN UP");
@@ -423,6 +427,11 @@ void SBWHud::PaintScore(FBWDraw& D, const ABWPlayerController& Player) const
 		PaintRound(D, Player);
 		return;
 	}
+	if (Mode->Is(EBWMode::Royale))
+	{
+		PaintRoyale(D, Player);
+		return;
+	}
 	if (Mode->IsTeamGame())
 	{
 		PaintTeamScore(D, *Mode, MySide(Player));
@@ -516,6 +525,7 @@ void SBWHud::PaintRadar(FBWDraw& D, const ABWPlayerController& Player) const
 		D.Rect(At.X - S * 0.5f, At.Y - S * 0.5f, S, S, Ink);
 	};
 	const ABWGameState* Rules = ABWGameState::Get(&Player);
+	if (const ABWRing* Ring = Rules->GetRing()) { PaintRing(D, *Ring, ToRadar, Here, 2700.0, 2.5f); }
 	for (const ABWQuad* Quad : Rules->GetQuads())
 	{
 		if (Quad && !Quad->GetDriver()) { Dot(Quad->GetActorLocation(), 8.f, Accent, false); }
@@ -645,6 +655,15 @@ void SBWHud::PaintMap(FBWDraw& D, const ABWPlayerController& Player) const
 		const FVector2D Side(-Way.Y, Way.X);
 		D.Triangles({ At + Way * R * 1.25f, At - Way * R * 0.85f + Side * R * 0.85f, At - Way * R * 0.85f - Side * R * 0.85f }, { Ink });
 	};
+	if (const ABWRing* Ring = Rules->GetRing()) { PaintRing(D, *Ring, ToMap, FVector2D::ZeroVector, 1.e9, 3.f); }
+	const ABWPlane* Plane = Rules->GetPlane();
+	if (Plane && !Plane->IsPast())
+	{
+		// The way it is going, and how far along it has got.
+		const FVector2D Nose = ToMap(FVector2D(Plane->GetPlace()));
+		D.Line(ToMap(FVector2D(Plane->GetStart())), ToMap(FVector2D(Plane->GetFinish())), FLinearColor(1.f, 1.f, 1.f, 0.55f), 2.f);
+		Arrow(Nose, FMath::DegreesToRadians((float)Plane->GetWay().Rotation().Yaw), 11.f, White);
+	}
 	bool bRides = false;
 	for (const ABWQuad* Quad : Rules->GetQuads())
 	{
@@ -753,6 +772,11 @@ void SBWHud::PaintMap(FBWDraw& D, const ABWPlayerController& Player) const
 	Key(Rules->GetUavTime(Player.GetPlayerState<ABWPlayerState>()) > 0.f ? TEXT("ENEMY") : TEXT("GUNFIRE"), Theirs());
 	if (bRides) { Key(TEXT("VEHICLE"), Accent); }
 	if (Marks.Num()) { Key(TEXT("OBJECTIVE"), Accent); }
+	if (Rules->GetRing())
+	{
+		Key(TEXT("THE RING"), Accent);
+		Key(TEXT("WHERE IT STOPS"), White);
+	}
 	if (bPointing)
 	{
 		D.Text(TEXT("WHERE DO YOU WANT IT?"), Corner.X + Size.X * 0.5f, Corner.Y - 54.f, 34.f, Accent, 0.5f);
@@ -780,6 +804,7 @@ static const TCHAR* CauseName(EBWCause Cause, EBWWeapon Weapon)
 	case EBWCause::Knife: return TEXT("Throwing knife");
 	case EBWCause::Bomb: return TEXT("Bomb");
 	case EBWCause::Turned: return TEXT("Infected");
+	case EBWCause::Ring: return TEXT("The ring");
 	default: return FBWData::Weapon(Weapon).AssetName;
 	}
 }
@@ -1292,6 +1317,7 @@ void SBWHud::PaintDeath(FBWDraw& D, const ABWPlayerController& Player) const
 	case EBWCause::Knife: How = TEXT("THROWING KNIFE"); break;
 	case EBWCause::Bomb: Nobody = TEXT("THE BOMB"); break;
 	case EBWCause::Turned: Nobody = TEXT("YOU ARE INFECTED"); break;
+	case EBWCause::Ring: Nobody = TEXT("YOU WERE LEFT OUTSIDE THE RING"); break;
 	default: break;
 	}
 	const TCHAR* Verb = TEXT("BLOWN UP BY");
@@ -1301,13 +1327,19 @@ void SBWHud::PaintDeath(FBWDraw& D, const ABWPlayerController& Player) const
 	case EBWCause::Bullet: case EBWCause::Melee: case EBWCause::Knife: Verb = TEXT("ELIMINATED BY"); break;
 	case EBWCause::Fire: Verb = TEXT("BURNED BY"); break;
 	case EBWCause::Fall: Verb = Feed.KilledBy.IsEmpty() ? TEXT("") : TEXT("SENT OVER BY"); break;
-	case EBWCause::Turned: Verb = TEXT(""); break;
+	case EBWCause::Turned: case EBWCause::Ring: Verb = TEXT(""); break;
 	default: break;
 	}
 	D.Text(Verb, D.Width * 0.5f, 806.f, 22.f, Danger, 0.5f);
 	D.Text(Feed.KilledBy.IsEmpty() ? FString(Nobody) : Feed.KilledBy.ToUpper(), D.Width * 0.5f, 828.f, 50.f, White, 0.5f);
 	if (!Feed.KilledBy.IsEmpty()) { D.Text(FString::Printf(TEXT("%s%s"), How, Feed.bKilledByHead ? TEXT("  /  HEADSHOT") : TEXT("")), D.Width * 0.5f, 890.f, 21.f, Dim, 0.5f, false); }
 	const float Wait = Player.GetRespawnRemaining();
+	if (Mode->Is(EBWMode::Royale))
+	{
+		const ABWPlayerState* State = Player.GetPlayerState<ABWPlayerState>();
+		if (State && State->Finish > 0) { D.Text(FString::Printf(TEXT("YOU CAME %s OF %d"), *Ordinal(State->Finish), Mode->GetStandings().Num()), D.Width * 0.5f, 922.f, 34.f, Accent, 0.5f); }
+		return;
+	}
 	if (Feed.bOut)
 	{
 		D.Text(Mode->Is(EBWMode::Search) ? TEXT("Out until the next round") : TEXT("Back when this wave is over"), D.Width * 0.5f, 926.f, 25.f, White, 0.5f, false);
@@ -1337,7 +1369,7 @@ void SBWHud::PaintStandings(FBWDraw& D, const ABWPlayerController& Player, float
 	D.Text(TEXT("KILLS"), ColK, Y, 18.f, Dim, 1.f, false);
 	D.Text(TEXT("DEATHS"), ColD, Y, 18.f, Dim, 1.f, false);
 	D.Text(TEXT("K/D"), ColR, Y, 18.f, Dim, 1.f, false);
-	D.Text(Mode->IsDomination() || Mode->Is(EBWMode::Hardpoint) ? TEXT("TAKEN") : Mode->Is(EBWMode::Search) ? TEXT("BOMBS") : Mode->Is(EBWMode::Survival) ? TEXT("HELPED") : Mode->IsGunGame() ? TEXT("GUN") : TEXT("STREAK"), ColS, Y, 18.f, Dim, 1.f, false);
+	D.Text(Mode->Is(EBWMode::Royale) ? TEXT("CAME") : Mode->IsDomination() || Mode->Is(EBWMode::Hardpoint) ? TEXT("TAKEN") : Mode->Is(EBWMode::Search) ? TEXT("BOMBS") : Mode->Is(EBWMode::Survival) ? TEXT("HELPED") : Mode->IsGunGame() ? TEXT("GUN") : TEXT("STREAK"), ColS, Y, 18.f, Dim, 1.f, false);
 	Y += 28.f;
 
 	auto Table = [&](int32 Team, const FLinearColor& Side)
@@ -1355,7 +1387,7 @@ void SBWHud::PaintStandings(FBWDraw& D, const ABWPlayerController& Player, float
 			D.Text(FString::FromInt(S->Kills), ColK, Y + Pad, Letter, White, 1.f);
 			D.Text(FString::FromInt(S->Deaths), ColD, Y + Pad, Letter, White, 1.f, false);
 			D.Text(FString::Printf(TEXT("%.2f"), S->Deaths ? (float)S->Kills / S->Deaths : (float)S->Kills), ColR, Y + Pad, Letter, White, 1.f, false);
-			D.Text(FString::FromInt(Mode->IsDomination() || Mode->Is(EBWMode::Hardpoint) || Mode->Is(EBWMode::Search) || Mode->Is(EBWMode::Survival) ? S->Captures : Mode->IsGunGame() ? FMath::Min(S->Rung + 1, Mode->GetOptions().ScoreLimit) : S->BestStreak), ColS, Y + Pad, Letter, White, 1.f, false);
+			D.Text(Mode->Is(EBWMode::Royale) ? (S->Finish > 0 ? Ordinal(S->Finish) : FString(TEXT("-"))) : FString::FromInt(Mode->IsDomination() || Mode->Is(EBWMode::Hardpoint) || Mode->Is(EBWMode::Search) || Mode->Is(EBWMode::Survival) ? S->Captures : Mode->IsGunGame() ? FMath::Min(S->Rung + 1, Mode->GetOptions().ScoreLimit) : S->BestStreak), ColS, Y + Pad, Letter, White, 1.f, false);
 			Y += Row;
 		}
 	};

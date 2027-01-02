@@ -74,6 +74,8 @@ public:
 	void PlayAt(const UObject* WorldContext, USoundWave* Sound, const FVector& Location, float Volume = 1.f, float Pitch = 1.f, bool bLoud = false) const;
 	void Play2D(const UObject* WorldContext, USoundWave* Sound, float Volume = 1.f, float Pitch = 1.f) const;
 	USoundAttenuation* GetVehicleFalloff() const { return VehicleFalloff; }
+	/** For what can be heard a hundred metres off. */
+	USoundAttenuation* GetLoudFalloff() const { return GunFalloff; }
 	USoundWave* RandomOf(const TArray<TObjectPtr<USoundWave>>& Sounds) const;
 
 	UPROPERTY() TArray<FBWWeaponAssets> Weapons;
@@ -131,6 +133,19 @@ public:
 	UPROPERTY() TObjectPtr<UStaticMesh> FlagCloth;
 	UPROPERTY() TArray<TObjectPtr<UMaterialInterface>> FlagPaints;	// nobody's, Home's, Away's
 	UPROPERTY() TObjectPtr<UStaticMesh> Bomb;						// the one people plant
+	// Battle royale.
+	UPROPERTY() TObjectPtr<UStaticMesh> DropPlane;
+	UPROPERTY() TObjectPtr<UStaticMesh> Canopy;						// a parachute, lines and all, hung from the shoulders
+	UPROPERTY() TObjectPtr<UStaticMesh> RingWall;					// a tube one metre in radius and one metre high
+	UPROPERTY() TObjectPtr<UStaticMesh> LootAmmo;
+	UPROPERTY() TObjectPtr<UStaticMesh> LootPlate;
+	UPROPERTY() TObjectPtr<UStaticMesh> LootRing;					// the glow on the floor round something worth having
+	UPROPERTY() TArray<TObjectPtr<UMaterialInterface>> LootLooks;	// for guns, armour and the rest
+	UPROPERTY() TObjectPtr<USoundWave> PlaneLoop;
+	UPROPERTY() TObjectPtr<USoundWave> WindLoop;					// in your ears on the way down
+	UPROPERTY() TObjectPtr<USoundWave> ChuteOpen;
+	UPROPERTY() TObjectPtr<USoundWave> PickUp;
+	UPROPERTY() TObjectPtr<USoundWave> PlateOn;
 	UPROPERTY() TObjectPtr<UStaticMesh> Rocket;
 	UPROPERTY() TObjectPtr<USoundWave> RocketLoop;
 	UPROPERTY() TObjectPtr<USoundWave> KnifeStick;

@@ -10,6 +10,7 @@
 #include "BWPoint.h"
 #include "BWQuad.h"
 #include "BWRewards.h"
+#include "BWRoyale.h"
 #include "BWStory.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -30,6 +31,7 @@ void ABWPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 	DOREPLIFETIME(ABWPlayerState, BestStreak);
 	DOREPLIFETIME(ABWPlayerState, Rung);
 	DOREPLIFETIME(ABWPlayerState, Captures);
+	DOREPLIFETIME(ABWPlayerState, Finish);
 	DOREPLIFETIME(ABWPlayerState, Team);
 	DOREPLIFETIME(ABWPlayerState, bIn);
 	DOREPLIFETIME_CONDITION(ABWPlayerState, Run, COND_OwnerOnly);
@@ -72,6 +74,9 @@ void ABWGameState::BeginPlay()
 	for (TActorIterator<ABWPoint> It(GetWorld()); It; ++It) { Keep(*It, true); }
 	for (TActorIterator<ABWAirstrike> It(GetWorld()); It; ++It) { Keep(*It); }
 	for (TActorIterator<ABWBomb> It(GetWorld()); It; ++It) { Keep(*It); }
+	for (TActorIterator<ABWLoot> It(GetWorld()); It; ++It) { Keep(*It, true); }
+	for (TActorIterator<ABWRing> It(GetWorld()); It; ++It) { Keep(*It, true); }
+	for (TActorIterator<ABWPlane> It(GetWorld()); It; ++It) { Keep(*It, true); }
 }
 
 void ABWGameState::Publish(EBWMatchPhase InPhase, float InPhaseEnds, const FBWMatchOptions& InOptions, int32 HomeScore, int32 AwayScore, const FBWRound& InRound)
@@ -126,6 +131,12 @@ TArray<ABWPlayerState*> ABWGameState::GetStandings() const
 		ABWPlayerState* State = Cast<ABWPlayerState>(Each);
 		if (State && State->bIn) { Out.Add(State); }
 	}
+	if (Is(EBWMode::Royale))
+	{
+		// Whoever is still in it, then everybody else in the order they lasted.
+		Out.StableSort([](const ABWPlayerState& A, const ABWPlayerState& B) { return A.Finish != B.Finish ? A.Finish < B.Finish : A.Kills > B.Kills; });
+		return Out;
+	}
 	Out.StableSort([this](const ABWPlayerState& A, const ABWPlayerState& B) { return ScoreOf(&A) != ScoreOf(&B) ? ScoreOf(&A) > ScoreOf(&B) : A.Kills != B.Kills ? A.Kills > B.Kills : A.Deaths < B.Deaths; });
 	return Out;
 }
@@ -144,6 +155,20 @@ void ABWGameState::Keep(ABWGrenade* Each, bool bHere) { KeepIn(Grenades, Each, b
 void ABWGameState::Keep(ABWFire* Each, bool bHere) { KeepIn(Fires, Each, bHere); }
 void ABWGameState::Keep(ABWSmoke* Each, bool bHere) { KeepIn(Smokes, Each, bHere); }
 void ABWGameState::Keep(ABWDrone* Each, bool bHere) { KeepIn(Drones, Each, bHere); }
+
+void ABWGameState::Keep(ABWLoot* Each, bool bHere) { KeepIn(Loot, Each, bHere); }
+
+void ABWGameState::Keep(ABWRing* Each, bool bHere)
+{
+	if (bHere) { Ring = Each; }
+	else if (Ring.Get() == Each) { Ring = nullptr; }		// unless the next one is here already
+}
+
+void ABWGameState::Keep(ABWPlane* Each, bool bHere)
+{
+	if (bHere) { Plane = Each; }
+	else if (Plane.Get() == Each) { Plane = nullptr; }
+}
 
 void ABWGameState::Keep(ABWBomb* Each) { Bomb = Each; }
 void ABWGameState::Keep(ABWAirstrike* Each) { Strike = Each; }
@@ -168,6 +193,17 @@ int32 ABWGameState::CountAlive(int32 Team) const
 {
 	int32 Out = 0;
 	for (const ABWCharacter* Who : Fighters) { Out += Who && Who->IsAlive() && Who->Team == Team ? 1 : 0; }
+	return Out;
+}
+
+int32 ABWGameState::CountLeft() const
+{
+	int32 Out = 0;
+	for (const APlayerState* Each : PlayerArray)
+	{
+		const ABWPlayerState* State = Cast<ABWPlayerState>(Each);
+		Out += State && State->bIn && State->Finish == 0 ? 1 : 0;
+	}
 	return Out;
 }
 

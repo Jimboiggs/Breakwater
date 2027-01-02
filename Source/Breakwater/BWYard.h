@@ -60,6 +60,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Yard") TArray<FBWMapBlock> Blocks;
 	UPROPERTY(EditAnywhere, Category = "Yard") TArray<FVector> Points;			// Domination: A, B and C
 	UPROPERTY(EditAnywhere, Category = "Yard") TArray<FBWPass> Passes;
+	UPROPERTY(EditAnywhere, Category = "Yard") TArray<FVector> Loot;				// battle royale: where there may be something to find
 	UPROPERTY(EditAnywhere, Category = "Yard") TArray<FBWRangeTarget> Targets;
 	UPROPERTY(EditAnywhere, Category = "Yard") FTransform MenuCamera;
 	UPROPERTY(EditAnywhere, Category = "Yard") float Ceiling = 150.f;			// where the bots' grid starts looking down from

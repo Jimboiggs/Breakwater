@@ -18,7 +18,7 @@ You need Windows, tens of gigabytes free for Unreal and Visual Studio, and a gra
 ### 4. The game
 - Clone this repository, or download it as a ZIP, to a short path such as `C:\Games\Breakwater`. Avoid OneDrive folders: long paths and syncing both cause build errors.
 - Run `1_BuildGame.bat` (compiles the code).
-- Run `2_BuildContent.bat` (downloads six photo-scanned surfaces from Poly Haven, imports the art and builds the sixteen maps and the firing range). It ends with a list of PASS and FAIL lines, saved as `SetupReport.txt`.
+- Run `2_BuildContent.bat` (downloads six photo-scanned surfaces from Poly Haven, imports the art and builds the maps and the firing range). The first run takes a while, perhaps twenty minutes or more. Later runs leave any model that has not changed as it is. It ends with a list of PASS and FAIL lines, saved as `SetupReport.txt`.
 - Run `3_Play.bat`. The first start is slow because Unreal compiles shaders. Later starts are quick.
 
 If anything stops or shows FAIL, the reason is in the file it names.

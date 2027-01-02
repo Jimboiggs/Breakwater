@@ -16,6 +16,7 @@ class ABWGrenade;
 class ABWPlayerController;
 class ABWPoint;
 class ABWQuad;
+class ABWRing;
 class ABWSmoke;
 class ABWStory;
 class ABWTarget;
@@ -68,6 +69,8 @@ public:
 	bool IsDomination() const { return Options.Mode == EBWMode::Domination; }
 	bool IsGunGame() const { return Options.Mode == EBWMode::GunGame; }
 	bool IsRange() const { return Options.Mode == EBWMode::Range; }
+	/** On the way in, or about to be. */
+	bool IsArriving() const;
 	/** What the mode counts for one player: kills, or guns in a gun game. */
 	int32 ScoreOf(const ABWPlayerState* Who) const { return !Who ? 0 : IsGunGame() ? Who->Rung : Who->Kills; }
 	/** The mission being played, if any. */
@@ -83,6 +86,7 @@ public:
 	const TArray<TObjectPtr<ABWDrone>>& GetDrones() const { return Match().GetDrones(); }
 	const TArray<TObjectPtr<ABWPoint>>& GetPoints() const { return Match().GetPoints(); }
 	const ABWAirstrike* GetStrike() const { return Match().GetStrike(); }
+	const ABWRing* GetRing() const { return Match().GetRing(); }
 	bool IsSmokeBetween(const FVector& From, const FVector& To) const { return Match().IsSmokeBetween(From, To); }
 
 	// ---- Killstreak rewards
@@ -174,6 +178,16 @@ private:
 	void SendOne();
 	void TickSurvival();
 	void CheckStanding();
+	// ---- Battle royale
+	void StartRoyale();
+	/** Into the plane, or only to watch if it has gone. */
+	void Board(AController* Who);
+	void TickRoyale();
+	/** Somebody is out of it. */
+	void Retire(ABWCharacter* Body, ABWPlayerState* State);
+	void CheckLast();
+	/** Out of the water, or back from wherever they fell to. */
+	void Rescue(ABWCharacter* Who);
 
 	struct FSweep
 	{
@@ -199,6 +213,8 @@ private:
 	bool bTurning = false;			// infected: it has started
 	float NextSweep = 0.f;
 	float NextTally = 0.f;
+	int32 RingSaid = 0;				// battle royale: what everybody has been told about the ring so far
+	TMap<TWeakObjectPtr<ABWCharacter>, float> Rescued;
 
 	TArray<FPendingSpawn> Pending;
 	TArray<float> SpawnLastUsed;

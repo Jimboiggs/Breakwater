@@ -52,6 +52,7 @@ enum class EBWMode : uint8
 	Infected,		// whoever they kill joins them
 	Search,			// one life a round, and a bomb
 	Survival,		// your side against wave after wave
+	Royale,			// down by parachute with one life, and the last one left wins
 	Count UMETA(Hidden)
 };
 
@@ -94,7 +95,18 @@ enum class EBWCause : uint8
 	Rocket,
 	Knife,			// thrown
 	Bomb,			// the one people plant
-	Turned			// joined the infected without anybody's help
+	Turned,			// joined the infected without anybody's help
+	Ring			// left outside in a battle royale
+};
+
+/** What can be lying about in a battle royale. */
+UENUM()
+enum class EBWLoot : uint8
+{
+	Gun,
+	Ammo,
+	Plate,			// armour
+	Gear
 };
 
 /** What a run of kills without dying earns you. */
@@ -222,6 +234,7 @@ struct BREAKWATER_API FBWMapInfo
 	bool bRoof = false;		// nothing can be dropped on it from above
 	bool bRange = false;	// the firing range, which has a mode to itself
 	const TCHAR* Credit = nullptr;	// whose map it was drawn from, if it is a real place
+	bool bRoyale = false;	// made for a battle royale, and too big for anything else
 };
 
 struct BREAKWATER_API FBWRewardSpec
@@ -337,6 +350,8 @@ struct BREAKWATER_API FBWData
 	static const TArray<EBWWeapon>& Ladder();
 	static const TArray<FBWMapInfo>& Maps();
 	static const FBWMapInfo& Map(int32 Index);
+	/** Whether this mode can be played there. The firing range and the battle royale have maps to themselves. */
+	static bool Fits(int32 Map, EBWMode Playing);
 	static const TCHAR* TeamName(int32 Team, EBWMode Playing = EBWMode::TeamDeathmatch);
 	static const TCHAR* SkyName(EBWSky Sky);
 };
@@ -362,11 +377,11 @@ struct BREAKWATER_API FBWMatchOptions
 	UPROPERTY() bool bTest = false;				// the frame rate test: bots only, with nobody at the controls
 
 	/** Two sides, in other words: true in the story as well. */
-	bool IsTeamGame() const { return Mode != EBWMode::FreeForAll && Mode != EBWMode::GunGame && Mode != EBWMode::Range; }
+	bool IsTeamGame() const { return Mode != EBWMode::FreeForAll && Mode != EBWMode::GunGame && Mode != EBWMode::Range && Mode != EBWMode::Royale; }
 	/** Everybody holds what the mode gives them. */
 	bool HasFixedGun(int32 Team) const { return Mode == EBWMode::GunGame || (Mode == EBWMode::Infected && Team == BWTeam::Away); }
 	/** Killstreak rewards make no sense in all of them. */
-	bool HasRewards() const { return bRewards && Mode != EBWMode::Story && Mode != EBWMode::GunGame && Mode != EBWMode::Range && Mode != EBWMode::Infected && Mode != EBWMode::Search; }
+	bool HasRewards() const { return bRewards && Mode != EBWMode::Story && Mode != EBWMode::GunGame && Mode != EBWMode::Range && Mode != EBWMode::Infected && Mode != EBWMode::Search && Mode != EBWMode::Royale; }
 	bool HasRides() const { return Mode != EBWMode::Infected; }
 	bool IsWet() const { return Sky == EBWSky::Rain || Sky == EBWSky::Storm; }
 	bool IsDark() const { return Sky == EBWSky::Night || Sky == EBWSky::Storm; }

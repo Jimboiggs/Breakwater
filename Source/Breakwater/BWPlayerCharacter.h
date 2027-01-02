@@ -4,6 +4,7 @@
 #include "BWCharacter.h"
 #include "BWPlayerCharacter.generated.h"
 
+class UAudioComponent;
 class UCameraComponent;
 
 /** The person you play: camera, first-person arms, recoil, sway and everything else that sells the gun. */
@@ -54,6 +55,7 @@ protected:
 	virtual void OnHealthChanged(float Delta, const FVector& From) override;
 	virtual void OnDied(ABWCharacter* Killer) override;
 	virtual void Landed(const FHitResult& Hit) override;
+	virtual void OnDrop(EBWDrop Before) override;
 
 private:
 	void UpdateCamera(float DeltaSeconds);
@@ -95,6 +97,7 @@ private:
 	FVector KickVelocity = FVector::ZeroVector;
 	FRotator ViewPunch = FRotator::ZeroRotator;
 	float ChaseDistance = 300.f;					// third-person camera on a quad bike
+	UPROPERTY() TObjectPtr<UAudioComponent> Wind;	// on the way down
 	float RecoilDebt = 0.f;							// pitch the gun has pushed up and may settle back
 	int32 ShotsInString = 0;
 };

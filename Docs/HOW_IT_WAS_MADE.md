@@ -19,7 +19,9 @@ Don't assume a person has checked every line. Commits made by Claude are under i
 
 - **No image, 3D, music or voice generators.** The models, maps and most textures come from Python and Blender scripts that Claude wrote. There is no voice acting.
 - **Some things were made by people**, and used under open licences: the soldiers and their movement, some skies, six photo-scanned surfaces, the sound recordings and the typeface. They are listed in [CREDITS.md](../CREDITS.md).
-- **Names are invented.** Any match with a real company, place or product is accidental.
+- **Glevum is a real city, redrawn.** Its streets and building outlines come from OpenStreetMap. The cathedral follows a measured plan from a book of 1899. Claude looked at openly licensed photographs to get more than a hundred buildings closer to the real ones, and guessed the rest. No picture, map tile or sign from Google or anyone else is in the game.
+- **Mont Tombe is Mont-Saint-Michel, redrawn.** The rock, the steps and the height of every roof come from a laser survey by the French mapping agency, and the outlines from OpenStreetMap. Claude modelled the abbey part by part to fit them. The details are as close as Claude could get from what it knows of the place, and some are bound to be wrong.
+- **Names are invented,** apart from street and church names in Glevum. Mont Tombe is an old name for the real rock. Any other match with a real company, place or product is accidental.
 - **The bots aren't this kind of AI.** They are ordinary game code, with sight, hearing, reaction times and aim that settles.
 - The game doesn't contact any AI service while you play.
 

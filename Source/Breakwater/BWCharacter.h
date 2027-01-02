@@ -11,6 +11,7 @@
 
 class ABWExplosive;
 class ABWGrenade;
+class ABWLoot;
 class ABWQuad;
 class ABWTarget;
 struct FBWRidePose;
@@ -42,7 +43,19 @@ namespace BWDoing
 	static constexpr uint32 Toss = 1024;		// the throw itself
 	static constexpr uint32 Jab = 2048;			// a stim going in
 	static constexpr uint32 Hand = Hold | Toss | Jab;
+	static constexpr uint32 Aboard = 4096;		// not out of the plane yet
+	static constexpr uint32 Dive = 8192;
+	static constexpr uint32 Chute = 16384;
 }
+
+/** The way down into a battle royale. */
+enum class EBWDrop : uint8
+{
+	None,			// feet on the ground
+	Aboard,			// still in the plane
+	Dive,
+	Chute
+};
 
 /** Where a body is and what it is doing, as sent from the PC that moves it to all the others about thirty times a second. */
 USTRUCT()
@@ -163,7 +176,7 @@ public:
 	/** Starts, or stops with None. The host has the last word. */
 	void AskToUse(EBWUse What, ABWCharacter* Whom);
 	/** Has their hands or their legs taken away from them. */
-	bool IsBusy() const { return IsDown() || IsUsing(); }
+	bool IsBusy() const { return IsDown() || IsUsing() || IsDropping(); }
 	bool IsThrowing() const { return ThrowStart >= 0.f; }
 	/** 0 to 1 while the bolt is being worked, otherwise -1. */
 	float GetCycleAlpha() const;
@@ -195,6 +208,39 @@ public:
 	/** Place 0 is the wheel, and the rest are for passengers. */
 	virtual void EnterQuad(ABWQuad* InQuad, int32 InPlace);
 	virtual void LeaveQuad(const FVector& Carry);
+
+	// ---- Coming down by parachute
+	EBWDrop GetDrop() const { return Drop; }
+	bool IsDropping() const { return Drop != EBWDrop::None; }
+	/** Out of the door, or opens the parachute, whichever comes next. */
+	void PullCord();
+	/** How far there is to fall, in cm. */
+	float GetFall() const { return Fall; }
+	/** Starts this life in the plane. Set it before FinishSpawning. */
+	UPROPERTY(Replicated) bool bDropsIn = false;
+	/** Somewhere dry, after landing in the water or off the map. Call it on the host. */
+	void PutAt(const FVector& Floor);
+	static constexpr float OpensAt = 9000.f;		// by itself, if you leave it that late
+
+	// ---- What you have found, in a battle royale
+	/** Down to a pistol. Call it on the host. */
+	void Strip();
+	bool Has(EBWWeapon Gun) const { return (Arsenal & (1u << (uint32)Gun)) != 0; }
+	/** False wherever you start with the guns you picked. */
+	bool HasFoundGuns() const { return Arsenal != 0; }
+	/** Every gun you have, the pistol last. */
+	TArray<EBWWeapon> GetGuns() const;
+	float GetArmour() const { return Armour; }
+	static constexpr float PlateStops = 50.f;
+	static constexpr float MostArmour = 150.f;
+	/** Is there any use for it? */
+	bool Wants(const ABWLoot& What) const;
+	/** Takes it, if nobody else has. Call it on the PC that moves this body. */
+	void AskFor(ABWLoot* What);
+	/** Straight to the health, whatever you are wearing. Call it on the host. */
+	void Sear(float Amount, EBWCause Cause, const FVector& From);
+	/** Leaves whatever was found where the body lies. Call it on the host. */
+	void Spill();
 
 	// ---- Movement
 	void SetWantsSprint(bool bWants) { bWantsSprint = bWants; }
@@ -308,9 +354,18 @@ protected:
 	virtual void OnHealthChanged(float Delta, const FVector& From) {}
 	virtual void OnDied(ABWCharacter* Killer) {}
 	virtual void OnDowned(bool bDown) {}
+	virtual void OnDrop(EBWDrop Before) {}
 	virtual bool HasInfiniteReserve() const { return false; }
 	virtual void Landed(const FHitResult& Hit) override;
 
+	/** In BWCharacterDrop.cpp, with everything else about the way down. */
+	void UpdateDrop(float DeltaSeconds);
+	/** The body and the canopy, on every PC. */
+	void DressDrop(float DeltaSeconds);
+	void SetDrop(EBWDrop New);
+	/** Tips the body over: 0 is upright and 90 is face down. */
+	void Lean(float Degrees);
+	void Receive(EBWLoot Kind, int32 Which, uint32 NowHas, bool bNew);
 	void UpdateMovement(float DeltaSeconds);
 	void UpdateWeapon(float DeltaSeconds);
 	void UpdateFootsteps(float DeltaSeconds);
@@ -391,6 +446,14 @@ protected:
 	virtual void ClientRearm_Implementation(EBWWeapon InWeapon, bool bInBare, bool bInstant);
 	UFUNCTION(Client, Reliable) void ClientStock(bool bRefill, EBWGear Lethal, int32 Number);
 	virtual void ClientStock_Implementation(bool bRefill, EBWGear Lethal, int32 Number);
+	UFUNCTION(Client, Reliable) void ClientStrip();
+	virtual void ClientStrip_Implementation();
+	UFUNCTION(Client, Reliable) void ClientPutAt(FVector_NetQuantize Floor);
+	virtual void ClientPutAt_Implementation(FVector_NetQuantize Floor);
+	UFUNCTION(Server, Reliable) void ServerAskFor(ABWLoot* What);
+	virtual void ServerAskFor_Implementation(ABWLoot* What);
+	UFUNCTION(Client, Reliable) void ClientReceive(EBWLoot Kind, uint8 Which, uint32 NowHas, bool bNew);
+	virtual void ClientReceive_Implementation(EBWLoot Kind, uint8 Which, uint32 NowHas, bool bNew);
 	UFUNCTION(Server, Reliable) void ServerUse(EBWUse What, ABWCharacter* Whom);
 	virtual void ServerUse_Implementation(EBWUse What, ABWCharacter* Whom);
 	UFUNCTION(Server, Reliable) void ServerRocket(FVector_NetQuantize10 From, FVector_NetQuantizeNormal Way);
@@ -421,6 +484,14 @@ protected:
 	UPROPERTY() TObjectPtr<const UBWAssets> Assets;
 	UPROPERTY() TObjectPtr<ABWQuad> Quad;
 	int32 Place = 0;
+
+	EBWDrop Drop = EBWDrop::None;
+	float Fall = 0.f;
+	float Leaning = 0.f;
+	float Hanging = 0.f;			// seconds without getting any lower
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> Canopy;		// while it is open
+	UPROPERTY(Replicated) uint32 Arsenal = 0;					// a bit for each gun
+	UPROPERTY(Replicated) float Armour = 0.f;
 
 	static constexpr float MaxHealth = 100.f;
 	static constexpr float RegenDelay = 4.5f;

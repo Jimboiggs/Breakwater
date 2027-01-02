@@ -6,6 +6,7 @@
 #include "BWPoint.h"
 #include "BWQuad.h"
 #include "BWRewards.h"
+#include "BWRoyale.h"
 #include "BWYard.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -43,6 +44,10 @@ void ABWBotController::OnPossess(APawn* InPawn)
 	NextRide = Now + FMath::FRandRange(3.f, 30.f);
 	Mount = nullptr;
 	Heading = nullptr;
+	Prize = nullptr;
+	NextPrize = 0.f;
+	NextLeg = 0.f;
+	bFalling = false;
 }
 
 // ---------------------------------------------------------------- senses
@@ -94,7 +99,7 @@ void ABWBotController::Look()
 
 	for (ABWCharacter* Other : Mode->GetFighters())
 	{
-		if (!Other || !Other->IsAlive() || !Other->IsEnemyOf(Body)) { continue; }
+		if (!Other || !Other->IsAlive() || !Other->IsEnemyOf(Body) || Other->GetDrop() == EBWDrop::Aboard) { continue; }
 		const FSighting* Known = FindSighting(Other);
 		const bool bTracked = Known && Known->bVisible;
 		if (CanSee(Other, bTracked))
@@ -700,7 +705,7 @@ bool ABWBotController::TryRide()
 {
 	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
 	const float Now = GetWorld()->GetTimeSeconds();
-	if (!Mode || Now < NextRide || Duty != EDuty::Free || Mode->IsGunGame() || Mode->Is(EBWMode::Search) || !Mode->GetOptions().HasRides() || Mode->GetQuads().Num() == 0) { return false; }
+	if (!Mode || Now < NextRide || Duty != EDuty::Free || Mode->IsGunGame() || Mode->Is(EBWMode::Search) || Mode->Is(EBWMode::Royale) || !Mode->GetOptions().HasRides() || Mode->GetQuads().Num() == 0) { return false; }
 	NextRide = Now + FMath::FRandRange(4.f, 9.f);
 	// Only so many on the road at once.
 	int32 Busy = 0;
@@ -1038,7 +1043,7 @@ void ABWBotController::Think()
 		if (Grid->RandomNear(Body->GetActorLocation(), 150.f, 500.f, Aside)) { GoTo(Aside, false); }
 		return;
 	}
-	if (TryQuietGear() || TryHelp()) { return; }
+	if (TryQuietGear() || TryHelp() || MindTheRing()) { return; }
 
 	const FSighting* Seen = Target.IsValid() ? FindSighting(Target.Get()) : nullptr;
 	const bool bVisible = Seen && Seen->bVisible;
@@ -1143,15 +1148,17 @@ void ABWBotController::Think()
 			SetPlan(EPlan::Fight);
 			break;
 		}
-		if (DoBomb() || TryBoard() || DoDuty() || TryRide() || DoPoints()) { break; }
+		if (SeekLoot() || DoBomb() || TryBoard() || DoDuty() || TryRide() || DoPoints()) { break; }
 		if (Path.Num() == 0 && Now >= PauseUntil)
 		{
 			// Prefer places a fight is likely, but not the one we're standing in, and not where a crowd already is.
 			const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
+			const ABWRing* Ring = Mode->GetRing();
 			FVector Best = FVector::ZeroVector;
 			float BestScore = -TNumericLimits<float>::Max();
 			for (const FVector& Spot : Yard->Hotspots)
 			{
+				if (Ring && !Ring->WillCover(Spot, 250.f)) { continue; }		// it won't be there much longer
 				const float Distance = FVector::Dist2D(Spot, Body->GetActorLocation());
 				float Score = FMath::FRandRange(0.f, 1800.f) - Distance * 0.25f;
 				const float Climb = FMath::Abs(Spot.Z + 90.f - Body->GetActorLocation().Z);
@@ -1172,6 +1179,7 @@ void ABWBotController::Think()
 				}
 			}
 			FVector P;
+			if (Ring && Best.IsZero()) { Best = FVector(Ring->GetStep().To) + FMath::VRand() * FVector(0.5f, 0.5f, 0.f) * Ring->GetStep().ToRadius + FVector(0.f, 0.f, Body->GetActorLocation().Z); }		// nowhere in particular left
 			if (Grid->RandomNear(Best, 0.f, 350.f, P)) { GoTo(P, FMath::FRand() < 0.55f); }
 			PauseUntil = Now + (FMath::FRand() < 0.25f ? FMath::FRandRange(0.5f, 1.8f) : 0.f);
 		}
@@ -1489,6 +1497,12 @@ void ABWBotController::Tick(float DeltaSeconds)
 		Body->SetTrigger(false);
 		return;
 	}
+	if (Body->IsDropping())
+	{
+		Descend();
+		return;
+	}
+	if (bFalling) { Settle(); }
 
 	const float Now = GetWorld()->GetTimeSeconds();
 	if (Now >= NextLook)

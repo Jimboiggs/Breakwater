@@ -5,6 +5,7 @@
 - [Controls](#controls)
 - [Playing with friends](#playing-with-friends)
 - [Modes](#modes)
+- [Battle royale](#battle-royale)
 - [Maps](#maps)
 - [Night and rain](#night-and-rain)
 - [Guns and equipment](#guns-and-equipment)
@@ -38,6 +39,8 @@
 | UAV / airstrike / hunter drones | Z / X / V | D-pad right / left / down |
 | Point something out to your team | T | D-pad up |
 | Pick up a team mate, plant or defuse | F (hold) | D-pad up (hold) |
+| Battle royale: jump, then open the parachute | Space | A |
+| Battle royale: take a gun off the ground | F | D-pad up |
 | Get on or off a vehicle | F | D-pad up |
 | Skip the kill cam | Space | A |
 | Full-screen map | M | View (tap) |
@@ -91,9 +94,24 @@ Picked in the main menu. Everyone comes back about three seconds after dying, ex
 - **Search and destroy.** One life a round. One side carries a bomb to plant at A or B, and the other has to stop it. Planting takes four seconds, then it goes off after 40, and defusing takes six. Wipe out the other side and you win the round too, unless there is a bomb to deal with first. The sides swap every two rounds, and the first to four wins. Dying means watching a team mate until the next round.
 - **Infected.** One of you turns after a few seconds, and everybody they kill joins them. They have a knife in the hand, one to throw, and quick feet. The rest have guns. If anybody is left after three and a half minutes, the survivors win.
 - **Survival.** You and up to five others, friends or bots, against waves that get bigger and better. Machine gunners join in from the fourth, and every fifth is all knives. Anyone who goes down has 35 seconds to be picked up: hold **F** beside them. There is a break between waves, when everybody comes back and ammunition is refilled. It ends when nobody is standing, and Career remembers your furthest wave.
+- **Battle royale.** Thirty of you, one life each, and maps of its own. [More below](#battle-royale).
 - **Gun game.** Everyone for themselves, with a new gun after every elimination. Get through all nine, then finish it with an empty gun, up close. A melee kill also sets the other person back one gun.
 - **Firing range.** Nobody shooting back. [More below](#the-firing-range).
 - **Story.** Eight missions, each on a different map, called *Lantern*. [More below](#the-story).
+
+## Battle royale
+
+Everybody for themselves, 30 to begin with, on a map made for it. There are two, **Glevum** and **Mont Tombe**. The menu only offers those two with this mode, and never offers them with any other. You choose how many opponents there are, from 9 to 39.
+
+1. **The way in.** You start in a plane that crosses the map in a straight line. **Space** jumps, and **Space** again opens the parachute, which opens by itself at 90 metres if you leave it. Steer with the movement keys. Look down to fall faster, and level out to go further. If you never jump, you are pushed out at the far side.
+2. **What you have.** A pistol and nothing else. Guns, ammunition, armour plates and equipment lie about in rooms, yards and streets, with a white, blue or orange ring round them. Walk over anything but a gun to pick it up. For a gun, press **F**. You can carry two and the pistol, and a third goes in place of the one in your hands. **1**, **2** and **3** pick between them.
+3. **Armour.** Each plate stops 50 damage and you can wear three. They don't grow back. Your health does.
+4. **The ring.** It closes in six steps, smaller and faster each time, and it hurts more each time to be outside it. The orange circle on the map is where it is now and the white one is where it will stop. The bottom left of the screen counts down to the next move.
+5. **Going out.** You drop what you had for whoever wants it. After the kill cam you watch over somebody's shoulder, and it is called once nobody who is playing is left in it. Last one left wins.
+
+Landing in the docks doesn't kill you. You are put on the nearest quay, wet and the worse for it. Round Mont Tombe the water is only ankle deep, so you can wade. There are no killstreaks, and the bots don't take vehicles, though you can.
+
+With friends, everybody is against everybody. Anybody who joins after the plane has gone is in the next one.
 
 ## Maps
 
@@ -114,7 +132,13 @@ Picked in the main menu.
 - **Privolye.** A city that was abandoned in a hurry forty years ago, inspired by Pripyat but with its own streets and an invented name. By far the biggest map, 280 by 220 metres, and it starts with 17 bots, or nine against nine. Flats, a hotel, a school, a supermarket, a theatre and a fairground with a big wheel, most of them open inside. Ten quad bikes, eight 4x4s and seven trucks to drive.
 - **The Showroom.** Vanterre, an invented car maker's dealership at dusk: a double-height glass hall with cars on turntables, a gallery and offices above, a workshop with cars up on lifts, a forecourt of used cars and the street. Cars in the hall blow up like any other. You can shoot through the big windows but not walk through them. Three quad bikes, two 4x4s and a truck.
 - **Ashgrove Works.** The factory where those cars are built: a press shop, robots welding bodies, a paint booth you can walk through, an assembly line with bodies carried overhead, a control room, a T-shaped catwalk over the middle, and a yard full of new cars. Two quad bikes, three tugs, two 4x4s and a truck.
-- **Glevum Cross.** The first part of Glevum, a version of Gloucester built on its real street plan. The four gate streets meet at the Cross under St Michael's Tower, with lanes and yards behind them, sixteen shops you can walk into, a shopping arcade from Eastgate Street round to Southgate Street, and an old coaching inn with a galleried yard. Every business in it is made up. 300 by 280 metres, so it starts with 17 bots like Privolye. Two quad bikes, three 4x4s and a truck.
+- **Glevum.** A version of Gloucester on its real street plan, in four maps for the ordinary modes and in one piece for battle royale. The streets, the building outlines and the cathedral are real. More than a hundred fronts were matched by eye to photographs, the rest are a best guess, and every business in them is made up. Each of the four starts with 17 bots, like Privolye, and they all have vehicles to drive.
+  - **Glevum Cross.** The four gate streets meet at the Cross under St Michael's Tower, with a three-gabled timber house, a carved oak front and a clock with bell ringers down Southgate Street, lanes and yards behind, shops you can walk into, a shopping arcade from Eastgate Street round to Southgate Street, and an old coaching inn with a galleried yard.
+  - **Glevum Cathedral.** The cathedral from the outside, with College Green, the gates on College Street, the ruined arches of the monks' infirmary, and the lanes up from Westgate Street. Mostly open ground, with trees, graves and market stalls for cover.
+  - **Glevum Docks.** Two dock basins and the Victorian warehouses round them, with their hoists and painted names, seven of them open on the ground floor. Four bridges cross the water, and an unseen edge keeps you out of it.
+  - **Glevum Quays.** The shopping centre on its real arcades, with four ways in and shops to fight through, the street outside it, a pub with a clock turret, the canal side and a malthouse that has stood empty for years.
+  - **Glevum, the whole city.** All four of those and the streets between them, 1,200 by 580 metres, with every shop and warehouse that opens in the parts open here too. Battle royale only.
+- **Mont Tombe.** A walled village on a rock in the sands, with an abbey on top: Mont-Saint-Michel, drawn from a laser survey and its street map, with made-up names over the shops. One steep street winds up from the gates, past shops you can walk into, and the ramparts run round the village. Inside the abbey there are the guard room, the long stair, the refectory, the cloister and the west terrace, but not the church yet. Builders' stairs climb the west side as another way up. Out on the sands are a creek you can wade, boats, old wrecks and fish traps to hide behind, and bikes to cross it on. 510 by 470 metres, and nearly 80 from the sand to the terrace. Battle royale only.
 
 ## Night and rain
 
@@ -163,7 +187,7 @@ Face a wall and press jump. You go over anything up to about two metres, on to c
 
 ## Vehicles
 
-Quad bikes wait on Saltwell, Upper Fennick, Halden Field, Hazel Avenue, Aldermoor, Skerry, Longacre, Privolye, the Showroom, Ashgrove and Glevum Cross. Baggage tugs are at Halden Field, Aldermoor, Skerry, Longacre and Ashgrove. Privolye, the Showroom, Ashgrove and Glevum Cross also have 4x4s, which are the fastest thing here, and trucks, which are slow to get going and hardly notice what they hit. Walk up to one and press F. The driver cannot shoot, but anyone you hit at speed dies and it counts as your kill. Slow bumps only push people. You are easy to hit on one, and hitting a wall costs you most of your speed. A bike left alone for a while goes back to where it started.
+Quad bikes wait on Saltwell, Upper Fennick, Halden Field, Hazel Avenue, Aldermoor, Skerry, Longacre, Privolye, the Showroom, Ashgrove, all of Glevum and Mont Tombe. Baggage tugs are at Halden Field, Aldermoor, Skerry, Longacre and Ashgrove. Privolye, the Showroom, Ashgrove, Glevum and Mont Tombe also have 4x4s, which are the fastest thing here, and trucks, which are slow to get going and hardly notice what they hit. Walk up to one and press F. The driver cannot shoot, but anyone you hit at speed dies and it counts as your kill. Slow bumps only push people. You are easy to hit on one, and hitting a wall costs you most of your speed. A bike left alone for a while goes back to where it started.
 
 **Passengers** can shoot. A quad bike or a tug takes one behind the driver, a 4x4 two on its running boards, and a truck four in the back. Press F at something your side is driving to get on. Bots get on with you, and stop for you to get on with them.
 

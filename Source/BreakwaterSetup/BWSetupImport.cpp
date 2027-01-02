@@ -20,13 +20,19 @@
 #include "ImageCore.h"
 #include "ImageUtils.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/EngineVersion.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Misc/SecureHash.h"
 #include "PhysicsAssetUtils.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/PhysicsConstraintTemplate.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
+#include "Policies/CondensedJsonPrintPolicy.h"
 #include "ReferenceSkeleton.h"
+#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
 #include "Sound/SoundWave.h"
 
 UObject* FBWSetup::ImportFile(const FString& File, const FString& Folder, const FString& Name, UFactory* Factory, UObject* Options)
@@ -203,14 +209,64 @@ static bool BoundsMatch(const FBox& Have, const FJson& Want, FString& Detail)
 	return (Have.Min - Min).GetAbsMax() < Slack && (Have.Max - Max).GetAbsMax() < Slack;
 }
 
+/** Everything a model is made from, boiled down to a few letters. If they are the same as last time, so is the model. */
+static FString ModelKey(const FString& File, const FJson& Entry)
+{
+	FString Text;
+	const TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> Writer = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Text);
+	FJsonSerializer::Serialize(Entry.ToSharedRef(), Writer);
+	Text += FEngineVersion::Current().ToString();
+	Text += TEXT(" import 1");		// put this up when the code below changes what it makes
+	return LexToString(FMD5Hash::HashFile(*File)) + FMD5::HashAnsiString(*Text);
+}
+
+/** That, and when the finished asset was written: one saved by hand or by another version of the project does not count. */
+static FString ModelStamp(const FString& Recipe, const FString& Asset)
+{
+	return Recipe + FString::Printf(TEXT(" %lld"), IFileManager::Get().GetTimeStamp(*Asset).GetTicks());
+}
+
 void FBWSetup::ImportMeshes()
 {
 	Head(TEXT("Meshes"));
+
+	// Importing is most of the wait, so a model that has not changed since last time is left as it is.
+	const FString Notebook = FPaths::ProjectSavedDir() / TEXT("BWModels.txt");
+	TMap<FString, FString> Known;
+	TArray<FString> Rows;
+	FFileHelper::LoadFileToStringArray(Rows, *Notebook);
+	for (const FString& Row : Rows)
+	{
+		FString Who, What;
+		if (Row.Split(TEXT(" "), &Who, &What)) { Known.Add(Who, What); }
+	}
+	auto WriteNotebook = [&Known, &Notebook]()
+	{
+		TArray<FString> Out;
+		for (const TPair<FString, FString>& Pair : Known) { Out.Add(Pair.Key + TEXT(" ") + Pair.Value); }
+		FFileHelper::SaveStringArrayToFile(Out, *Notebook);
+	};
+	TSet<FString> Wanted;
+	int32 Kept = 0;
+	int32 Fresh = 0;
+
 	for (const TSharedPtr<FJsonValue>& Value : List(TEXT("meshes")))
 	{
 		const FJson M = Value->AsObject();
 		const FString Name = M->GetStringField(TEXT("name"));
 		const FString Folder = M->GetStringField(TEXT("folder"));
+
+		const FString Model = Source / TEXT("Meshes") / Name + TEXT(".fbx");
+		const FString Asset = FPaths::ProjectContentDir() / Folder / Name + TEXT(".uasset");
+		const FString Recipe = ModelKey(Model, M);
+		Wanted.Add(Folder + TEXT("/") + Name);
+		if (FPaths::FileExists(Asset) && Known.FindRef(Name) == ModelStamp(Recipe, Asset))
+		{
+			++Kept;
+			continue;
+		}
+		Known.Remove(Name);
+		IFileManager::Get().Delete(*Asset, false, true, true);
 
 		UFbxImportUI* UI = FbxOptions(FBXIT_StaticMesh);
 		UFbxStaticMeshImportData* Data = UI->StaticMeshImportData;
@@ -224,7 +280,7 @@ void FBWSetup::ImportMeshes()
 		Data->NormalGenerationMethod = EFBXNormalGenerationMethod::MikkTSpace;
 		Data->bImportMeshLODs = false;
 
-		UStaticMesh* Mesh = Cast<UStaticMesh>(ImportFile(Source / TEXT("Meshes") / Name + TEXT(".fbx"), Folder, Name, NewObject<UFbxFactory>(), UI));
+		UStaticMesh* Mesh = Cast<UStaticMesh>(ImportFile(Model, Folder, Name, NewObject<UFbxFactory>(), UI));
 		if (!Mesh)
 		{
 			Check(false, Name + TEXT(" imports"));
@@ -310,8 +366,29 @@ void FBWSetup::ImportMeshes()
 		{
 			if (!bFits) { Note(TEXT("      size ") + Detail); }
 			if (Lost.Num()) { Note(TEXT("      no material for ") + FString::Join(Lost, TEXT(", "))); }
+			continue;
+		}
+		Known.Add(Name, ModelStamp(Recipe, Asset));
+		if (++Fresh % 25 == 0) { WriteNotebook(); }		// so that stopping halfway does not waste the first half
+	}
+
+	// Models that are no longer part of the game.
+	int32 Gone = 0;
+	for (const TCHAR* Where : { TEXT("Environment"), TEXT("Vehicles"), TEXT("Glevum"), TEXT("Mont") })
+	{
+		TArray<FString> Files;
+		IFileManager::Get().FindFiles(Files, *(FPaths::ProjectContentDir() / Where / TEXT("SM_*.uasset")), true, false);
+		for (const FString& File : Files)
+		{
+			const FString Name = FPaths::GetBaseFilename(File);
+			if (Wanted.Contains(FString(Where) + TEXT("/") + Name)) { continue; }
+			Known.Remove(Name);
+			Gone += IFileManager::Get().Delete(*(FPaths::ProjectContentDir() / Where / File), false, true, true) ? 1 : 0;
 		}
 	}
+	WriteNotebook();
+	if (Kept > 0) { Check(true, FString::Printf(TEXT("%d models are the same as last time and were left alone"), Kept)); }
+	if (Gone > 0) { Note(FString::Printf(TEXT("%d old models that nothing uses were removed"), Gone)); }
 	Flush();
 }
 

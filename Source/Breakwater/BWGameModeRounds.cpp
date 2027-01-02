@@ -19,7 +19,7 @@ static constexpr float BetweenWaves = 20.f;
 float ABWGameMode::ReturnTime(const AController* Who) const
 {
 	const ABWPlayerState* State = Who ? Who->GetPlayerState<ABWPlayerState>() : nullptr;
-	if (Is(EBWMode::Search) || Is(EBWMode::Survival)) { return -1.f; }
+	if (Is(EBWMode::Search) || Is(EBWMode::Survival) || Is(EBWMode::Royale)) { return -1.f; }
 	return Is(EBWMode::Infected) ? 2.f : Options.RespawnDelay;
 }
 

@@ -340,6 +340,7 @@ const FBWModeInfo& FBWData::Mode(EBWMode Mode)
 		{ TEXT("INFECTED"), TEXT("One of you is infected, and anyone they kill joins them. Be the last one left, or make sure nobody is.") },
 		{ TEXT("SEARCH AND DESTROY"), TEXT("One life a round. One side has a bomb to plant at A or B, and the other has to stop it.") },
 		{ TEXT("SURVIVAL"), TEXT("Your side against wave after wave, each worse than the last. Pick your friends up when they go down.") },
+		{ TEXT("BATTLE ROYALE"), TEXT("Down by parachute with a pistol and one life. Find what you can, stay inside the ring, and be the last one left.") },
 	};
 	static_assert(UE_ARRAY_COUNT(Table) == (int32)EBWMode::Count, "one row for each mode");
 	return Table[FMath::Clamp<int32>((int32)Mode, 0, UE_ARRAY_COUNT(Table) - 1)];
@@ -347,7 +348,7 @@ const FBWModeInfo& FBWData::Mode(EBWMode Mode)
 
 EBWMode FBWData::NextMode(EBWMode From, int32 Way)
 {
-	static const EBWMode Order[] = { EBWMode::FreeForAll, EBWMode::TeamDeathmatch, EBWMode::Domination, EBWMode::Hardpoint, EBWMode::Search, EBWMode::Infected, EBWMode::GunGame, EBWMode::Survival, EBWMode::Story, EBWMode::Range };
+	static const EBWMode Order[] = { EBWMode::FreeForAll, EBWMode::TeamDeathmatch, EBWMode::Domination, EBWMode::Hardpoint, EBWMode::Search, EBWMode::Infected, EBWMode::GunGame, EBWMode::Survival, EBWMode::Royale, EBWMode::Story, EBWMode::Range };
 	constexpr int32 Count = UE_ARRAY_COUNT(Order);
 	static_assert(Count == (int32)EBWMode::Count, "every mode has a place in the menu");
 	int32 At = 0;
@@ -468,9 +469,20 @@ const TArray<FBWMapInfo>& FBWData::Maps()
 		{ TEXT("Vanterre"), TEXT("THE SHOWROOM"), TEXT("Car showroom at dusk. A glass hall under a gallery, a workshop with cars on lifts, and a forecourt that burns.") },
 		{ TEXT("Ashgrove"), TEXT("ASHGROVE WORKS"), TEXT("Car factory on a working day. Presses, robots, an assembly line and a catwalk over all of it."), false, true },
 		{ TEXT("GlevumCross"), TEXT("GLEVUM CROSS"), TEXT("The heart of an old English city. Four gate streets, shops to fight through, an arcade and a coaching inn."), true, false, false, TEXT("Street map \u00A9 OpenStreetMap contributors") },
+		{ TEXT("GlevumCathedral"), TEXT("GLEVUM CATHEDRAL"), TEXT("A great cathedral and the close around it, with old lanes up from Westgate Street. Wide lawns and long views."), true, false, false, TEXT("Street map \u00A9 OpenStreetMap contributors") },
+		{ TEXT("GlevumDocks"), TEXT("GLEVUM DOCKS"), TEXT("Victorian warehouses round two basins, some of them open inside. Narrow quays, swing bridges and boats tied up."), true, false, false, TEXT("Street map \u00A9 OpenStreetMap contributors") },
+		{ TEXT("GlevumQuays"), TEXT("GLEVUM QUAYS"), TEXT("A shopping centre on its real arcades, a pub with a clock turret, the canal side and an empty malthouse."), true, false, false, TEXT("Street map \u00A9 OpenStreetMap contributors") },
+		{ TEXT("Glevum"), TEXT("GLEVUM"), TEXT("The whole city in one piece, from the cathedral to the quays. Land on a warehouse roof, loot the shops, and mind the ring."), true, false, false, TEXT("Street map \u00A9 OpenStreetMap contributors"), true },
+		{ TEXT("MontTombe"), TEXT("MONT TOMBE"), TEXT("A walled village on a rock in the sands, with an abbey on top. Land on the ramparts, climb the one street, or cross the bay."), true, false, false, TEXT("Map data \u00A9 OpenStreetMap contributors. Heights: IGN"), true },
 		{ TEXT("Range"), TEXT("FIRING RANGE"), TEXT("Lanes out to 100 metres, a house to clear and walls to climb. Take any gun and set your sensitivity."), false, false, true },
 	};
 	return Table;
+}
+
+bool FBWData::Fits(int32 Map, EBWMode Playing)
+{
+	const FBWMapInfo& Where = FBWData::Map(Map);
+	return Where.bRange == (Playing == EBWMode::Range) && Where.bRoyale == (Playing == EBWMode::Royale);
 }
 
 const FBWMapInfo& FBWData::Map(int32 Index)

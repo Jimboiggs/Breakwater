@@ -744,6 +744,26 @@ void FBWSetup::BuildMaterials()
 		Finish(M);
 	}
 
+	// The edge of the safe ground in a battle royale: plain to see from across the map, and something to see through from close to.
+	{
+		UMaterial* M = Begin(TEXT("M_RingWall"));
+		M->BlendMode = BLEND_Translucent;
+		M->TwoSided = true;
+		M->SetShadingModel(MSM_Unlit);
+		FGraph G(M);
+		const FPin P = G.Position();
+		const FPin Gr = G.Image(TEXT("Grunge"), Texture(TEXT("T_Grunge")), G.Code(TEXT("Rising"), CMOT_Float2, TEXT("return float2((P.x + P.y) / 2300.0, P.z / 3100.0 - T * 0.03);"), { { TEXT("P"), P }, { TEXT("T"), G.Seconds() } }));
+		const FPin Shape = G.Code(TEXT("Thick at the foot, gone by the top"), CMOT_Float2, TEXT("float high = saturate(1.0 - P.z / 12000.0);\n"
+			"float streak = smoothstep(0.38, 0.72, Gr.r * 0.55 + Gr.g * 0.45);\n"
+			"float band = smoothstep(0.90, 1.0, frac(P.z / 620.0 - T * 0.12));\n"
+			"float beside = smoothstep(60.0, 700.0, Far);\n"
+			"return float2(0.55 + 0.75 * streak + 0.6 * band, high * high * (0.13 + 0.30 * streak + 0.16 * band) * beside);"),
+			{ { TEXT("P"), P }, { TEXT("Gr"), Gr }, { TEXT("T"), G.Seconds() }, { TEXT("Far"), { G.Node<UMaterialExpressionPixelDepth>() } } });
+		FGraph::Set(G.Out()->EmissiveColor, G.Times(G.Colour(TEXT("Colour"), FLinearColor(1.f, 0.30f, 0.045f)), G.Times(G.Number(TEXT("Glow"), 2.2f), G.Code(TEXT("Bright"), CMOT_Float1, TEXT("return S.x;"), { { TEXT("S"), Shape } }))));
+		FGraph::Set(G.Out()->Opacity, G.Code(TEXT("Solid"), CMOT_Float1, TEXT("return S.y;"), { { TEXT("S"), Shape } }));
+		Finish(M);
+	}
+
 	// Decals.
 	{
 		UMaterial* M = Begin(TEXT("M_BulletHole"));
@@ -1058,6 +1078,7 @@ void FBWSetup::BuildMaterials()
 	Instance(TEXT("MI_Gd"), TEXT("M_Flat"), { { TEXT("Roughness"), 0.6f } }, { { TEXT("Tint"), FLinearColor(0.02f, 0.02f, 0.02f) } }, {});
 	Instance(TEXT("MI_FxBoom"), TEXT("M_FxBoom"), {}, {}, {});
 	Instance(TEXT("MI_FxFire"), TEXT("M_FxFire"), {}, {}, {});
+	Instance(TEXT("MI_RingWall"), TEXT("M_RingWall"), {}, {}, {});
 	// What a vehicle wears once it has burnt out: bare rusting steel under ash.
 	Instance(TEXT("MI_Burnt"), TEXT("M_SurfaceMoving"), { { TEXT("Tile"), 0.8f }, { TEXT("Roughness"), 1.2f }, { TEXT("Grime"), 1.6f }, { TEXT("Wet"), 0.f }, { TEXT("Dust"), 0.35f } }, { { TEXT("Tint"), FLinearColor(0.19f, 0.17f, 0.16f) }, { TEXT("Dirt"), FLinearColor(0.045f, 0.042f, 0.04f) } }, Set(TEXT("Rust")));
 	for (const TCHAR* Who : { TEXT("SoldierA"), TEXT("SoldierB"), TEXT("SoldierC") })

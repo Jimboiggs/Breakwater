@@ -14,8 +14,11 @@ class ABWDrone;
 class ABWFire;
 class ABWGameMode;
 class ABWGrenade;
+class ABWLoot;
+class ABWPlane;
 class ABWPoint;
 class ABWQuad;
+class ABWRing;
 class ABWSmoke;
 class ABWStory;
 
@@ -35,6 +38,7 @@ public:
 	UPROPERTY(Replicated) int32 BestStreak = 0;
 	UPROPERTY(Replicated) int32 Rung = 0;				// gun game: how many guns are done
 	UPROPERTY(Replicated) int32 Captures = 0;
+	UPROPERTY(Replicated) int32 Finish = 0;				// battle royale: where they came, or 0 while they are still in it
 	UPROPERTY(Replicated) int32 Team = BWTeam::None;
 	UPROPERTY(Replicated) bool bIn = false;				// taking part, so on the scoreboard
 
@@ -50,7 +54,7 @@ public:
 
 	void ResetMatch()
 	{
-		Kills = Deaths = Headshots = Streak = BestStreak = Rung = Captures = Run = 0;
+		Kills = Deaths = Headshots = Streak = BestStreak = Rung = Captures = Finish = Run = 0;
 		for (int32& Number : Held) { Number = 0; }
 		UavUntil = 0.f;
 	}
@@ -103,6 +107,8 @@ public:
 	const FBWRound& GetRound() const { return Round; }
 	/** How many of one side are still alive. */
 	int32 CountAlive(int32 Team) const;
+	/** Battle royale: how many are still in it. */
+	int32 CountLeft() const;
 	/** The bomb, in a game that has one. */
 	ABWBomb* GetBomb() const { return Bomb.Get(); }
 	const TCHAR* TeamName(int32 Team) const { return FBWData::TeamName(Team, Options.Mode); }
@@ -141,6 +147,16 @@ public:
 	void Keep(ABWPoint* Each, bool bHere);
 	void Keep(ABWAirstrike* Each);
 	void Keep(ABWBomb* Each);
+	void Keep(ABWLoot* Each, bool bHere);
+	void Keep(ABWRing* Each, bool bHere);
+	void Keep(ABWPlane* Each, bool bHere);
+
+	// ---- Battle royale
+	/** Everything there is to find. */
+	const TArray<TObjectPtr<ABWLoot>>& GetLoot() const { return Loot; }
+	const ABWRing* GetRing() const { return Ring.Get(); }
+	/** What everybody arrives in, until it has gone. */
+	const ABWPlane* GetPlane() const { return Plane.Get(); }
 
 	/** The mission being played, if any. Only ever on your own. */
 	ABWStory* GetStory() const;
@@ -174,6 +190,9 @@ private:
 	UPROPERTY() TArray<TObjectPtr<ABWPoint>> Points;
 	TWeakObjectPtr<ABWAirstrike> Strike;
 	TWeakObjectPtr<ABWBomb> Bomb;
+	UPROPERTY() TArray<TObjectPtr<ABWLoot>> Loot;
+	TWeakObjectPtr<ABWRing> Ring;
+	TWeakObjectPtr<ABWPlane> Plane;
 
 	EBWMatchPhase Heard = EBWMatchPhase::Menu;			// the last phase there was a sound for
 	int32 LastBeep = 0;

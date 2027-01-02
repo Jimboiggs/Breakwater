@@ -133,6 +133,7 @@ void ABWCharacter::BeginPlay()
 	EquipWeapon(Weapon, true);
 	if (bStandIn) { return; }
 	if (ABWGameState* Match = ABWGameState::Get(this)) { Match->AddFighter(this); }
+	if (bDropsIn) { SetDrop(EBWDrop::Aboard); }
 }
 
 void ABWCharacter::EndPlay(const EEndPlayReason::Type Reason)
@@ -199,6 +200,7 @@ void ABWCharacter::Tick(float DeltaSeconds)
 		UpdateAction();
 		if (!IsSeated()) { UpdateFootsteps(DeltaSeconds); }
 	}
+	else if (IsDropping()) { UpdateDrop(DeltaSeconds); }
 	else if (!IsRiding())
 	{
 		UpdateClimb();
@@ -211,6 +213,7 @@ void ABWCharacter::Tick(float DeltaSeconds)
 		UpdateFootsteps(DeltaSeconds);
 	}
 
+	if (IsDropping()) { DressDrop(DeltaSeconds); }
 	if (bStandIn) { return; }
 	if (!HasAuthority())
 	{
@@ -236,6 +239,9 @@ void ABWCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 	DOREPLIFETIME(ABWCharacter, Death);
 	DOREPLIFETIME(ABWCharacter, DownUntil);
 	DOREPLIFETIME(ABWCharacter, Using);
+	DOREPLIFETIME_CONDITION(ABWCharacter, bDropsIn, COND_InitialOnly);
+	DOREPLIFETIME_CONDITION(ABWCharacter, Arsenal, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(ABWCharacter, Armour, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(ABWCharacter, LatestPose, COND_SkipOwner);
 	// Our pose covers these two, and they would arrive at a different moment.
 	DISABLE_REPLICATED_PRIVATE_PROPERTY(ACharacter, bIsCrouched);
@@ -287,6 +293,7 @@ FBWPose ABWCharacter::MakePose() const
 	if (IsMeleeing()) { Doing |= BWDoing::Melee; }
 	if (bReloading) { Doing |= bReloadWasEmpty ? BWDoing::Reload | BWDoing::ReloadEmpty : BWDoing::Reload; }
 	if (!IsClimbing() && Move->IsFalling()) { Doing |= BWDoing::Air; }
+	if (IsDropping()) { Doing |= Drop == EBWDrop::Aboard ? BWDoing::Aboard : Drop == EBWDrop::Dive ? BWDoing::Dive : BWDoing::Chute; }
 	if (IsThrowing())
 	{
 		New.Hand = GetGearInHand();
@@ -337,6 +344,7 @@ void ABWCharacter::FollowTrail()
 	auto Began = [this, &Now](uint32 What) { return (Now.Doing & What) != 0 && (Shown & What) == 0; };
 	auto Ended = [this, &Now](uint32 What) { return (Now.Doing & What) == 0 && (Shown & What) != 0; };
 	UCharacterMovementComponent* Move = GetCharacterMovement();
+	SetDrop((Now.Doing & BWDoing::Aboard) ? EBWDrop::Aboard : (Now.Doing & BWDoing::Dive) ? EBWDrop::Dive : (Now.Doing & BWDoing::Chute) ? EBWDrop::Chute : EBWDrop::None);
 
 	const bool bLow = (Now.Doing & BWDoing::Crouch) != 0;
 	if (bLow != IsCrouched())
@@ -904,6 +912,7 @@ void ABWCharacter::UpdateMelee()
 void ABWCharacter::Landed(const FHitResult& Hit)
 {
 	Super::Landed(Hit);
+	SetDrop(EBWDrop::None);
 	const float Speed = FMath::Abs(GetCharacterMovement()->Velocity.Z);
 	if (Assets) { Assets->PlayAt(this, Assets->Land, Hit.ImpactPoint, FMath::GetMappedRangeValueClamped(FVector2D(200.f, 900.f), FVector2D(0.25f, 0.9f), Speed)); }
 }
@@ -1020,7 +1029,7 @@ FTransform ABWCharacter::GetEjectTransform() const
 bool ABWCharacter::CanFire() const
 {
 	const float Now = GetWorld()->GetTimeSeconds();
-	return bAlive && !IsUsing() && !IsRiding() && !IsClimbing() && !IsMeleeing() && !bReloading && !IsThrowing() && !IsEquipping() && Now >= NextShotTime && Now >= SprintEndTime + GetSpec().SprintToFireTime && !bSprinting;
+	return bAlive && !IsUsing() && !IsDropping() && !IsRiding() && !IsClimbing() && !IsMeleeing() && !bReloading && !IsThrowing() && !IsEquipping() && Now >= NextShotTime && Now >= SprintEndTime + GetSpec().SprintToFireTime && !bSprinting;
 }
 
 void ABWCharacter::CueReload()
@@ -1098,7 +1107,7 @@ void ABWCharacter::UpdateWeapon(float DeltaSeconds)
 void ABWCharacter::StartReload()
 {
 	const FBWWeaponSpec& Spec = GetSpec();
-	if (!bAlive || IsBare() || IsUsing() || IsRiding() || bReloading || IsThrowing() || IsMeleeing() || IsEquipping() || GetAmmo() >= Spec.MagazineSize || (GetReserve() <= 0 && !HasInfiniteReserve())) { return; }
+	if (!bAlive || IsBare() || IsUsing() || IsDropping() || IsRiding() || bReloading || IsThrowing() || IsMeleeing() || IsEquipping() || GetAmmo() >= Spec.MagazineSize || (GetReserve() <= 0 && !HasInfiniteReserve())) { return; }
 	bReloading = true;
 	CycleStart = -100.f;
 	bReloadWasEmpty = GetAmmo() <= 0;
@@ -1578,7 +1587,15 @@ void ABWCharacter::ReceiveHit(float Damage, EBWHitZone Zone, ABWCharacter* Shoot
 	const ABWGameMode* Mode = GetWorld()->GetAuthGameMode<ABWGameMode>();
 	if (Mode && !Mode->IsPlaying()) { return; }
 
-	Health -= Damage / FMath::Max(0.1f, Toughness);
+	float Hurts = Damage / FMath::Max(0.1f, Toughness);
+	if (Armour > 0.f)
+	{
+		const float Stopped = FMath::Min(Armour, Hurts);
+		Armour -= Stopped;
+		Hurts -= Stopped;
+		if (Assets) { Assets->PlayAt(this, Assets->RandomOf(Assets->ImpactMetal), GetChestLocation(), 0.35f, Armour > 0.f ? 1.25f : 0.7f); }
+	}
+	Health -= Hurts;
 	LastHurtTime = GetWorld()->GetTimeSeconds();
 	LastAttacker = Shooter;
 	if (UBWSoldierAnim* Anim = GetSoldierAnim())
@@ -1629,6 +1646,7 @@ void ABWCharacter::Collapse(FName HitBone, const FVector& Direction, EBWCause Ca
 	ClimbStart = -1.f;
 	StopSlide();
 	const FVector Carry = GetVelocity();
+	SetDrop(EBWDrop::None);
 	if (Quad) { Quad->Alight(this); }
 	EndThrow();
 

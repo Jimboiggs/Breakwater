@@ -6,6 +6,7 @@
 #include "BWQuad.h"
 #include "BWSettings.h"
 #include "Camera/CameraComponent.h"
+#include "Components/AudioComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -15,6 +16,8 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundWave.h"
 
 ABWPlayerCharacter::ABWPlayerCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -316,6 +319,29 @@ void ABWPlayerCharacter::LeaveQuad(const FVector& Carry)
 	EquipAlpha = 0.f;
 }
 
+void ABWPlayerCharacter::OnDrop(EBWDrop Before)
+{
+	if (!IsAlive()) { return; }
+	const bool bDown = GetDrop() == EBWDrop::None;
+	ShowOwnBody(!bDown || IsPuppet());		// from outside until they land
+	if (Before == EBWDrop::None) { ChaseDistance = 5200.f; }
+	if (bDown)
+	{
+		EquipAlpha = 0.f;
+		AimAlpha = SprintAlpha = SlideAlpha = 0.f;
+		if (Wind) { Wind->FadeOut(0.5f, 0.f); }
+		Wind = nullptr;
+	}
+	else if (!Wind && IsMine() && Assets && Assets->WindLoop) { Wind = UGameplayStatics::SpawnSound2D(this, Assets->WindLoop.Get(), 0.01f); }
+	if (!IsMine()) { return; }
+	if (ABWPlayerController* Player = Cast<ABWPlayerController>(GetController()))
+	{
+		if (GetDrop() == EBWDrop::Chute) { Player->Rumble(0.8f, 0.35f); }
+		// On to the horizon once you are down, rather than your own boots.
+		if (bDown && Before != EBWDrop::None) { Player->SetControlRotation(FRotator(0.f, Player->GetControlRotation().Yaw, 0.f)); }
+	}
+}
+
 void ABWPlayerCharacter::Landed(const FHitResult& Hit)
 {
 	LandVelocity -= FMath::GetMappedRangeValueClamped(FVector2D(150.f, 900.f), FVector2D(20.f, 130.f), FMath::Abs(GetCharacterMovement()->Velocity.Z));
@@ -339,7 +365,13 @@ void ABWPlayerCharacter::Tick(float DeltaSeconds)
 		Arms->SetComponentTickEnabled(!bPuppet);
 	}
 	if (bPuppet) { return; }		// the rest is what it looks like from inside
-	if (IsRiding())
+	if (Wind)
+	{
+		const float Rush = FMath::Clamp((float)GetCharacterMovement()->Velocity.Size() / 5600.f, 0.f, 1.f);
+		Wind->SetVolumeMultiplier(GetDrop() == EBWDrop::Aboard ? 0.05f : 0.06f + 0.55f * Rush);
+		Wind->SetPitchMultiplier(0.8f + 0.45f * Rush);
+	}
+	if (IsRiding() || IsDropping())
 	{
 		DamageFlash = FMath::FInterpTo(DamageFlash, 0.f, DeltaSeconds, 3.f);
 		Trauma = FMath::Max(0.f, Trauma - DeltaSeconds * 1.15f);
@@ -439,6 +471,25 @@ void ABWPlayerCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult
 		OutResult.Location = Focus - View.Vector() * ChaseDistance;
 		OutResult.Rotation = (View.Quaternion() * FRotator(ViewPunch.Pitch * 0.3f, 0.f, ViewPunch.Roll * 0.6f + Quad->GetSteer() * Fast * 2.2f).Quaternion()).Rotator();
 		OutResult.FOV = GetCurrentFOV();
+		return;
+	}
+	if (IsDropping())
+	{
+		// A long way back from the plane, and close behind once they are out of it.
+		const FRotator View = GetController() ? GetController()->GetControlRotation() : GetActorRotation();
+		const bool bIn = GetDrop() == EBWDrop::Aboard;
+		const float Wanted = bIn ? 5200.f : GetDrop() == EBWDrop::Chute ? 620.f : 380.f;
+		ChaseDistance = FMath::FInterpTo(ChaseDistance, Wanted, DeltaTime, ChaseDistance > 1500.f ? 2.6f : 2.f);
+		const FVector Focus = GetActorLocation() + FVector(0.f, 0.f, bIn ? 700.f : GetDrop() == EBWDrop::Chute ? 190.f : 70.f);
+		FHitResult Hit;
+		const FCollisionQueryParams Params(SCENE_QUERY_STAT(BWDropCamera), false, this);
+		const FVector Back = Focus - View.Vector() * ChaseDistance;
+		const bool bBlocked = GetWorld()->SweepSingleByObjectType(Hit, Focus, Back, FQuat::Identity, FCollisionObjectQueryParams(ECC_TO_BITFIELD(ECC_WorldStatic) | ECC_TO_BITFIELD(ECC_WorldDynamic)), FCollisionShape::MakeSphere(14.f), Params);
+		OutResult.Location = bBlocked ? FVector(Hit.Location) : Back;
+		const float Rush = FMath::Clamp((float)GetCharacterMovement()->Velocity.Size() / 5600.f, 0.f, 1.f) * (bIn ? 0.f : 1.f);
+		const float T = GetWorld()->GetTimeSeconds() * 17.f;
+		OutResult.Rotation = (View.Quaternion() * (FRotator(FMath::PerlinNoise1D(T), FMath::PerlinNoise1D(T + 33.1f), FMath::PerlinNoise1D(T + 71.9f)) * (0.7f * Rush)).Quaternion()).Rotator();
+		OutResult.FOV = GetCurrentFOV() + 12.f * Rush;
 		return;
 	}
 	// Shakes are visual only. Bullets still follow the control rotation.

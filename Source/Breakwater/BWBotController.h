@@ -8,6 +8,7 @@
 #include "BWBotController.generated.h"
 
 class ABWAirstrike;
+class ABWLoot;
 class ABWPoint;
 class ABWQuad;
 
@@ -140,6 +141,16 @@ private:
 	void TryReward();
 	/** Hits whoever is close enough to hit. */
 	bool TryMelee();
+	// ---- Battle royale, in BWBotRoyale.cpp
+	/** Out of the plane at the right moment, and down to the place it has picked. */
+	void Descend();
+	void PickLanding();
+	/** Just landed. If that was somewhere with no way down, it is helped to the nearest place there is. */
+	void Settle();
+	/** Gets inside the next circle in time. True if that is what it is doing. */
+	bool MindTheRing();
+	/** Goes and gets something off the ground that it could use. */
+	bool SeekLoot();
 	bool TryRide();
 	/** Hops on behind somebody on our side who has pulled up. */
 	bool TryBoard();
@@ -187,6 +198,13 @@ private:
 	FBWDriver Driver;
 	TWeakObjectPtr<ABWQuad> Mount;
 	TWeakObjectPtr<ABWPoint> Heading;
+	TWeakObjectPtr<ABWLoot> Prize;
+	float PrizeSince = 0.f;
+	float NextPrize = 0.f;
+	float NextLeg = 0.f;
+	FVector Landing = FVector::ZeroVector;
+	float JumpLead = 0.f;			// how far short of it to jump
+	bool bFalling = false;
 
 	FVector2D AimOffset = FVector2D::ZeroVector;
 	FVector2D AimDrift = FVector2D::ZeroVector;

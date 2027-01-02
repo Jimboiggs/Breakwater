@@ -194,7 +194,9 @@ void SBWHud::PaintWatching(FBWDraw& D, const ABWPlayerController& Player) const
 	D.Text(Who->GetPlayerState() ? Who->GetPlayerState()->GetPlayerName().ToUpper() : FString(), Middle, 880.f, 46.f, Ours(), 0.5f);
 	D.Rect(Middle - 110.f, 940.f, 220.f, 5.f, FLinearColor(1.f, 1.f, 1.f, 0.16f));
 	D.Rect(Middle - 110.f, 940.f, 220.f * FMath::Clamp(Who->GetHealthFraction(), 0.f, 1.f), 5.f, Who->IsDown() ? Accent : White);
-	D.Text(!Player.GetFeed().bOut ? FString::Printf(TEXT("Back in %.0f"), Wait) : FString(Mode->Is(EBWMode::Search) ? TEXT("Out until the next round") : TEXT("Back when this wave is over")), Middle, 954.f, 24.f, White, 0.5f, false);
+	const ABWPlayerState* Mine = Player.GetPlayerState<ABWPlayerState>();
+	const FString Came = Mine && Mine->bIn && Mine->Finish > 0 ? FString::Printf(TEXT("You came %s of %d. %d left"), *Ordinal(Mine->Finish), Mode->GetStandings().Num(), Mode->CountLeft()) : FString(TEXT("You are in the next one"));
+	D.Text(Mode->Is(EBWMode::Royale) ? Came : !Player.GetFeed().bOut ? FString::Printf(TEXT("Back in %.0f"), Wait) : FString(Mode->Is(EBWMode::Search) ? TEXT("Out until the next round") : TEXT("Back when this wave is over")), Middle, 954.f, 24.f, White, 0.5f, false);
 	D.Text(Player.IsUsingGamepad() ? TEXT("RT  NEXT      LT  THE ONE BEFORE") : TEXT("LEFT CLICK  NEXT      RIGHT CLICK  THE ONE BEFORE"), Middle, 992.f, 19.f, Dim, 0.5f, false);
 }
 

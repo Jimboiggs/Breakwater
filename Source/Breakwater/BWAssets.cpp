@@ -147,6 +147,18 @@ void UBWAssets::Initialize(FSubsystemCollectionBase& Collection)
 	FlagCloth = Load<UStaticMesh>(AssetPath(TEXT("Weapons"), TEXT("SM_FlagCloth")));
 	for (const TCHAR* Name : { TEXT("MI_FlagNobody"), TEXT("MI_FlagHome"), TEXT("MI_FlagAway") }) { FlagPaints.Add(Load<UMaterialInterface>(AssetPath(TEXT("Materials"), Name))); }
 	Bomb = Load<UStaticMesh>(AssetPath(TEXT("Weapons"), TEXT("SM_Bomb")));
+	DropPlane = Load<UStaticMesh>(AssetPath(TEXT("Weapons"), TEXT("SM_DropPlane")));
+	Canopy = Load<UStaticMesh>(AssetPath(TEXT("Weapons"), TEXT("SM_Canopy")));
+	RingWall = Load<UStaticMesh>(AssetPath(TEXT("Weapons"), TEXT("SM_RingWall")));
+	LootAmmo = Load<UStaticMesh>(AssetPath(TEXT("Weapons"), TEXT("SM_LootAmmo")));
+	LootPlate = Load<UStaticMesh>(AssetPath(TEXT("Weapons"), TEXT("SM_LootPlate")));
+	LootRing = Load<UStaticMesh>(AssetPath(TEXT("Weapons"), TEXT("SM_LootRing")));
+	for (const TCHAR* Name : { TEXT("MI_LootGun"), TEXT("MI_LootArmour"), TEXT("MI_LootRest") }) { LootLooks.Add(Load<UMaterialInterface>(AssetPath(TEXT("Materials"), Name))); }
+	PlaneLoop = Sound(TEXT("S_PlaneLoop"));
+	WindLoop = Sound(TEXT("S_WindLoop"));
+	ChuteOpen = Sound(TEXT("S_ChuteOpen"));
+	PickUp = Sound(TEXT("S_PickUp"));
+	PlateOn = Sound(TEXT("S_PlateOn"));
 	Rocket = Load<UStaticMesh>(AssetPath(TEXT("Weapons"), TEXT("SM_Rocket")));
 	RocketLoop = Sound(TEXT("S_RocketLoop"));
 	KnifeStick = Sound(TEXT("S_KnifeStick"));

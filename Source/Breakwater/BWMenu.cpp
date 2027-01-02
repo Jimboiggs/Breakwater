@@ -235,26 +235,16 @@ void SBWMenu::Build()
 	{
 		Option(TEXT("Mode"), TEXT(""), [S] { return FString(FBWData::Mode(S->Mode).Name); }, [this, S, bOnline](int32 Way)
 		{
-			do { S->Mode = FBWData::NextMode(S->Mode, Way); } while (bOnline && !FBWOnline::CanPlay(S->Mode));
-			// The range is a place of its own.
-			const bool bRange = S->Mode == EBWMode::Range;
-			if (bRange && !FBWData::Map(S->Map).bRange)
-			{
-				S->MapBefore = S->Map;
-				S->Map = FBWData::Maps().IndexOfByPredicate([](const FBWMapInfo& M) { return M.bRange; });
-			}
-			else if (!bRange && FBWData::Map(S->Map).bRange) { S->Map = FBWData::Map(S->MapBefore).bRange ? 0 : S->MapBefore; }
+			EBWMode Next = S->Mode;
+			do { Next = FBWData::NextMode(Next, Way); } while (bOnline && !FBWOnline::CanPlay(Next));
+			S->PickMode(Next);		// which may mean a different map
 			Rebuild();		// the rows below depend on it
 		});
 	};
 	auto MapRow = [&Option, S]
 	{
-		if (FBWData::Map(S->Map).bRange) { S->Map = 0; }
-		Option(TEXT("Map"), TEXT(""), [S] { return FString(FBWData::Map(S->Map).Name); }, [S](int32 Way)
-		{
-			const int32 Count = FBWData::Maps().Num();
-			do { S->Map = (S->Map + (Way < 0 ? -1 : 1) + Count) % Count; } while (FBWData::Map(S->Map).bRange);
-		});
+		if (S->Mode != EBWMode::Story) { S->PickMode(S->Mode); }		// only the maps this mode is for
+		Option(TEXT("Map"), S->Mode == EBWMode::Royale ? TEXT("Battle royale has maps of its own, big enough to get lost in.") : TEXT(""), [S] { return FString(FBWData::Map(S->Map).Name); }, [S](int32 Way) { S->StepMap(Way); });
 	};
 	auto SkillRow = [&Option, S]
 	{
@@ -285,6 +275,11 @@ void SBWMenu::Build()
 			});
 			if (S->Mode == EBWMode::FreeForAll) { Option(TEXT("Score to win"), TEXT("The match also ends after ten minutes."), [S] { return FString::FromInt(S->ScoreLimit); }, [S](int32 Way) { S->ScoreLimit = FMath::Clamp(S->ScoreLimit + Way * 5, 5, 100); }); }
 		}
+	};
+	auto RoyaleRow = [&Option, S, bOnline]
+	{
+		if (S->Mode != EBWMode::Royale) { return; }
+		Option(TEXT("Opponents"), bOnline ? TEXT("Everybody you are up against. Each friend who joins takes a bot's place. Nobody is on your side.") : TEXT("Everybody you are up against. Fewer is easier on a laptop."), [S] { return FString::FromInt(S->RoyaleBots); }, [S](int32 Way) { S->RoyaleBots = FMath::Clamp(S->RoyaleBots + Way * 5, 9, 39); });
 	};
 	auto SidesRow = [&Option, S, bTwoSides]
 	{
@@ -330,9 +325,10 @@ void SBWMenu::Build()
 		}
 		else if (S->Mode != EBWMode::Range) { MapRow(); }
 		SkyRow();
-		if (S->Mode != EBWMode::GunGame) { Guns(); }
+		if (S->Mode != EBWMode::GunGame && S->Mode != EBWMode::Royale) { Guns(); }		// you find your own there
 		if (S->Mode != EBWMode::Range) { SkillRow(); }
 		SizeRows();
+		RoyaleRow();
 		if (bOnline) { SidesRow(); }
 		RewardsRow();
 		if (Player->IsOnline()) { Button(TEXT("Stop hosting"), TEXT("Closes the match to friends and sends anybody who has joined home."), [Player] { Player->StopHosting(); }); }
@@ -355,6 +351,7 @@ void SBWMenu::Build()
 			SkyRow();
 			SidesRow();
 			SizeRows();
+			RoyaleRow();
 			SkillRow();
 			RewardsRow();
 		}
@@ -848,10 +845,10 @@ void SBWMenu::PaintCareer(FBWDraw& D) const
 	D.Text(TEXT("WON"), X + 626.f * Fit, Y - 28.f, 18.f * Fit, Dim, 1.f, false);
 	int32 Most = 1;
 	for (const FBWCareerRow& R : C.Maps) { Most = FMath::Max(Most, R.Kills); }
-	auto Bar = [&](float BX, float BY, float BW, int32 Kills, int32 Top)
+	auto Bar = [&](float BX, float BY, float BW, int32 Kills, int32 Top, float Tall)
 	{
-		D.Rect(BX, BY, BW, 34.f * Fit, Dark);
-		D.Rect(BX, BY, BW * Kills / FMath::Max(1, Top), 34.f * Fit, FLinearColor(Accent.R, Accent.G, Accent.B, 0.20f));
+		D.Rect(BX, BY, BW, Tall, Dark);
+		D.Rect(BX, BY, BW * Kills / FMath::Max(1, Top), Tall, FLinearColor(Accent.R, Accent.G, Accent.B, 0.20f));
 	};
 	const float Step = 38.f * Fit * FMath::Min(1.f, 17.f / FBWData::Maps().Num());		// closer together as the list grows
 	for (const FBWMapInfo& Map : FBWData::Maps())
@@ -860,7 +857,7 @@ void SBWMenu::PaintCareer(FBWDraw& D) const
 		const FBWCareerRow* R = C.FindMap(Map.Level);
 		const FBWCareerRow None;
 		const FBWCareerRow& Row = R ? *R : None;
-		Bar(X, Y, 640.f * Fit, Row.Kills, Most);
+		Bar(X, Y, 640.f * Fit, Row.Kills, Most, FMath::Min(34.f * Fit, Step - 2.f));
 		const FLinearColor Ink = R ? White : FLinearColor(Dim.R, Dim.G, Dim.B, 0.55f);
 		D.Text(Map.Name, X + 14.f * Fit, Y + 3.f * Fit, Letter, Ink, 0.f, false);
 		D.Text(FString::FromInt(Row.Kills), X + 400.f * Fit, Y + 3.f * Fit, Letter, Ink, 1.f);
@@ -881,7 +878,7 @@ void SBWMenu::PaintCareer(FBWDraw& D) const
 	{
 		const FBWCareerRow* R = C.FindGun((EBWWeapon)i);
 		const int32 Kills = R ? R->Kills : 0;
-		Bar(X, Y, 510.f * Fit, Kills, Most);
+		Bar(X, Y, 510.f * Fit, Kills, Most, 34.f * Fit);
 		const FLinearColor Ink = R ? White : FLinearColor(Dim.R, Dim.G, Dim.B, 0.55f);
 		D.Text(FBWData::Weapon((EBWWeapon)i).DisplayName, X + 14.f * Fit, Y + 3.f * Fit, Letter, Ink, 0.f, false);
 		D.Text(FString::FromInt(Kills), X + 390.f * Fit, Y + 3.f * Fit, Letter, Ink, 1.f);
@@ -1142,12 +1139,17 @@ int32 SBWMenu::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry
 		const ABWStory* Story = Mode ? Mode->GetStory() : nullptr;
 		const ABWPlayerState* Mine = Player->GetPlayerState<ABWPlayerState>();
 		const bool bWatched = Mine && !Mine->bIn;		// joined after it was over
-		D.Text(Story ? FString(TEXT("MISSION COMPLETE")) : Mode && Mode->Is(EBWMode::Survival) ? FString::Printf(TEXT("WAVE %d"), Mode->GetRound().Number) : FString(bWatched ? TEXT("MATCH OVER") : Result > 0 ? TEXT("VICTORY") : Result < 0 ? TEXT("DEFEAT") : TEXT("DRAW")), ListLeft, 84.f, 96.f, Result > 0 ? Accent : White);
+		D.Text(Story ? FString(TEXT("MISSION COMPLETE")) : Mode && Mode->Is(EBWMode::Survival) ? FString::Printf(TEXT("WAVE %d"), Mode->GetRound().Number) : Mode && Mode->Is(EBWMode::Royale) && !bWatched && Mine && Mine->Finish > 0 ? (Result > 0 ? FString(TEXT("LAST ONE LEFT")) : FString::Printf(TEXT("%s OF %d"), *SBWHud::Ordinal(Mine->Finish), Table.Num())) : FString(bWatched ? TEXT("MATCH OVER") : Result > 0 ? TEXT("VICTORY") : Result < 0 ? TEXT("DEFEAT") : TEXT("DRAW")), ListLeft, 84.f, 96.f, Result > 0 ? Accent : White);
 		FString Line;
 		if (Story) { Line = FString::Printf(TEXT("%d MINUTES   %d ELIMINATIONS   %d %s"), FMath::Max(1, FMath::RoundToInt32(Story->GetMinutes())), Story->GetKills(), Story->GetFalls(), Story->GetFalls() == 1 ? TEXT("DEATH") : TEXT("DEATHS")); }
 		else if (Mode && Mode->Is(EBWMode::Survival)) { Line = FString::Printf(TEXT("Nobody was left standing. The furthest you have been is wave %d."), FMath::Max(UBWCareer::Get().BestWave, Mode->GetRound().Number)); }
 		else if (Mode && Mode->Is(EBWMode::Infected)) { Line = Mode->GetTeamScore(BWTeam::Home) > 0 ? TEXT("Somebody was still themselves when the time ran out.") : TEXT("They got everybody."); }
 		else if (Mode && Mode->IsTeamGame()) { Line = FString::Printf(TEXT("%s %d   %s %d%s"), Mode->TeamName(BWTeam::Home), Mode->GetTeamScore(BWTeam::Home), Mode->TeamName(BWTeam::Away), Mode->GetTeamScore(BWTeam::Away), Mode->Is(EBWMode::Search) ? TEXT("   ROUNDS") : TEXT("")); }
+		else if (Mode && Mode->Is(EBWMode::Royale))
+		{
+			const ABWPlayerState* const* Winner = Table.FindByPredicate([](const ABWPlayerState* S) { return S->Finish == 1; });
+			Line = Result > 0 ? FString::Printf(TEXT("%d went in and only you came out."), Table.Num()) : Winner ? FString::Printf(TEXT("%s was the last one left, with %d %s."), *(*Winner)->GetPlayerName(), (*Winner)->Kills, (*Winner)->Kills == 1 ? TEXT("kill") : TEXT("kills")) : FString::Printf(TEXT("%d of them were still in it when it was called."), Mode->CountLeft());
+		}
 		else if (Result > 0) { Line = TEXT("Nobody else came close."); }
 		else if (Result == 0) { Line = TEXT("Level at the top."); }
 		else if (Table.Num()) { Line = Mode && Mode->IsGunGame() ? FString::Printf(TEXT("%s got through every gun first."), *Table[0]->GetPlayerName()) : FString::Printf(TEXT("%s took it with %d eliminations."), *Table[0]->GetPlayerName(), Table[0]->Kills); }

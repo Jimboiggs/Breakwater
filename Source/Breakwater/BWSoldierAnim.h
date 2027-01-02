@@ -30,6 +30,8 @@ struct FBWSoldierState
 	float ThrowPhase = 0.f;
 	float RideWeight = 0.f;
 	float DownWeight = 0.f;			// sat on the ground, hurt
+	float DiveWeight = 0.f;			// falling, arms and legs out
+	float HangWeight = 0.f;			// under a parachute
 	float RidePhase = 0.5f;
 	float StridePhase = 0.f;		// 0..1, shared by walk, run and sprint so the feet stay in step
 	float IdleTime = 0.f;

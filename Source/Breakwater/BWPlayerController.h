@@ -7,6 +7,7 @@
 #include "BWPlayerController.generated.h"
 
 class ABWCharacter;
+class ABWLoot;
 class ABWPlayerCharacter;
 class ABWPlayerState;
 class ABWQuad;
@@ -95,6 +96,10 @@ struct FBWHudFeed
 	TArray<FBWPing> Pings;
 	EBWUse Use = EBWUse::None;		// what holding the button would do here
 	TWeakObjectPtr<ABWCharacter> UseWhom;
+	// Battle royale.
+	TWeakObjectPtr<ABWLoot> Loot;	// the gun on the ground you would pick up
+	FString Found;					// the last thing you picked up
+	double FoundTime = -10.0;
 	// The firing range.
 	float PlateDamage = 0.f;
 	float PlateRange = 0.f;
@@ -143,6 +148,8 @@ public:
 	void OnMounted(ABWQuad* Quad);
 	void OnPlateHit(float Damage, float Range, bool bHead, bool bDown);
 	void OnShot() { ++Feed.Shots; }
+	/** You have just picked this up. */
+	void OnFound(const FString& Name);
 	void Rumble(float Strength, float Seconds);
 
 	// ---- Menu actions
@@ -256,6 +263,10 @@ private:
 	void OnPingPressed();
 	/** What there is to do here with the button held. */
 	void FindUse();
+	/** Battle royale: picks up what you walk over, and finds the gun you would take. */
+	void FindLoot();
+	/** The guns you can change between: the two you picked, or whatever you have found. */
+	void StepWeapon(int32 Way);
 	void StopReplay(bool bTell);
 	/** The next living team mate, or the one before. */
 	void Watch(int32 Way);
@@ -316,6 +327,7 @@ private:
 	bool bWasShowing = false;
 	bool bUseHeld = false;
 	float NextPing = 0.f;
+	float NextGrab = 0.f;
 	int32 PingsLeft = 3;
 	float WatchDistance = 260.f;
 	TWeakObjectPtr<ABWQuad> QuadInReach;

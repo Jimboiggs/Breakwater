@@ -543,6 +543,10 @@ void FBWSetup::BuildMap(const FJson& Level)
 			Pass.To = FVector(P[3]->AsNumber(), P[4]->AsNumber(), P[5]->AsNumber());
 		}
 	}
+	if (Level->TryGetArrayField(TEXT("loot"), List))
+	{
+		for (const TSharedPtr<FJsonValue>& V : *List) { Yard->Loot.Add(FVector(V->AsArray()[0]->AsNumber(), V->AsArray()[1]->AsNumber(), V->AsArray()[2]->AsNumber())); }
+	}
 	if (Level->TryGetArrayField(TEXT("targets"), List))
 	{
 		for (const TSharedPtr<FJsonValue>& V : *List)

@@ -50,6 +50,8 @@ void UBWSoldierAnim::NativeUpdateAnimation(float DeltaSeconds)
 	const ABWQuad* Quad = Owner->IsRiding() ? Owner->GetQuad() : nullptr;
 	Current.DownWeight = FMath::FInterpTo(Current.DownWeight, Owner->IsDown() ? 1.f : 0.f, DeltaSeconds, 7.f);
 	Current.RideWeight = FMath::FInterpTo(Current.RideWeight, Quad ? 1.f : 0.f, DeltaSeconds, 11.f);
+	Current.DiveWeight = FMath::FInterpTo(Current.DiveWeight, Owner->GetDrop() == EBWDrop::Dive ? 1.f : 0.f, DeltaSeconds, 5.f);
+	Current.HangWeight = FMath::FInterpTo(Current.HangWeight, Owner->GetDrop() == EBWDrop::Chute ? 1.f : 0.f, DeltaSeconds, 5.f);
 	if (Quad)
 	{
 		if (const UBWAssets* Assets = UBWAssets::Get(this)) { Current.Ride = Assets->Ride(Quad->GetKind()).Pose; }
@@ -130,6 +132,20 @@ static void SamplePose(const UAnimSequence* Clip, float Time, FPoseContext& Out)
 	else { Out.ResetToRefPose(); }
 }
 
+/** Turns a limb until the next joint along lies this way from it, as seen from the whole body. Across is out to whichever side the limb is on. */
+static void AimLimb(FCompactPose& Pose, const FBoneContainer& Bones, FCompactPoseBoneIndex Bone, FCompactPoseBoneIndex Next, const FVector& Toward, float Weight)
+{
+	if (Bone.GetInt() == INDEX_NONE || Next.GetInt() == INDEX_NONE) { return; }
+	FTransform Above = FTransform::Identity;
+	for (FCompactPoseBoneIndex Up = Bones.GetParentBoneIndex(Bone); Up.GetInt() != INDEX_NONE; Up = Bones.GetParentBoneIndex(Up)) { Above = Above * Pose[Up]; }
+	const FTransform Here = Pose[Bone] * Above;
+	const FVector Along = (Pose[Next] * Here).GetLocation() - Here.GetLocation();
+	const FVector Way = FVector(Here.GetLocation().X >= 0.0 ? Toward.X : -Toward.X, Toward.Y, Toward.Z);
+	if (Along.IsNearlyZero()) { return; }
+	const FQuat Turn = FQuat::Slerp(FQuat::Identity, FQuat::FindBetweenVectors(Along, Way), FMath::Clamp(Weight, 0.f, 1.f));
+	Pose[Bone].SetRotation((Above.GetRotation().Inverse() * (Turn * Here.GetRotation())).GetNormalized());
+}
+
 bool FBWSoldierAnimProxy::Evaluate(FPoseContext& Output)
 {
 	FCompactPose& Pose = Output.Pose;
@@ -197,6 +213,33 @@ bool FBWSoldierAnimProxy::Evaluate(FPoseContext& Output)
 	Pose[Spine1].SetRotation((NewPelvis.Inverse() * NewSpine1).GetNormalized());
 	Pose[Spine2].SetRotation((NewSpine1.Inverse() * NewSpine2).GetNormalized());
 	Pose[Spine3].SetRotation((NewSpine2.Inverse() * NewSpine3).GetNormalized());
+
+	// On the way down there is nothing to hold: spread out on the wind, then up to the lines of the parachute.
+	const float Falling = FMath::Max(State.DiveWeight, State.HangWeight);
+	if (Falling > 0.002f)
+	{
+		struct FLimb
+		{
+			const TCHAR* Bone;
+			const TCHAR* Next;
+			FVector Dive;			// out to the side, forwards, up
+			FVector Hang;
+		};
+		static const FLimb Limbs[] = {
+			{ TEXT("upperarm_"), TEXT("lowerarm_"), FVector(0.96, -0.12, 0.10), FVector(0.50, 0.16, 0.85) },
+			{ TEXT("lowerarm_"), TEXT("hand_"), FVector(0.40, 0.05, 0.91), FVector(-0.12, 0.06, 0.99) },
+			{ TEXT("thigh_"), TEXT("calf_"), FVector(0.34, -0.10, -0.93), FVector(0.14, 0.42, -0.90) },
+			{ TEXT("calf_"), TEXT("foot_"), FVector(0.16, -0.74, -0.65), FVector(0.05, -0.16, -0.98) },
+		};
+		const float Hung = State.HangWeight / FMath::Max(State.DiveWeight + State.HangWeight, 0.01f);
+		for (const FLimb& Limb : Limbs)
+		{
+			for (const TCHAR* Which : { TEXT("l"), TEXT("r") })
+			{
+				AimLimb(Pose, Bones, Find(*(FString(Limb.Bone) + Which)), Find(*(FString(Limb.Next) + Which)), FMath::Lerp(Limb.Dive, Limb.Hang, Hung), Falling);
+			}
+		}
+	}
 
 	// Sitting on a quad bike replaces the lot.
 	if (State.Ride && State.RideWeight > 0.002f) { Blend(State.Ride, State.RidePhase * State.Ride->GetPlayLength() * 0.999f, State.RideWeight); }

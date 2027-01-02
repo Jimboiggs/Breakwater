@@ -69,11 +69,34 @@ void UBWSettings::SetToDefaults()
 	bRewards = true;
 	BigBotCount = 17;
 	BigTeamSize = 9;
+	RoyaleBots = 29;
+	RoyaleMap = 0;
 	Mission = 0;
 	MissionsOpen = 1;
 	PlayerName = TEXT("Player");
 	JoinAddress = FString();
 	bSplitFriends = false;
+}
+
+void UBWSettings::PickMode(EBWMode Wanted)
+{
+	// Going back to a kind of game goes back to where it was last played.
+	if (FBWData::Map(Map).bRoyale) { RoyaleMap = Map; }
+	else if (!FBWData::Map(Map).bRange) { MapBefore = Map; }
+	Mode = Wanted;
+	if (FBWData::Fits(Map, Mode)) { return; }
+	Map = Mode == EBWMode::Royale ? RoyaleMap : MapBefore;
+	if (!FBWData::Fits(Map, Mode)) { StepMap(1); }
+}
+
+void UBWSettings::StepMap(int32 Way)
+{
+	const int32 Count = FBWData::Maps().Num();
+	for (int32 Try = 0; Try < Count; ++Try)
+	{
+		Map = (Map + (Way < 0 ? -1 : 1) + Count) % Count;
+		if (FBWData::Fits(Map, Mode)) { return; }
+	}
 }
 
 /** What each preset sets. */
