@@ -6,7 +6,7 @@
 <img src="Docs/Images/badges.svg" alt="Unreal Engine 5.9, C++20, Windows with DirectX 12">
 </p>
 
-A first person shooter for Windows, against bots or with friends, with sixteen maps, seven versus modes, survival, an eight-mission story and ray-traced lighting. It plays with a mouse and keyboard or a controller.
+A first person shooter for Windows, against bots or with friends, with fifteen maps, seven versus modes, survival, an eight-mission story and ray-traced lighting. It plays with a mouse and keyboard or a controller.
 
 **[Playing](Docs/PLAYING.md)** &nbsp;·&nbsp; **[Building it](Docs/BUILDING.md)** &nbsp;·&nbsp; **[How it was made](Docs/HOW_IT_WAS_MADE.md)** &nbsp;·&nbsp; **[Credits](CREDITS.md)**
 
@@ -77,14 +77,34 @@ These are renders of the game's own maps and models, posed in Blender. **They ar
 <td width="33%" valign="top"><img src="Content/UI/Map_Vanterre.jpg" alt="The Showroom"><br><b>The Showroom</b><br>A glass car dealership at dusk.</td>
 <td width="33%" valign="top"><img src="Content/UI/Map_Ashgrove.jpg" alt="Ashgrove Works"><br><b>Ashgrove Works</b><br>The factory where those cars are built.</td>
 </tr>
+</table>
+
+These are renders too. Every place, company and car here is invented. [What is on each map](Docs/PLAYING.md#maps).
+
+## Coming soon
+
+**Battle royale.** Thirty of you jump from a plane with one life each, find guns and armour where you land, and stay inside a ring that keeps closing. The last one left wins.
+
+**Glevum**, the first map for it. This is Gloucester on its real street plan, with the four gate streets, the cathedral, the docks and the Quays, about 1.2 kilometres from end to end. Four parts of it will be maps for the other modes as well. Every business in it is made up.
+
+<table>
 <tr>
-<td width="33%" valign="top"><img src="Content/UI/Map_GlevumCross.jpg" alt="Glevum Cross"><br><b>Glevum Cross</b><br>The middle of an old English city, on Gloucester's real streets.</td>
-<td width="33%" valign="top"></td>
-<td width="33%" valign="top"></td>
+<td width="50%"><img src="Docs/Images/glevum_air.jpg" alt="Render: The docks from the air, with the cathedral beyond"><br>The docks from the air, with the cathedral beyond</td>
+<td width="50%"><img src="Docs/Images/glevum_cathedral.jpg" alt="Render: The cathedral, from College Green"><br>The cathedral, from College Green</td>
+</tr>
+<tr>
+<td width="50%"><img src="Docs/Images/glevum_gate.jpg" alt="Render: Westgate Street, with made-up shops"><br>Westgate Street, with made-up shops</td>
+<td width="50%"><img src="Docs/Images/glevum_docks.jpg" alt="Render: Warehouses round the main basin"><br>Warehouses round the main basin</td>
+</tr>
+<tr>
+<td width="50%"><img src="Docs/Images/glevum_quays.jpg" alt="Render: The Quays, and a pub with a clock turret"><br>The Quays, and a pub with a clock turret</td>
+<td width="50%"><img src="Docs/Images/glevum_roofs.jpg" alt="Render: The cathedral over the rooftops"><br>The cathedral over the rooftops</td>
 </tr>
 </table>
 
-These are renders too. Glevum follows the real streets and building outlines of Gloucester, from OpenStreetMap, with every business renamed. Every other place, and every company and car, is invented. [What is on each map](Docs/PLAYING.md#maps).
+These are renders of the map as it stands, so it may change, and none of it is in the download yet. The streets and buildings are drawn from map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
+
+A second battle royale map, based on Mont-Saint-Michel, is being built too.
 
 ## Getting it
 
